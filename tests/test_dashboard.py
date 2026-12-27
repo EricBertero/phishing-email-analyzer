@@ -16,7 +16,7 @@ from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.providers.outlook import OutlookProvider
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
-from phishanalyzer.storage import JobStatus, ScannedEmail, Store
+from phishanalyzer.storage import JobStatus, Report, ScannedEmail, Store
 from phishanalyzer.web.app import Services, create_app
 from phishanalyzer.web.security import host_of, is_loopback
 
@@ -27,6 +27,9 @@ PHISH = build_eml(
     '<form action="https://x.example/p"></form>',
     headers=[("Reply-To", "x@mail-help.example")],
 )
+
+# The name the results of our fake mailbox are saved under
+MAILBOX = "gmail:me@gmail.com"
 
 
 @pytest.fixture
@@ -59,7 +62,56 @@ def csrf_of(env) -> str:
 def deliver_and_scan(env, message_id="m1", raw=PHISH):
     env.gmail.deliver(message_id, raw)
     asyncio.run(env.scanner.poll_once())
-    return env.store.get_row("gmail:me@gmail.com", message_id)
+    return env.store.get_row(MAILBOX, message_id)
+
+
+def test_other_mailboxes_stay_hidden(env):
+    """Somebody else signed in here before. Their mail is not for the current user."""
+    old = "outlook:boss@example.com"
+    mine = deliver_and_scan(env)
+    theirs = env.store.save_result(old, _email("m1", "Salary talks"), _verdict(Level.CRITICAL))
+    job = env.store.enqueue_job(old, "m1", "sha", "salaries.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    file = env.store.save_result("upload", _email("m2", "My own file"), _verdict(Level.CLEAN))
+    env.settings.paths.reports.mkdir(exist_ok=True)
+    (env.settings.paths.reports / "r.html").write_text("report")
+    report = env.store.save_report(
+        Report(
+            provider=old,
+            provider_id="m1",
+            html_path=str(env.settings.paths.reports / "r.html"),
+            level=Level.CRITICAL,
+            score=90,
+            fingerprint="x",
+        )
+    )
+    env.settings.sandbox_upload = SandboxUpload.ASK
+
+    def check():
+        for page in (
+            "/",
+            "/emails",
+            "/emails?q=salary",
+            "/emails?show=danger",
+            "/sandbox?show=all",
+        ):
+            answer = env.client.get(page)
+            assert answer.status_code == 200
+            assert "Salary" not in answer.text and "salaries" not in answer.text
+        assert "My own file" in env.client.get("/emails").text
+        for row in (mine, file):
+            assert env.client.get(f"/emails/{row.id}").status_code == 200
+        for page in (f"/emails/{theirs.id}", f"/reports/{report.id}"):
+            assert env.client.get(page).status_code == 404
+        # "Decide all" must not send somebody else's file either
+        for data in ({}, {"job_id": job.id}):
+            env.client.post(
+                "/sandbox/decide", data={"action": "approve", "csrf": csrf_of(env), **data}
+            )
+        assert env.store.get_job(job.id).status is JobStatus.AWAITING_APPROVAL
+
+    check()
+    env.services.scanner = None  # the sign-in ended, and it still isn't theirs to see
+    check()
 
 
 # --- pages ------------------------------------------------------------------------
@@ -91,13 +143,13 @@ def test_home_says_when_nothing_needs_a_look(env):
 
 def test_home_shows_emails_that_could_not_be_checked(env):
     # A failed check must never be hidden or counted as fine
-    env.store.save_error("gmail", "broken", "ValueError: bad")
+    env.store.save_error(MAILBOX, "broken", "ValueError: bad")
     html = env.client.get("/").text
     assert "1 email needs a look" in html and "Not checked" in html
 
 
 def test_home_points_to_files_waiting_for_an_answer(env):
-    env.store.enqueue_job("gmail", "m1", "sha", "f.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    env.store.enqueue_job(MAILBOX, "m1", "sha", "f.pdf", 10, JobStatus.AWAITING_APPROVAL)
     # Scanning is off by default, so there is nothing to ask
     assert 'href="/sandbox"' not in env.client.get("/").text
     env.settings.sandbox_upload = "ask"
@@ -106,7 +158,7 @@ def test_home_points_to_files_waiting_for_an_answer(env):
 
 
 def test_home_with_only_old_email_does_not_say_nothing_was_checked(env):
-    env.store.save_result("gmail", _email("old", "Hello"), _verdict(Level.CLEAN))
+    env.store.save_result(MAILBOX, _email("old", "Hello"), _verdict(Level.CLEAN))
     # Move the email to a month ago
     with Session(env.store.engine) as s:
         row = s.get(ScannedEmail, 1)
@@ -118,7 +170,7 @@ def test_home_with_only_old_email_does_not_say_nothing_was_checked(env):
 
 
 def test_silly_page_numbers_and_searches_do_not_crash(env):
-    env.store.save_result("gmail", _email("m1", "Hello"), _verdict(Level.CLEAN))
+    env.store.save_result(MAILBOX, _email("m1", "Hello"), _verdict(Level.CLEAN))
     assert env.client.get("/emails?p=999999999999999999999").status_code == 200
     assert env.client.get("/emails?q=" + "a" * 60000).status_code == 200
     assert "This page is empty" in env.client.get("/emails?p=999").text
@@ -150,7 +202,7 @@ def test_email_list_filters_search_and_detail(env):
 
 def test_pagination(env):
     for n in range(55):
-        env.store.save_result("gmail", _email(f"id{n}", f"Subject {n}"), _verdict(Level.CLEAN))
+        env.store.save_result(MAILBOX, _email(f"id{n}", f"Subject {n}"), _verdict(Level.CLEAN))
     first = env.client.get("/emails").text
     assert "Page 1 of 2" in first and "Older" in first
     second = env.client.get("/emails?p=2").text
@@ -193,7 +245,7 @@ def test_email_page_asks_before_sending_a_file_to_the_scanner(env):
 
 
 def test_failed_email_does_not_look_safe(env):
-    row = env.store.save_error("gmail", "broken", "ValueError: bad")
+    row = env.store.save_error(MAILBOX, "broken", "ValueError: bad")
     page = env.client.get(f"/emails/{row.id}").text
     assert "We couldn&#39;t check this email" in page and "Looks fine" not in page
 
@@ -233,7 +285,7 @@ def test_rescan_of_deleted_message(env):
 
 
 def test_nothing_can_be_approved_while_uploads_are_off(env):
-    env.store.enqueue_job("gmail", "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    env.store.enqueue_job(MAILBOX, "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
     html = env.client.get("/sandbox").text
     assert "Upload all awaiting" not in html and ">Upload</button>" not in html
     post = env.client.post(
@@ -249,7 +301,7 @@ def test_installed_app_never_offers_to_send_a_file(env, monkeypatch):
     # it has no scanner, even if someone turns uploads on in config.yaml
     monkeypatch.setattr("sys.frozen", True, raising=False)
     env.settings.sandbox_upload = SandboxUpload.ASK
-    env.store.enqueue_job("gmail", "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    env.store.enqueue_job(MAILBOX, "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
     assert 'href="/sandbox"' not in env.client.get("/").text
     assert "Upload all awaiting" not in env.client.get("/sandbox").text
     post = env.client.post(
@@ -264,7 +316,7 @@ def test_sandbox_decisions(env):
     env.settings.sandbox_upload = SandboxUpload.ASK
     for n in (1, 2):
         env.store.enqueue_job(
-            "gmail", f"m{n}", f"sha{n}", f"f{n}.pdf", 10, JobStatus.AWAITING_APPROVAL
+            MAILBOX, f"m{n}", f"sha{n}", f"f{n}.pdf", 10, JobStatus.AWAITING_APPROVAL
         )
     page = env.client.get("/sandbox").text
     assert "f1.pdf" in page and "Upload all awaiting" in page

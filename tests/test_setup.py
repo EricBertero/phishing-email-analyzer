@@ -31,6 +31,7 @@ class FakeProvider:
 
 class FakeScanner:
     # stands in for the real watcher, which would loop forever
+    mailbox = "gmail:me@example.com"
     provider = type("Named", (), {"name": "gmail"})()
 
     async def run_forever(self, stop):
