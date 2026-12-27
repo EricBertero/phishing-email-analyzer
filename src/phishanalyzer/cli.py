@@ -37,7 +37,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
-from phishanalyzer.web.setup import load_choices
+from phishanalyzer.web.setup import is_half_done, load_choices
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -216,6 +216,7 @@ async def _scan_files(files: list[Path], settings: Settings, offline: bool, repo
 def auth(config_path: ConfigOption = None) -> None:
     """Authorise access to your mailbox (opens a browser window)."""
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings, interactive=True)
     typer.echo(f"Authorised as {provider.account()} ({provider.name.title()})")
 
@@ -256,6 +257,11 @@ def run(
     except KeyboardInterrupt:
         typer.echo("Stopped", err=True)
         raise typer.Exit(130) from None
+    if dashboard and not once and is_half_done(settings):
+        # they signed in last time but never pressed "Start checking".
+        # This is after the wait above, so no internet at startup is already handled
+        _serve(settings, port=None, demo=False)
+        return
     store = Store(settings.paths.db)
     log = logging.getLogger("phishanalyzer")
     log.info(
@@ -309,6 +315,7 @@ def run(
                             upload_analyzers=build_analyzers(settings, intel),
                             reporter=reporter,
                             scanner=scanner,
+                            watching=True,
                         )
                     )
                     serve = _dashboard_runner(web, settings)
@@ -459,13 +466,19 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
             return Scanner(settings, provider, store, analyzers, reporter)
 
         if not demo:
+            setup = MailboxSetup(settings, make_scanner)
             try:
-                scanner = make_scanner(connect(settings))
+                provider = connect(settings)
+                if is_half_done(settings):
+                    setup.resume(provider)
+                else:
+                    # `serve` only shows results here, `phish run` is what watches
+                    scanner, setup = make_scanner(provider), None
             except AuthRequired as exc:
                 log.info("No mailbox connected yet: %s", exc)
-                setup = MailboxSetup(settings, make_scanner)
             except ProviderError as exc:
                 log.info("Re-analysing from the dashboard is disabled: %s", exc)
+                setup = None
         web = create_app(
             Services(
                 settings,
@@ -502,6 +515,7 @@ def report_command(
     """Re-analyse one message and (re)write its report, whatever its level."""
     _setup_logging()
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings)
     store = Store(settings.paths.db)
 

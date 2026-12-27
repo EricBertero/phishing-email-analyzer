@@ -8,6 +8,8 @@
 {% from "_macros.html" import email_item %}
 {# Text for the browser tab #}
 {% block title %}Home · Phishing Email Analyzer{% endblock %}
+{# Right after setup there's nothing to show yet, so reload until the first emails arrive #}
+{% block head %}{% if watching and not h.checked and not h.older %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 <div class="reading">
 {# The big heading answers "do I need to do anything?" #}
@@ -21,6 +23,9 @@
   {% elif h.checked %}
   <h1>Nothing needs a look</h1>
   <p class="muted">We found nothing serious in the last 14 days. No check is perfect, so call before you pay or share a password.</p>
+  {% elif watching %}
+  <h1>Checking your email</h1>
+  <p class="muted" role="status">Results show up here by themselves. New emails are checked while this computer is on.</p>
   {% else %}
   <h1>No email checked yet</h1>
   <p class="muted">Emails show up here once they're checked. You can also <a href="/upload">check a saved email file</a>.</p>
