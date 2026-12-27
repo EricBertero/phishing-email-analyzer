@@ -100,6 +100,49 @@ def written_by_receiver(email: Email) -> bool:
     return "." in top and same_org(author[0], top) and place <= outside
 
 
+# who sent it, as the SPF part of the header names it
+_SPF_DOMAIN = re.compile(r"smtp\.(?:mailfrom|helo)=([^\s;]+)", re.I)
+# what the sender's domain asks servers to do with fakes. Gmail puts it in a comment.
+_POLICY = re.compile(r"\bdmarc\s*=\s*[a-z]+\s*\(p=(none|quarantine|reject)\b", re.I)
+
+
+def _domain(pattern: re.Pattern[str], props: str) -> str | None:
+    """The domain named in one result. The sender may have picked it, so it's cut short."""
+    match = pattern.search(props)
+    if not match:
+        return None
+    return match.group(1).rpartition("@")[2].strip("<>\"'").lower()[:253] or None
+
+
+def checks_summary(header: str | None, from_domain: str | None, trusted: bool) -> Finding:
+    """Every result as the server wrote it, so the technical details can show them all."""
+    results = parse_auth_results(header or "")
+    spf, spf_props = next(iter(results.get("spf", [])), ("missing", ""))
+    dmarc = next((result for result, _ in results.get("dmarc", [])), "missing")
+    policies = {p.lower() for p in _POLICY.findall(_QUOTED.sub("", header or ""))}
+    return Finding(
+        signal="auth.checks",
+        points=0,
+        severity=Severity.INFO,
+        message="The SPF, DKIM and DMARC results, as the mail server wrote them.",
+        evidence={
+            "trusted": trusted,
+            "spf": {"result": spf[:20], "domain": _domain(_SPF_DOMAIN, spf_props)},
+            "dkim": [
+                {"result": result[:20], "domain": _domain(_DKIM_DOMAIN, props)}
+                for result, props in results.get("dkim", [])[:5]
+            ]
+            or [{"result": "missing", "domain": None}],
+            # two different policies means somebody made one up
+            "dmarc": {
+                "result": dmarc[:20],
+                "policy": policies.pop() if len(policies) == 1 else None,
+            },
+            "from_domain": from_domain,
+        },
+    )
+
+
 class AuthAnalyzer:
     name = "auth"
 
@@ -107,6 +150,7 @@ class AuthAnalyzer:
         # Only the topmost header was written by the recipient's server; lower ones could
         # have been injected by the sender.
         header = email.header("Authentication-Results")
+        from_domain = domain_of_address(email.from_addr)
         if header is None:
             spf_header = email.header("Received-SPF")
             if spf_header is None:
@@ -117,19 +161,21 @@ class AuthAnalyzer:
                         severity=Severity.INFO,
                         message="No authentication results recorded (forwarded, exported or "
                         "internal message); SPF/DKIM/DMARC could not be evaluated.",
-                    )
+                    ),
+                    checks_summary(None, from_domain, trusted=False),
                 ]
             header = "spf=" + spf_header.split()[0] if spf_header.split() else ""
 
         results = parse_auth_results(header)
-        from_domain = domain_of_address(email.from_addr)
+        trusted = written_by_receiver(email)
+        summary = checks_summary(header, from_domain, trusted)
         findings = [
             *self._spf(results.get("spf", [])),
             *self._dkim(results.get("dkim", []), from_domain),
             *self._dmarc(results.get("dmarc", [])),
         ]
-        if written_by_receiver(email):
-            return findings
+        if trusted:
+            return [*findings, summary]
         # The sender may have written this header, so a "pass" in it proves nothing. Bad
         # results still count, because nobody fakes a bad result for their own email.
         return [
@@ -141,6 +187,7 @@ class AuthAnalyzer:
                 "the ones that say pass were ignored.",
             ),
             *(f for f in findings if f.points > 0),
+            summary,
         ]
 
     def _spf(self, results: list[tuple[str, str]]) -> list[Finding]:

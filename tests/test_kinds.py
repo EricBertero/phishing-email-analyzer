@@ -1,0 +1,88 @@
+"""Code Created by: Eric Bertero
+
+2026-12-27
+* test_kinds.py
+* Tests for the "likely spam or phishing" answer and for the check that finds junk adverts.
+"""
+
+import pytest
+from conftest import make_email, run, signals
+
+from phishanalyzer.analyzers.adverts import AdvertAnalyzer
+from phishanalyzer.models import Finding, Kind, Level, Severity, Verdict
+
+adverts = AdvertAnalyzer()
+
+
+def verdict(level: Level, **points: int) -> Verdict:
+    # "fraud__small_fee=20" makes a finding called fraud.small_fee with 20 points
+    findings = [
+        Finding(signal=k.replace("__", ".", 1), points=v, severity=Severity.LOW, message="x")
+        for k, v in points.items()
+    ]
+    return Verdict(score=sum(points.values()), level=level, findings=findings)
+
+
+@pytest.mark.parametrize(
+    ("result", "kind"),
+    [
+        (verdict(Level.HIGH, fraud__small_fee=20, auth__dmarc_fail=30), Kind.PHISHING),
+        (verdict(Level.SUSPICIOUS, spam__advert=15, spam__filter_flagged=25), Kind.SPAM),
+        # one clear trick wins over any number of adverts
+        (verdict(Level.HIGH, spam__advert=60, content__credential_request=25), Kind.PHISHING),
+        (verdict(Level.SUSPICIOUS, urls__shortener=10, urls__domain_new=30), Kind.UNSURE),
+        (verdict(Level.LOW, spam__advert=15, history__first_time_sender=5), Kind.SPAM),
+        # Low means "probably fine", so it never says phishing
+        (verdict(Level.LOW, fraud__small_fee=20), None),
+        (verdict(Level.CLEAN, spam__advert=15), None),
+    ],
+)
+def test_kind(result, kind):
+    assert result.kind == kind
+
+
+def test_reasons_are_the_signals_behind_the_answer():
+    result = verdict(Level.HIGH, urls__shortener=10, fraud__small_fee=20, auth__dmarc_fail=30)
+    assert result.kind_reasons == ["auth.dmarc_fail", "fraud.small_fee"]
+
+
+def test_a_check_that_could_not_run_proves_nothing():
+    result = verdict(Level.SUSPICIOUS, spam__rspamd=30)
+    result.findings[0].unavailable = True
+    assert result.kind == Kind.UNSURE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hi, I came across your website and it isn't ranking. We offer SEO services. "
+        "Would you be interested in a free audit?",
+        "Lose 20 pounds in a month, no diet needed. Order now, free shipping!",
+        "Get your casino bonus today. Click here to play.",
+        "Refinance today at the lowest rates. Bad credit is fine. Free quote.",
+        "Bonjour, nous proposons un audit gratuit de votre referencement naturel.",
+        "Hola, posicionamiento web en primera pagina de Google. Presupuesto sin compromiso.",
+        "Guten Tag, Suchmaschinenoptimierung fuer Ihre Firma. Kostenlose Beratung.",
+        "Buongiorno, posizionamento SEO sulla prima pagina di Google. Preventivo gratuito.",
+    ],
+)
+def test_adverts_are_found(text):
+    assert signals(run(adverts, make_email(text=text))) == {"spam.advert"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Can we move our call to 3 pm? I'll bring the SEO report.",
+        "You get this because you are on the project mailing list. Unsubscribe here for free.",
+        "The bank said our mortgage rate changes in May. Talk tonight?",
+        "This week at the shop: 20% off all paint. Unsubscribe at the bottom of this page.",
+    ],
+)
+def test_normal_mail_is_not_an_advert(text):
+    assert signals(run(adverts, make_email(text=text))) == set()
+
+
+def test_an_old_email_being_quoted_is_not_an_advert():
+    text = "Please block this sender.\n\n> We offer SEO services, order now, free quote."
+    assert signals(run(adverts, make_email(text=text))) == set()
