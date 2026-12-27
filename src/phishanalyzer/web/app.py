@@ -21,6 +21,7 @@ from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import MailboxKind, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
+from phishanalyzer.intel.credits import CREDITS
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -335,6 +336,11 @@ def create_app(services: Services) -> FastAPI:
         if not check_csrf(csrf):
             return back(f"/emails/{row_id}", "bad-csrf")
         return back(f"/emails/{row_id}", await _reanalyse(row_id, write_report=True))
+
+    @app.get("/lists", response_class=HTMLResponse)
+    def lists(request: Request):
+        # the credits and licenses of the lists have to be readable inside the app
+        return page(request, "lists.html", nav="lists", credits=CREDITS)
 
     @app.get("/sandbox", response_class=HTMLResponse)
     def sandbox(request: Request, show: str = "open"):

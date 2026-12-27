@@ -64,7 +64,7 @@ and link domains on the customer's computer. Nothing about the email is sent out
 points, unless the domain is one of Chrome's most visited sites.
 
 - Terms: CC BY 4.0, "free for commercial and non-commercial use" with credit to smet.cz. The credit is in
-  the README and has to be visible in the installed app too before the first sale.
+  the README and on the app's "Lists we use" page.
 - Size: about 3 million domains, 55 MB on disk and almost no memory. The first download took 8
   seconds here. After that it's one new file a day, plus today's file every 6 hours.
 
@@ -151,5 +151,5 @@ They still work for people who run the code themselves. The list is `NON_COMMERC
   as `web.app`.
 - If a list is too old, stops being updated or has no copy, mark the verdict partial. A new
   download with less than half the entries is thrown away and the old copy stays.
-- Before the first sale, ship each list's license text and credit with the app. Today only the
-  credits are there, in `SOURCES` in `intel/blocklists.py`.
+- Every list has its credit and license in `intel/credits.py`, shown on the app's "Lists we use"
+  page. A test fails when a new list has no credit.
