@@ -29,6 +29,7 @@ from phishanalyzer.analyzers.fraud import (
     split_quotes,
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
+from phishanalyzer.analyzers.pretexts import PAGE_ENDINGS, soft_stories
 from phishanalyzer.domains import domain_of_address, hostname_of_url, is_webmail, registrable_domain
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import message_text, normalise
@@ -355,13 +356,14 @@ _SCAN_FOR = any_of(
 # the buyer sends too much and wants the rest passed on, before the check bounces
 _OVERPAY = any_of(
     r"\b(?:cashier'?s?|certified|bank|personal) (?:check|cheque|draft)\b",
+    r"\b(?:cheques?|checks?)\b[^.?!\n]{0,80}\b(?:extra|more than|on top|surplus)\b",
     r"\b(?:over ?paid|overpayment|sent too much|paid too much|extra funds)\b",
 )
 _PASS_ON = any_of(
     r"\b(?:forward|send|pass|wire|zelle|transfer|pay)\b[^.?!\n]{0,40}\b(?:difference|excess|balance"
     r"|remainder|rest|extra|remaining|[$\u20ac\u00a3] ?\d[\d.,]{0,12})\b[^.?!\n]{0,40}\b(?:to|for)"
     r" (?:my|the|our|a) (?:\w+ )?(?:mover|shipper|driver|agent|courier|carrier|assistant"
-    r"|vendor)s?\b",
+    r"|vendor|transport\w*|haulier|planner|caterer|decorator|nanny|interpreter)s?\b",
 )
 _COPYRIGHT = any_of(
     r"\b(?:using|used|use|copied|stole|stolen|published?)\b[^.?!\n]{0,40}\b(?:my|our|the) "
@@ -481,6 +483,25 @@ _FALSE_REGISTRY = any_of(
     r"|payment)\b",
     r"\b(?:brand|trade ?mark|company) (?:name )?[^.?!\n]{0,40}\b(?:in china|asia|\.cn)\b",
 )
+# lists of companies or trademarks that send bills nobody asked for
+_REGISTER = any_of(
+    r"\b(?:trade ?marks?|patents?|(?:business|company|corporate|trade|industry) (?:\w+ )?"
+    r"(?:directory|register|registry|guide|listing)|domain (?:listing|search registration))\b",
+    r"\b(?:annuaire|registre) (?:des |du |de |professionnel|commercial)\w*|\bmarque deposee\b",
+    r"\b(?:directorio|guia|registro) (?:de |mercantil|empresarial|comercial)\w*",
+    r"\b(?:elenco|registro|annuario) (?:delle |degli |di |aziendale|imprese)\w*",
+    r"\b(?:firmen|branchen|gewerbe|unternehmens)(?:verzeichnis|register|eintrag|buch)\w*",
+)
+_BILL_FOR_IT = any_of(
+    r"\b(?:fee|payable|past due|overdue|invoice|solicitation|annual|jahresbeitrag|jahresgebuhr"
+    r"|gebuhr\w*|cotisation|frais|tarif|cuota|importe|tasa|canone|quota|costo)\b"
+)
+_HURRY_UP = any_of(
+    r"\b(?:within|in|dans les|sous|entro|en|innerhalb|binnen) (?:\w+ )?\d+ (?:\w+ )?(?:days?|jours"
+    r"|giorni|dias|tagen)\b",
+    r"\b(?:past due|overdue|late fee|collections?|failure to|loss of|signed|sign and return"
+    r"|frist|unterschrieben|unterzeichnet|signee?|retourn\w+|firmad[oa]|firmat[oa])\b",
+)
 
 _INSTITUTION = any_of(
     r"\b(?:bank|banking|banque|banco|banca|bankia|sparkasse|volksbank|credit union|caisse)\b",
@@ -499,7 +520,7 @@ _COMMON = {
     f"fraud.{name}"
     for name in (
         "small_fee", "refund_lure", "loss_threat", "file_behind_login", "mail_login",
-        "asks_password",
+        "asks_password", "mailbox_problem", "shared_document",
         "qr_request", "cancel_by_phone", "easy_money", "false_registry",
     )
 }  # fmt: skip
@@ -526,6 +547,15 @@ _PLAIN_WORDS = {
     "team", "toll", "tolls", "track", "tracking", "trademark", "transfer", "update", "updates",
     "user", "validation", "vault", "verification", "verify", "viewer", "voice", "voicemail",
     "wartung", "web", "webmail", "workplace",
+    # words from the last scams we missed, and the same ones in other languages
+    "amt", "archivo", "attestation", "aviso", "avisos", "avis", "casella", "certificata",
+    "clearance", "conto", "correo", "cuenta", "declaration", "dokument", "dossier",
+    "download", "employee", "entrega", "envelope", "envio", "facture", "factura", "fattura",
+    "fiscal", "freight", "global", "income", "inbox", "join", "kunden", "listing", "meeting",
+    "messagerie", "meet", "network", "now", "ops", "paiement", "pagamento", "pago", "paket",
+    "posta", "postfach", "pro", "rechnung", "regler", "rinnovo", "rinnova", "sede", "sendung",
+    "sicher", "spedizione", "tech", "tributaria", "verificacion", "verifica", "video", "virement",
+    "zahlung", "zentral", "zentrale", "zustellen", "zustellung",
 }  # fmt: skip
 
 
@@ -552,13 +582,22 @@ def _fakes_company(email: Email) -> bool:
     return False
 
 
+def _is_plain(word: str) -> bool:
+    """True for an everyday word, or two of them stuck together like "staffportal"."""
+    if word in _PLAIN_WORDS:
+        return True
+    return any(
+        word[:i] in _PLAIN_WORDS and word[i:] in _PLAIN_WORDS for i in range(3, len(word) - 2)
+    )
+
+
 def _invented_name(email: Email) -> list[str] | None:
     """The words, when the sender's or a link's domain is nothing but everyday words."""
     hosts = [domain_of_address(email.from_addr), *(hostname_of_url(u.url) for u in email.urls[:50])]
     for host in hosts:
         words = (registrable_domain(host) or "").split(".")[0].split("-") if host else []
         # one real name in a domain is fine, like in "coastal-bank"
-        if len(words) > 1 and sum(w in _PLAIN_WORDS for w in words) >= max(2, len(words) - 1):
+        if len(words) > 1 and sum(_is_plain(w) for w in words) >= max(2, len(words) - 1):
             return words[:5]
     return None
 
@@ -602,9 +641,8 @@ class LureAnalyzer:
         senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
         webmail = any(is_webmail(address) for address in senders)
         # somewhere to click: a link, a QR code or a web page as a file
-        page = any(
-            (a.filename or "").lower().endswith((".html", ".htm")) for a in email.attachments
-        )
+        files = [(a.filename or "").lower() for a in email.attachments]
+        page = any(name.endswith(PAGE_ENDINGS) for name in files)
         clicks = page or any(u.source in ("html", "text", "qr") for u in email.urls)
 
         def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
@@ -629,6 +667,17 @@ class LureAnalyzer:
         if clicks and not official:
             self._link_stories(text, page, add)
         self._money_stories(text, webmail, official, clicks, add)
+        soft_stories(text, webmail, official, clicks, files, add)
+        # a file from a sender whose name or address is made up
+        shared = find_request(_HIDDEN_FILE, text) if clicks and not _known_domain(email) else None
+        if shared and (_fakes_company(email) or _invented_name(email)):
+            add(
+                "shared_document",
+                15,
+                "The message shares a document through a site we don't know. Ask the person who "
+                "sent it if it's real.",
+                shared,
+            )
 
         # real companies tell these stories too, so telling two of them isn't twice as bad
         common = sorted((f for f in findings if f.signal in _COMMON), key=lambda f: -f.points)
@@ -870,11 +919,13 @@ class LureAnalyzer:
                 records,
             )
 
-        registry = find_request(_FALSE_REGISTRY, text)
-        if registry:
+        # an amount and a deadline for a listing nobody ordered makes it worse
+        bill = _together(text, _REGISTER, _BILL_FOR_IT, _AMOUNT, _HURRY_UP)
+        registry = bill or find_request(_FALSE_REGISTRY, text)
+        if registry and not official:
             add(
                 "false_registry",
-                20,
+                30 if bill else 20,
                 "The message is about registering your name, domain or trademark. Many of these "
                 "are "
                 "fake bills. Ask your own registrar first.",

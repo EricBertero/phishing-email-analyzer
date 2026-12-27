@@ -83,6 +83,7 @@ _SPEECH = any_of(
     r"\b(?:another|one|emails?|messages?)\b[^.?!\n]{0,60}\b(?:says?|reads?|asks? (?:them|you|staff"
     r"|people) to)\W*$",
     r"\b(?:things|messages?|emails?|texts?|lines|phrases|something|subjects?) (?:like|such as)\W*$",
+    r"\bforwarded (?:us|me) this(?: one)?\W*$",
     r"\b(?:des messages comme|mensajes como|messaggi come|nachrichten wie)\W*$",
 )
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
@@ -118,7 +119,19 @@ _BANK_CHANGE = any_of(
     # the old account was closed, our account can't receive funds
     r"\b(?:old|previous|usual|existing|current|our|my) (?:bank )?(?:bank|account)\b[^.?!\n]{0,50}"
     r"\b(?:closed|frozen|under audit|audited|can(?:'t|not| not) receive|unable to receive"
+    r"|under review|being (?:reviewed|audited|upgraded)|restricted|on hold|out of use|bounc\w+"
     r"|no longer)\b",
+    # the bank did it: "our bank has moved us to a new account"
+    r"\bbank (?:has |have |is )?(?:moved|moving|migrated|transferred|switched) (?:us|our)\b",
+    # my pay should go somewhere new
+    r"\b(?:swap|switch|move|redirect|change|send|put) my (?:pay|salary|wages|pay ?check"
+    r"|direct deposit)\b[^.?!\n]{0,40}\b(?:new|different|other|another)\b",
+    r"\b(?:cuenta|compte|conto) (?:habitual|actual|anterior|habituel|actuel|abituale|attuale"
+    r"|solito|precedente?)\b[^.?!\n]{0,50}\b(?:revision|auditoria|audit|bloque\w*|cerrad\w*"
+    r"|cancelad\w*|ferme|cloture|controle|verifica|bloccato|chiuso|revisione)\b",
+    r"\b(?:ubliche[sn]?|bisherige[sn]?|alte[sn]?) konto\b[^.?!\n]{0,50}\b(?:gepruft|prufung"
+    r"|gesperrt|geschlossen|aufgelost)\b",
+    r"\bkonto (?:unserer|der) (?:tochter|schwester)\w*\b",
     # a new account number next to a change
     r"\b(?:changement|changes?|changed|nouve\w+|new|mise a jour|cambio|nuev\w+|nuov\w+|neue\w?)\b"
     r"[^\n]{0,160}\b(?:account|compte|cuenta|conto|konto|iban)\b[^\n]{0,30}\b[a-z]{2}\d{2} ?\d{4}",
@@ -137,7 +150,7 @@ _BANK_CHANGE = any_of(
     r"\b(?:bankverbindung|bankdaten|iban|kontodaten|kontoverbindung)\b[^.?!\n]{0,40}"
     r"\b(?:geandert|gewechselt|aktualisiert)\b",
     r"\b(?:wir haben|ich habe)\b[^.?!\n]{0,30}\b(?:bank|konto|iban) gewechselt\b",
-    r"\b(?:compte|cuenta|conto) (?:de (?:notre|nuestra)|della nostra) "
+    r"\b(?:compte|cuenta|conto) (?:de (?:notre|nuestra|la)|della(?: nostra)?) "
     r"(?:filiale|societe|empresa|filial|consociata|societa)\b",
     # Italian
     r"\b(?:iban|coordinate bancarie|dati bancari|conto(?: corrente)?) (?:e|sono) "

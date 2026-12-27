@@ -113,6 +113,12 @@ def build(case: dict) -> bytes:
             f"mx.google.com; dkim=pass header.i=@{domain}; "
             f"spf=pass smtp.mailfrom=bounce@{domain}; dmarc=pass header.from={domain}"
         )
+    else:
+        # a fake sender fails the checks, and Gmail writes that down too
+        msg["Authentication-Results"] = (
+            f"mx.google.com; dkim=none; spf=fail smtp.mailfrom=bounce@{domain}; "
+            f"dmarc=fail (p=NONE) header.from={domain}"
+        )
     # fill in the normal headers
     msg["From"] = case["from"]
     msg["To"] = "accounts@example.com"
