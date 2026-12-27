@@ -21,8 +21,6 @@ _TRAILING = (
     # the same kind of marks in other languages, like curly and angle quotes
     "\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb\u2039\u203a\u300c\u300d\u2026\u3001"
 )
-    ".,;:!?)]}>'\"\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb\u2039\u203a\u300c\u300d\u2026\u3001"
-)
 
 
 def _clean(url: str) -> str:
