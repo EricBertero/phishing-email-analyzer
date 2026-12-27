@@ -17,6 +17,7 @@ from phishanalyzer.intel.base import (
 from phishanalyzer.intel.blocklists import Blocklists
 from phishanalyzer.intel.hybrid_analysis import HybridAnalysisClient
 from phishanalyzer.intel.psbl import PsblClient
+from phishanalyzer.intel.rdap import SERVERS, RdapClient
 from phishanalyzer.intel.rspamd import RspamdClient
 from phishanalyzer.intel.spamhaus import Resolve, SpamhausClient, dns_resolve
 from phishanalyzer.intel.urlhaus import UrlhausClient
@@ -98,6 +99,13 @@ class Intel:
         # These two need no key. The lists are compared on this computer.
         self.blocklists = Blocklists(self.http, settings.paths.lists) if cfg.blocklists else None
         self.psbl = PsblClient(self.cache, resolve, ttl) if cfg.psbl else None
+        self.domain_age = (
+            RdapClient(
+                self.http, self.cache, Blocklists(self.http, settings.paths.lists, [SERVERS])
+            )
+            if cfg.domain_age
+            else None
+        )
         # rspamd scans the full message, so its results are never cached.
         self.rspamd = (
             RspamdClient(self.http, MemoryCache(), base_url=cfg.rspamd_url, cache_seconds=0)
@@ -114,6 +122,7 @@ class Intel:
             self.hybrid_analysis,
             self.spamhaus,
             self.psbl,
+            self.domain_age,
             self.rspamd,
         ]
         lists = list(self.blocklists.sources) if self.blocklists else []

@@ -51,6 +51,17 @@ async def run_checks(intel: Intel) -> list[CheckResult]:
 
         results.append(await _check("psbl", probe_psbl))
 
+    if ages := intel.domain_age:
+
+        async def probe_ages() -> str:
+            # example.com has been registered since 1995
+            created = await ages.created("example.com")
+            if created is None:
+                raise IntelUnavailable("no registration date for example.com (unexpected)")
+            return f"example.com was registered in {created.year}"
+
+        results.append(await _check("domain_age", probe_ages))
+
     if urlhaus := intel.urlhaus:
 
         async def probe_urlhaus() -> str:

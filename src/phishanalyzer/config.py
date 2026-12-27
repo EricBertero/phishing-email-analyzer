@@ -107,6 +107,9 @@ class Intel(BaseModel):
     blocklists: bool = True
     # Ask PSBL over DNS about the sending IP. Off by default because it sends the IP out.
     psbl: bool = False
+    # Ask domain registries how old the sender's and link domains are. Off by default because
+    # it sends those domain names out.
+    domain_age: bool = False
 
 
 class Reports(BaseModel):

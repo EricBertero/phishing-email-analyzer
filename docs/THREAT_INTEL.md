@@ -19,6 +19,29 @@ DNS: [PSBL](https://psbl.org/howto/), which lists servers that recently mailed a
 Its site says "Anybody is free to use PSBL". It hasn't been tried against the live service yet,
 so run `phish doctor` with it turned on first.
 
+### Domain age
+
+Built, but off by default (`intel.domain_age`). It asks the registry that runs `.com`, `.net` and
+so on when a domain was registered, through RDAP, the official replacement for WHOIS. IANA's
+[public file](https://data.iana.org/rdap/dns.json) says which registry to ask. It covers 1,203
+endings, and an ending without a lookup service counts as unknown.
+
+I looked up 50 random `.com` and `.net` domains that CERT Polska had listed in the last two days.
+46 of them were 7 days old or less when they were listed. That's one list and two endings on two
+days, so the share will differ elsewhere. How often real companies get flagged hasn't been
+measured on real mail yet.
+
+- 7 days or less adds 40 points, enough for Suspicious alone. 8 to 30 days adds 25.
+- One email can cause at most 10 questions. If there are more domains, the verdict is partial and
+  the next check looks up the rest. Someone sending many emails full of made-up domains could use
+  up the day's 300 questions. Verdicts are then partial, not clean.
+- It sends the domain names of senders and links to the registries, so the user has to turn it on.
+- [Verisign's terms](https://www.verisign.com/domain-names/registration-data-access-protocol/terms-service/index.xhtml)
+  for `.com` and `.net` forbid "high volume, automated, electronic processes". The app asks at
+  most 300 times a day and remembers each date for a month (`scan-eml` remembers nothing between
+  runs). Ask Verisign in writing if that's
+  fine in a paid product before turning it on for customers. Other registries have their own terms.
+
 ## Next
 
 1. Ask the customer's own antivirus. Windows has a built-in way for any app to have a file
@@ -30,8 +53,8 @@ so run `phish doctor` with it turned on first.
    also lists 40 of the 100,000 popular sites, such as `bit.ly`, `getpocket.com` and
    `mercadolibre.com.ar`, plus `sites.google.com`. Those have to be filtered out first. It moved to
    `phish.co.za`, which allows about 6 downloads a minute. Backlog item 29.
-3. Domain age through RDAP, with the [IANA bootstrap files](https://about.rdap.org/). Backlog
-   item 30.
+3. Get domain age allowed by default (see above), because it's the strongest single sign measured
+   so far.
 
 ## Possible later
 
