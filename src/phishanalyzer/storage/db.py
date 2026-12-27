@@ -444,12 +444,12 @@ class Store:
                 s.add(row)
                 s.commit()
 
-    def mark_restored(self, row_id: int, restored: bool = True) -> None:
+    def mark_restored(self, row_id: int) -> None:
         """Remember that the person moved this email back to their inbox."""
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.restored = restored
+                row.restored = True
                 s.add(row)
                 s.commit()
 

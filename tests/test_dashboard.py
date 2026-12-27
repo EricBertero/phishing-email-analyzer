@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from phishanalyzer.analyzers import offline_analyzers
+from phishanalyzer.config import SandboxUpload
 from phishanalyzer.models import Finding, Level, Severity, Verdict
 from phishanalyzer.providers import ProviderError
 from phishanalyzer.providers.gmail import GmailProvider
@@ -231,7 +232,21 @@ def test_rescan_of_deleted_message(env):
     assert response.headers["location"].endswith("notice=gone")
 
 
+def test_nothing_can_be_approved_while_uploads_are_off(env):
+    env.store.enqueue_job("gmail", "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    html = env.client.get("/sandbox").text
+    assert "Upload all awaiting" not in html and ">Upload</button>" not in html
+    post = env.client.post(
+        "/sandbox/decide",
+        data={"csrf": csrf_of(env), "action": "approve"},
+        follow_redirects=False,
+    )
+    assert post.headers["location"] == "/sandbox?notice=uploads-off"
+    assert env.store.get_job(1).status is JobStatus.AWAITING_APPROVAL
+
+
 def test_sandbox_decisions(env):
+    env.settings.sandbox_upload = SandboxUpload.ASK
     for n in (1, 2):
         env.store.enqueue_job(
             "gmail", f"m{n}", f"sha{n}", f"f{n}.pdf", 10, JobStatus.AWAITING_APPROVAL

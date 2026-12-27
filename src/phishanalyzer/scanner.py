@@ -241,9 +241,10 @@ class Scanner:
         except ProviderError as exc:
             log.warning("Could not label %s (will retry): %s", row.provider_id, exc)
         else:
-            self.store.mark_labeled(row.id)
+            # this one first, so a crash in between just means we label it again
             if quarantine:
                 self.store.mark_quarantined(row.id)
+            self.store.mark_labeled(row.id)
 
     async def run_forever(self, stop: asyncio.Event | None = None) -> None:
         """Poll until `stop` is set. Backs off exponentially while the provider is failing."""
