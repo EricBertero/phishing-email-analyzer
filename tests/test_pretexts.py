@@ -214,3 +214,142 @@ def test_a_password_that_expires_in_other_languages():
         "Ihr Passwort lauft heute ab, bitte anmelden",
     ):
         assert "mailbox_problem" in found(f"{text}: {LINK}")
+
+
+# ------------------------------------------------------------------ where the links go
+@pytest.mark.parametrize(
+    ("signal", "link"),
+    [
+        ("foreign_sign_in", "https://pages.other.example/greenacre/login"),
+        ("foreign_sign_in", "https://pages.other.example/connexion?u=1"),
+        ("foreign_sign_in", "https://pages.other.example/%6Cogin"),
+        ("foreign_sign_in", "https://pages.other.example/" + "a" * 900 + "/login"),
+        ("foreign_sign_in", "https://www.google.com/url?q=https://other.example/login"),
+        ("hacked_site", "https://other.example/wp%2Dcontent/x/index.php"),
+        ("odd_link_domain", "https://harborcu-verify.example/cancel"),
+        ("hacked_site", "https://greenacre.example/wp-content/uploads/po/view.php?id=33"),
+        ("sender_name_in_link", "https://greenacre.pages.example/login"),
+    ],
+)
+def test_links_that_do_not_fit_the_sender(signal, link):
+    # the words say nothing, only the address gives it away
+    assert signal in found(f"Here it is: {link}", from_="Lena <lena@greenacre.example>")
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://greenacre.example/login",
+        "https://portal.greenacre.example/verify",
+        "https://greenacre.example/wp-content/uploads/2026/menu.pdf",
+        "https://greenacre.example/wp-content/uploads/2026/12/autumn-menu/",
+        "https://greenacre.example/wp-admin/comment.php?action=approve&c=5",
+        "https://greenacre.booking.example/table",
+        "https://news.example/story/how-to-login-safely",
+        "https://www.dropbox.com/login",
+    ],
+)
+def test_links_that_are_fine(link):
+    assert found(f"Here it is: {link}", from_="Lena <lena@greenacre.example>") == set()
+
+
+@pytest.mark.parametrize(
+    ("signal", "text"),
+    [
+        ("card_failed", f"We could not charge the card on file. Update your card: {LINK}"),
+        ("card_failed", f"Su pago fue rechazado, actualice los datos aqui: {LINK}"),
+        ("security_alert", f"A payee was added today. If it's not you, cancel it now: {LINK}"),
+        ("mail_password", f"Amplie el espacio accediendo con su contrasena actual: {LINK}"),
+        ("odd_payment", "Serve una caparra oggi con ricarica sulla carta prepagata."),
+        ("refund_lure", f"An overpayment of 1,284 was found. To receive it, confirm here: {LINK}"),
+    ],
+)
+def test_more_stories(signal, text):
+    assert signal in found(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We moved our business account to a new bank. New details are on the attached letter, "
+        "please use them for the invoice.",
+        "Questa volta il pagamento va fatto con bonifico sul conto dello studio.",
+        "Our finance team has moved our receivables to a different bank, see the invoice.",
+    ],
+)
+def test_more_soft_bank_changes(text):
+    assert "fraud.bank_change" in signals(run(FraudAnalyzer(), make_email(text=text)))
+
+
+def test_asking_for_the_company_balance():
+    text = "Pourrais-tu me communiquer le solde actuel du compte ? Je suis en deplacement."
+    assert "person_in_a_hurry" in found(text, from_=GMAIL)
+
+
+def test_many_harmless_links_do_not_hide_the_bad_one():
+    own = "\n".join(f"https://greenacre.example/{n}" for n in range(300))
+    text = f"{own}\nhttps://pages.other.example/login"
+    assert "foreign_sign_in" in found(text, from_="Lena <lena@greenacre.example>")
+
+
+def test_a_typed_forward_does_not_hide_a_sign_in_page():
+    text = (
+        "https://other.example/login\n\n---------- Forwarded message ---------\n"
+        "From: Sam <sam@other.example>\nSubject: hi\n\nok"
+    )
+    assert "foreign_sign_in" in found(text, from_="Lena <lena@greenacre.example>")
+
+
+@pytest.mark.parametrize(
+    ("signal", "text"),
+    [
+        # a harmless word in front must not hide the request that follows
+        (
+            "fraud.gift_card",
+            "I need a favour, this is why you should buy the gift cards for me today, scratch "
+            "them and send me the codes.",
+        ),
+        ("fraud.bank_change", "Here is why you should send the payment to our new account."),
+        (
+            "fraud.bank_change",
+            "May I ask you this time to pay the invoice to our new bank account, please.",
+        ),
+        (
+            "fraud.odd_payment",
+            "Do not use a recharge, pay by Western Union not carta today, the customs fee is "
+            "overdue.",
+        ),
+    ],
+)
+def test_words_in_front_do_not_hide_a_scam(signal, text):
+    email = make_email(text=text, from_=GMAIL)
+    assert signal in signals(run(FraudAnalyzer(), email) + run(lures, email))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hello, from 1 January please send all payments through our new online portal.",
+        "We now take card payments through our new till.",
+        "Weekend baker wanted, 90 a day, paid daily if you prefer. No experience needed. Apply "
+        "at https://greenacre.example/jobs or message us on our chat app.",
+        "Hallo, bitte diskret behandeln: Die Zahlung fuer das Geschenk bitte bis Freitag "
+        "veranlassen. Es ist eine Ueberraschung fuer Petra.",
+        "Bonjour, la caution du badge est de 5 euros. La recharge de la carte cantine est "
+        "possible des aujourd'hui.",
+        "Hi, your payslip is ready. https://www.payrollco.example/login",
+        "The payment for invoice 204 failed. You can update your payment details at "
+        "https://app.greenacre.example/billing so your service carries on.",
+    ],
+)
+def test_normal_company_mail_is_not_flagged(text):
+    email = make_email(text=text, from_="Lena <lena@greenacre.example>")
+    findings = run(FraudAnalyzer(), email) + run(lures, email)
+    assert sum(f.points for f in findings) < 40
+
+
+def test_new_device_codes_are_not_saved():
+    text = f"New device code 482913 was registered. If it's not you, cancel it now: {LINK}"
+    findings = run(lures, make_email(text=text))
+    assert "fraud.security_alert" in signals(findings)
+    assert "482913" not in str([f.model_dump() for f in findings])

@@ -130,6 +130,16 @@ _BANK_CHANGE = any_of(
     r"|no longer)\b",
     # the bank did it: "our bank has moved us to a new account"
     r"\bbank (?:has |have |is )?(?:moved|moving|migrated|transferred|switched) (?:us|our)\b",
+    # "our finance team moved our receivables to a different bank", "the new account is: DE00"
+    r"\b(?:moved|switched|transferred) our (?:receivables|collections|payments|invoicing)\b"
+    r"[^.?!\n]{0,30}\b(?:new|different|another) bank\b",
+    r"\b(?:the|our) new account (?:is|details? (?:is|are)|number)\b",
+    r"\bwe(?:'ll| will| now)? (?:be )?receiv(?:e|ing) payments through (?:our|a) new\b",
+    r"\bmoved (?:our|my) (?:\w+ )?account to (?:a|another) (?:\w+ )?bank\b",
+    r"\bnew details (?:are )?(?:on|in) the (?:attached|enclosed)\b",
+    # "this time, pay it to another account", also said for taxes and rent
+    r"\b(?:this time|just this once|questa volta|cette fois|esta vez|diesmal|dieses mal)\b"
+    r"[^.?!\n]{0,60}\b(?:account|conto|compte|cuenta|konto)\b",
     # my pay should go somewhere new
     r"\b(?:swap|switch|move|redirect|change|send|put) my (?:pay|salary|wages|pay ?check"
     r"|direct deposit)\b[^.?!\n]{0,40}\b(?:new|different|other|another)\b",
@@ -199,6 +209,7 @@ _CARD = any_of(
     r"|playstation|psn|sephora|vanilla|nike|paysafe|neosurf|transcash)"
     r" (?:gift )?(?:cards?|vouchers?|e-?codes?)\b",
     r"\b(?:pre-?paid (?:visa |mastercard )?|(?:visa|mastercard) pre-?paid )cards?\b",
+    r"\b(?:store|shop|retail|digital) (?:gift )?(?:cards|vouchers)\b",
     r"\bcartes?[- ]cadeaux?\b", r"\btarjetas? (?:de )?regalo\b", r"\b(?:carte|buoni) regalo\b",
     r"\b(?:geschenk|gutschein)-?(?:karten?|codes?)\b", r"\bgutscheine?\b",
 )  # fmt: skip
@@ -260,6 +271,8 @@ _SECRECY = any_of(
     r"\b(?:operation|operacion|operazione)[^.?!\n]{0,20} confiden[a-z]{3,6}\b",
     r"\b(?:confidential|sensitive|private) (?:transaction|payment|acquisition|matter|task|deal)\b",
     r"\bstrictly (?:confidential|private)\b", r"\b(?:discreet(?:ly)?|discretion)\b",
+    r"\b(?:rather|prefer) (?:you|if you) (?:didn't|don't|did not|not) (?:mention|tell|discuss"
+    r"|share)\b",
     r"\bbetween (?:us|you and me)\b",
     r"\bnon parl\w+ (?:con|a) nessuno\b",
     r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",
@@ -346,15 +359,19 @@ def find_requests(
     text: str,
     mine: bool = False,
     near: re.Pattern[str] | None = None,
+    but: re.Pattern[str] | None = None,
 ) -> Iterator[re.Match[str]]:
     """Every match that is a real request, and not a warning or a story about scams.
 
     With `mine`, phrases about someone else's things ("your new IBAN") are skipped too. With
-    `near`, a match only counts when that pattern is close to it.
+    `near`, a match only counts when that pattern is close to it. With `but`, it doesn't count
+    when that pattern comes right before it.
     """
     # find every place of the second pattern once, so repeated words stay fast to check
     spots = [m.start() for m in near.finditer(text)] if near else []
-    for match in pattern.finditer(text):
+    position, skipped = 0, 0
+    while match := pattern.search(text, position):
+        position = max(match.end(), match.start() + 1)
         # a harmless mention earlier in the message must not hide the real one
         if near:
             nearest = bisect_left(spots, match.start() - NEAR)
@@ -362,9 +379,18 @@ def find_requests(
                 continue
         # look at the words before the match, but only in the same sentence
         before = re.split(r"[.!?\n]\s", text[max(0, match.start() - 90) : match.start()])[-1]
-        if _REPORTED.search(before) or (mine and _NOT_MINE.search(before)):
-            continue
-        if _is_example(text, match.start()) or _ABOUT.match(text, match.end()):
+        if (
+            _REPORTED.search(before)
+            or (mine and _NOT_MINE.search(before))
+            or (but and but.search(before))
+            or _is_example(text, match.start())
+            or _ABOUT.match(text, match.end())
+        ):
+            # A long match can cover the start of a real request, so look inside it too. The
+            # limit keeps this fast on a message that repeats itself.
+            skipped += 1
+            if skipped < 50:
+                position = match.start() + 1
             continue
         yield match
 
