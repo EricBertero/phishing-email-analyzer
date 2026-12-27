@@ -16,6 +16,8 @@
   <div class="verdict-word">{{ icon(x.kind) }}{{ x.word }}</div>
   <h1>{{ x.title }}</h1>
   <p>{{ x.text }}</p>
+  {# Says what kind of bad email it looks like #}
+  {% if x.threat %}<p><strong>{{ x.threat }}.</strong> {{ x.threat_text }}</p>{% endif %}
 </section>
 
 {% if x.steps %}

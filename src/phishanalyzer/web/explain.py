@@ -218,6 +218,8 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "This mailbox doesn't know the sender yet, and they want something risky from you.",
     ),
+    "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
+    "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
@@ -298,6 +300,33 @@ class Explanation:
     first_sender: str = ""
     # True when the email has a risky file, so the page asks if it was opened
     has_file: bool = False
+    # "Likely phishing" or "Likely spam", or empty when we can't or needn't say
+    threat: str = ""
+    threat_text: str = ""
+
+
+# The short label for each kind of bad email, and what it means
+THREATS = {
+    "phishing": (
+        "Likely phishing",
+        "It seems to be after a login, money or card details, or wants you to open "
+        "something harmful.",
+    ),
+    "spam": ("Likely spam", "It seems to be unwanted advertising."),
+    "unsure": ("Spam or phishing", "It looks bad, but the signs don't say which of the two."),
+}
+
+
+def _threat(row: ScannedEmail) -> tuple[str, str]:
+    # an email that couldn't be checked has nothing to go on
+    if row.level is None:
+        return "", ""
+    try:
+        kind = row.verdict().kind
+    except ValueError:
+        # a row saved by an older version might not load, so just leave the label off
+        return "", ""
+    return THREATS.get(str(kind), ("", ""))
 
 
 def clean(value: Any, keep_end: bool = False, limit: int = MAX_VALUE) -> str:
@@ -464,6 +493,13 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
 
 def explain(row: ScannedEmail) -> Explanation:
     """Build everything the email page says about one email."""
+    x = _explain(row)
+    x.threat, x.threat_text = _threat(row)
+    return x
+
+
+def _explain(row: ScannedEmail) -> Explanation:
+    """The verdict, advice and evidence, without the spam or phishing label."""
     # No level means the analyzer failed on this email, so nothing is known about it
     if row.level is None:
         return Explanation(

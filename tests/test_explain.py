@@ -283,3 +283,12 @@ def test_forwarder_is_not_accused_of_using_free_webmail():
     role = finding("fraud.role_from_webmail")
     x = explain(row(Level.HIGH, role, forward))
     assert x.evidence[0].place == "First sender"
+
+
+def test_a_bad_email_says_if_it_looks_like_phishing():
+    bad = finding("content.credential_request", 60, severity="high")
+    x = explain(row(Level.HIGH, bad))
+    assert x.threat == "Likely phishing"
+    # a clean email gets no label
+    assert explain(row(Level.CLEAN)).threat == ""
+    assert explain(row(None, error="boom")).threat == ""
