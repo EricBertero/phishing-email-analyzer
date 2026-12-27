@@ -124,7 +124,7 @@ class BlocklistAnalyzer:
                 severity=Severity.CRITICAL,
                 message=f"'{files[0]['filename'] or files[0]['sha256'][:12]}' is a known malware "
                 "file reported by ESET or Cisco Talos.",
-                evidence={"files": files[:5]},
+                evidence={"filename": files[0]["filename"], "files": files[:5]},
             )
         ]
 

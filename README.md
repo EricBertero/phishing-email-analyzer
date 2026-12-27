@@ -62,12 +62,13 @@ phish recent --level critical
 On the first run it scans the `backfill_count` most recent inbox messages. After that it
 reads Gmail's change history, so only new mail is scanned, and restarts don't rescan old
 mail. Each message gets one of the labels `Phish/Clean`, `Phish/Low`, `Phish/Suspicious`,
-`Phish/High` or `Phish/Critical`. Set `quarantine_critical: true` to also move Critical
-mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the scanner backs
-off and resumes from where it stopped. The database stores only headers, scores and
-findings, never full message bodies or attachments. A finding can include a link or the short
-phrase that triggered it. Results are stored per mailbox, but
-if you change account the dashboard still lists the old account's results too.
+`Phish/High` or `Phish/Critical`. An email that can't be checked gets `Phish/Not checked`, and
+the scanner tries it again for about 10 hours. Set `quarantine_critical: true` to also move
+Critical mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the
+scanner backs off and resumes from where it stopped. The database stores only headers, scores
+and findings, never full message bodies or attachments. A finding can include a link or the
+short phrase that triggered it. Results are stored per mailbox, but if you change account the
+dashboard still lists the old account's results too.
 
 ## Watching Outlook
 
@@ -170,9 +171,12 @@ on VirusTotal, and Spamhaus's permanent test listings.
 | [VirusTotal](https://www.virustotal.com/gui/my-apikey) | attachment hashes first, then up to `vt_max_urls_per_email` links. An attachment or link flagged by `vt_malicious_threshold` engines forces Critical | 4/min, 500/day |
 | [Hybrid Analysis](https://www.hybrid-analysis.com/my-account?tab=%23api-key-tab) | existing sandbox reports for attachment hashes (a private lookup); also the sandbox itself, see below | free key |
 | [PSBL](https://psbl.org/) | if the sending IP recently mailed a spam trap, over DNS. Off by default, turn it on with `intel.psbl: true` | no key needed |
+| Domain age | how long ago the sender's and link domains were registered, asked from the domain registries. Off by default, turn it on with `intel.domain_age: true` | no key needed, 300/day |
+| Your antivirus (Windows) | attachments, checked in memory by the antivirus already on the computer. Malware forces Critical. On by default, turn it off with `intel.antivirus: false` | no key needed |
 | rspamd (self-hosted) | a real spam score from a full spam filter: Bayes, fuzzy hashes, RBLs | unlimited |
 
 Results are cached in the database (`intel.cache_hours`), so restarts don't use up quota.
+Registration dates are kept for 30 days.
 When a service is down or its quota is used up, the verdict is marked *partial*. Partial
 verdicts are re-checked automatically (up to 3 times over the next two days), and the
 label is updated if the verdict changes.
@@ -277,13 +281,18 @@ score is their sum, capped at 100:
 | Critical   | 80–100 |
 
 Some indicators force **Critical** whatever the score: an attachment or link flagged by
-several VirusTotal engines, a URL that is live in URLhaus, a link domain listed by Spamhaus
+several VirusTotal engines or by the computer's own antivirus, a URL that is live in URLhaus, a link domain listed by Spamhaus
 for phishing or malware, a DBL-listed sender that also fails DMARC, or a malicious
 sandbox verdict.
 Thresholds and per-signal weights can be changed in `config.yaml`.
 
 ## Privacy
 
+- Results and reports are deleted after 90 days while `phish run` is on. Change `keep_days` in
+  `config.yaml`, or set it to 0 to keep them.
+- `phish delete-data` deletes all results, reports and saved sign-ins from this computer. Your
+  emails and their labels stay. Close `phish run` and `phish serve` first.
+- The saved sign-in can only be read by your user account. On Windows it's encrypted.
 - Uploading a file to VirusTotal or Hybrid Analysis makes it visible to other users of
   those services. Uploads are **off by default** (`sandbox_upload: never`); hash lookups
   are always private.
@@ -291,6 +300,9 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep
   everything local.
+- On Windows, the antivirus already on your computer checks attachments. The app uploads
+  nothing, but the antivirus follows its own settings, and some send suspicious files to their
+  maker. Turn the check off with `intel.antivirus: false`.
 - The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
   `never`). It never gets message text. See [Sandbox](#sandbox).
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,
