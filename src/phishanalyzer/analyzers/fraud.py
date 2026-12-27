@@ -544,8 +544,10 @@ class FraudAnalyzer:
         ]
         foreign = [u for u in links if self._is_foreign(email, u)]
         # a web page sent as an attachment does the same job as a link
-        names = [(a.filename or "").lower() for a in email.attachments]
-        page = any(name.endswith((".html", ".htm")) for name in names)
+        page = any(
+            (a.filename or "").lower().endswith((".html", ".htm")) or a.content_type == "text/html"
+            for a in email.attachments
+        )
         if serious and (foreign or page):
             findings.append(
                 _finding(
