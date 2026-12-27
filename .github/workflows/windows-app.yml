@@ -16,14 +16,16 @@ on:
       - src/**
       - pyproject.toml
       - .github/workflows/windows-app.yml
+  # release.yml uses this too, so a release has the same tested installer
+  workflow_call:
 
 # The job only needs to read the code
 permissions:
   contents: read
 
-# If I push again, cancel the older run
+# If I push again, cancel the older run. A release gets its own number, so it's never cancelled.
 concurrency:
-  group: windows-app-${{ github.ref }}
+  group: windows-app-${{ github.workflow == 'Release' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

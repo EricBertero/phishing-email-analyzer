@@ -37,6 +37,11 @@
 <div class="notice error">Your email isn't being checked. <a href="/setup">Connect your email</a></div>
 {% endif %}
 
+{# The app can't update itself yet, so link to the download #}
+{% if new_version %}
+<div class="notice info">Version {{ new_version }} is out. <a href="{{ download_page }}" target="_blank" rel="noopener noreferrer">Download it</a> and run it over this one. Your settings and results stay.</div>
+{% endif %}
+
 {# Only shown when the user has to say yes or no to sending a file to the scanner #}
 {% if awaiting and scan_allowed %}
 <div class="notice info">{{ awaiting }} {{ "attachment is" if awaiting == 1 else "attachments are" }} waiting for your answer.

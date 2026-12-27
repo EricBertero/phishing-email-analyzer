@@ -89,6 +89,10 @@ sandbox:
   poll_interval_seconds: 30
   share_third_party: false
 
+# The installed app asks GitHub once a day if there is a newer version, and shows it on Home.
+# Nothing about you or your mail is sent, and nothing is installed by itself.
+check_updates: true
+
 dashboard:
   host: 127.0.0.1
   port: 8000

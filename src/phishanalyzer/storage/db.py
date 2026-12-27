@@ -117,6 +117,15 @@ class PollState(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class AppState(SQLModel, table=True):
+    """Small things the app has to remember, one per row."""
+
+    __tablename__ = "app_state"
+
+    key: str = Field(primary_key=True)
+    value: str
+
+
 class JobStatus(StrEnum):
     AWAITING_APPROVAL = (
         "awaiting_approval"  # sandbox_upload: ask; waits for `phish sandbox approve`
@@ -328,6 +337,14 @@ def _fill_sightings(conn) -> None:
         conn.execute(insert(Sighting.__table__), found)
 
 
+def _shown(provider, mailbox: str | None) -> list:
+    """The condition for what one mailbox's owner sees: its emails and uploaded files.
+
+    Without a mailbox, everything is shown.
+    """
+    return [] if mailbox is None else [provider.in_((mailbox, "upload"))]
+
+
 def _sighting(row: ScannedEmail | Row) -> Sighting | None:
     """The sender history entry for one scanned email, or None without a usable address."""
     domain = sender_domain(row.from_addr)
@@ -422,6 +439,18 @@ class Store:
         return SqlIntelCache(self.engine)
 
     # --- cursor -------------------------------------------------------------------------
+    def set_current_mailbox(self, mailbox: str) -> None:
+        """Remember who is signed in, so the dashboard shows only their emails."""
+        with Session(self.engine) as s:
+            s.merge(AppState(key="mailbox", value=mailbox))
+            s.commit()
+
+    def current_mailbox(self) -> str | None:
+        """The mailbox that was signed in last, or None before the first one."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, "mailbox")
+            return state.value if state else None
+
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider)
@@ -716,9 +745,11 @@ class Store:
         statuses: tuple[JobStatus, ...] | None = None,
         limit: int = 100,
         only_unapplied: bool = False,
+        mailbox: str | None = None,
     ) -> list[SandboxJob]:
         with Session(self.engine) as s:
             query = select(SandboxJob).order_by(SandboxJob.id).limit(limit)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             if provider:
                 query = query.where(SandboxJob.provider == provider)
             if statuses:
@@ -739,10 +770,13 @@ class Store:
             s.refresh(job)
             return job
 
-    def decide_jobs(self, approve: bool, job_ids: list[int] | None = None) -> int:
+    def decide_jobs(
+        self, approve: bool, job_ids: list[int] | None = None, mailbox: str | None = None
+    ) -> int:
         """Approve or reject jobs awaiting approval (all of them when `job_ids` is None)."""
         with Session(self.engine) as s:
             query = select(SandboxJob).where(SandboxJob.status == JobStatus.AWAITING_APPROVAL)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             if job_ids is not None:
                 query = query.where(SandboxJob.id.in_(job_ids))  # type: ignore[union-attr]
             jobs = list(s.exec(query))
@@ -804,9 +838,10 @@ class Store:
         query: str | None = None,
         offset: int = 0,
         limit: int | None = 50,
+        mailbox: str | None = None,
     ) -> tuple[list[ScannedEmail], int]:
         """Newest first, filtered by level and a substring of subject/sender. (rows, total)"""
-        conditions = []
+        conditions = _shown(ScannedEmail.provider, mailbox)
         if level is not None:
             conditions.append(ScannedEmail.level == level)
         if query:
@@ -829,9 +864,10 @@ class Store:
             ).all()
             return list(rows), int(total)
 
-    def rows_since(self, since: datetime) -> list[ScannedEmail]:
+    def rows_since(self, since: datetime, mailbox: str | None = None) -> list[ScannedEmail]:
         with Session(self.engine) as s:
             query = select(ScannedEmail).where(ScannedEmail.scanned_at >= since)
+            query = query.where(*_shown(ScannedEmail.provider, mailbox))
             return list(s.exec(query))
 
     def jobs_for_message(self, provider: str, provider_id: str) -> list[SandboxJob]:
@@ -843,9 +879,10 @@ class Store:
             )
             return list(s.exec(query))
 
-    def count_jobs(self, status: JobStatus) -> int:
+    def count_jobs(self, status: JobStatus, mailbox: str | None = None) -> int:
         with Session(self.engine) as s:
             query = select(func.count()).select_from(SandboxJob).where(SandboxJob.status == status)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             return int(s.exec(query).one())
 
     def recent(self, limit: int = 20, level: Level | None = None) -> list[ScannedEmail]:

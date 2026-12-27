@@ -75,12 +75,12 @@ def newest_first(rows: list[ScannedEmail]) -> list[ScannedEmail]:
     return sorted(rows, key=lambda r: (r.scanned_at, r.id or 0), reverse=True)
 
 
-def build_home(store: Store, now: datetime | None = None) -> Home:
+def build_home(store: Store, now: datetime | None = None, mailbox: str | None = None) -> Home:
     """Sort the last two weeks of email into the three groups on the Home page."""
     now = now or datetime.now(UTC)  # tests can pass in a fixed time
     since = now - timedelta(days=DAYS)  # anything older than this is left out
     groups: dict[str, list[Item]] = {"danger": [], "careful": [], "unchecked": [], "fine": []}
-    for row in newest_first(store.rows_since(since)):  # go through the newest email first
+    for row in newest_first(store.rows_since(since, mailbox)):  # go through the newest email first
         item = make_item(row)  # get its verdict
         groups[item.x.kind].append(item)  # put it in the matching group
     counts = {kind: len(items) for kind, items in groups.items()}  # count each group
@@ -90,6 +90,6 @@ def build_home(store: Store, now: datetime | None = None) -> Home:
         unchecked=groups["unchecked"][:MAX_SHOWN],  # and here
         counts=counts,  # the full counts, even the ones not shown
         checked=sum(counts.values()),  # everything that came in
-        older=store.search(None, None, offset=0, limit=1)[1] > 0,  # any email, however old
-        has_scans=bool(store.jobs(limit=1)),  # is there at least one scan
+        older=store.search(limit=1, mailbox=mailbox)[1] > 0,  # any email, however old
+        has_scans=bool(store.jobs(limit=1, mailbox=mailbox)),  # is there at least one scan
     )
