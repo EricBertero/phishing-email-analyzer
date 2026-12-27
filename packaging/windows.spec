@@ -21,9 +21,10 @@ icon = Path(workpath) / "app.ico"
 icon.parent.mkdir(parents=True, exist_ok=True)
 icon_image(256).save(icon, sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
 
-# The licence of the tray icon library (LGPL) lets users swap in their own version, so its files
-# are copied next to the program instead of packed inside it
-tray = collect_data_files("pystray", include_py_files=True) if sys.platform == "win32" else []
+# The licence of these libraries (LGPL) lets users swap in their own version, so their files are
+# copied next to the program instead of packed inside it. The first one draws the tray icon.
+SEPARATE = ["pystray", "svglib"] if sys.platform == "win32" else ["svglib"]
+separate = [file for name in SEPARATE for file in collect_data_files(name, include_py_files=True)]
 
 analysis = Analysis(
     [str(ROOT / "src" / "phishanalyzer" / "desktop.py")],
@@ -36,7 +37,7 @@ analysis = Analysis(
         *collect_data_files("reportlab"),
         # The licence texts of every library we ship
         *copy_metadata("phishanalyzer", recursive=True),
-        *tray,
+        *separate,
     ],
     # Parts that are only imported while running, so PyInstaller can't see them
     hiddenimports=[
@@ -54,7 +55,7 @@ analysis.datas = [
     if "discovery_cache" not in item[0] or Path(item[0]).name == "gmail.v1.json"
 ]
 
-analysis.pure = [item for item in analysis.pure if item[0].split(".")[0] != "pystray"]
+analysis.pure = [item for item in analysis.pure if item[0].split(".")[0] not in SEPARATE]
 
 program = EXE(
     PYZ(analysis.pure),

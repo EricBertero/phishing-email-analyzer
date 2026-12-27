@@ -17,7 +17,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
-from phishanalyzer import __version__
+from phishanalyzer import __version__, notify
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.cleanup import delete_everything, saved_places
 from phishanalyzer.config import Settings, load_settings
@@ -37,7 +37,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
-from phishanalyzer.web.setup import is_half_done, load_choices
+from phishanalyzer.web.setup import is_half_done, load_choices, was_set_up
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -256,6 +256,8 @@ def run(
             f"Open http://{settings.dashboard.host}:{settings.dashboard.port} "
             "to connect your email."
         )
+        if was_set_up(settings):
+            notify.not_checking()
         _serve(settings, port=None, demo=False)
         return
     except KeyboardInterrupt:
@@ -264,6 +266,7 @@ def run(
     if dashboard and not once and is_half_done(settings):
         # they signed in last time but never pressed "Start checking".
         # This is after the wait above, so no internet at startup is already handled
+        notify.not_checking()
         _serve(settings, port=None, demo=False)
         return
     store = Store(settings.paths.db)

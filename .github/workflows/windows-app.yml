@@ -54,10 +54,9 @@ jobs:
       - run: pytest -q
       # Pack the app and Python into one folder
       - run: pyinstaller --noconfirm packaging/windows.spec
-      # Make the installer. GitHub's machines normally have Inno Setup already.
+      # Make the installer with Inno Setup, which GitHub's machines already have
       - run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $version = python -c "import phishanalyzer; print(phishanalyzer.__version__)"
           & $iscc "/DVersion=$version" packaging\installer.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

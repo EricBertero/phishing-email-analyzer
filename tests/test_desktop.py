@@ -12,7 +12,7 @@ import sys
 import portalocker
 import pytest
 
-from phishanalyzer import desktop
+from phishanalyzer import desktop, notify
 from phishanalyzer.cli import SIGN_IN_AGAIN
 from phishanalyzer.config import Secrets, load_settings
 from phishanalyzer.providers import AuthRequired
@@ -158,15 +158,43 @@ def test_all_parts_are_there(tmp_path):
 
 def test_expired_sign_in_is_announced_and_can_be_renewed(home, opened, monkeypatch):
     """Google and Microsoft end a sign-in now and then. The app must not just stop."""
-    codes, shown = [SIGN_IN_AGAIN, 0], []
+    runs, shown = [], []
+
+    def run_cli(arguments):
+        runs.append(arguments)
+        if len(runs) == 1:
+            return SIGN_IN_AGAIN
+        notify.not_checking()  # what the second start does without a sign-in
+        return 0
+
     monkeypatch.setattr(desktop, "RESTART_SECONDS", 0)
-    monkeypatch.setattr(desktop, "run_cli", lambda arguments: codes.pop(0))
+    monkeypatch.setattr(desktop, "run_cli", run_cli)
     monkeypatch.setattr(desktop, "show_error", shown.append)
+    monkeypatch.setattr(notify, "listener", None)
     # run the message right away instead of next to the app
     monkeypatch.setattr(desktop.threading, "Thread", RunNow)
     assert desktop.main(["--background"]) == 0
-    assert codes == [] and "aren't being checked" in shown[0]
+    assert len(runs) == 2 and "aren't being checked" in shown[0]
     assert opened[0].endswith("/setup")
+
+
+@pytest.mark.parametrize(
+    ("choices", "told"), [(None, 0), ('{"started": true}', 1), ('{"started": false}', 1)]
+)
+def test_start_without_a_sign_in_tells_who_expects_checks(home, monkeypatch, choices, told):
+    def connect(settings, **kwargs):
+        raise AuthRequired("signed out")
+
+    calls = []
+    (home / "data").mkdir(parents=True)
+    if choices:
+        (home / "data" / "choices.json").write_text(choices)
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(notify, "listener", lambda: calls.append(1))
+    monkeypatch.setattr("phishanalyzer.cli.connect", connect)
+    monkeypatch.setattr("phishanalyzer.cli._serve", lambda settings, port, demo: None)
+    assert desktop.run_cli(["run"]) == 0
+    assert len(calls) == told
 
 
 def test_no_endless_restarts(home, monkeypatch):

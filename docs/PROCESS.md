@@ -62,6 +62,16 @@ Change `__version__` in `src/phishanalyzer/__init__.py` in a pull request. When 
 it, `release.yml` tests, builds, tags and publishes a GitHub release. No version change means
 no release.
 
+The Windows installer comes from `windows-app.yml`. Its libraries have fixed versions, so after
+changing the ones in `pyproject.toml`, make the list again:
+
+```bash
+printf 'hatchling\neditables\n' > /tmp/build.in
+uv pip compile -q --generate-hashes --no-annotate --python-platform windows --python-version 3.13 \
+  --extra dev --extra windows pyproject.toml /tmp/build.in -o packaging/requirements-windows.txt \
+  --custom-compile-command "see docs/PROCESS.md"
+```
+
 ## Only Eric decides
 
 - Pricing, licensing, legal text and anything that costs money

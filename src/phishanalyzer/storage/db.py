@@ -273,13 +273,16 @@ class Store:
             # empty database (the dashboard serves requests from worker threads).
             self.engine = create_engine(
                 "sqlite://",
+                hide_parameters=True,
                 connect_args={"check_same_thread": False},
                 poolclass=StaticPool,
             )
         else:
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
             self.engine = create_engine(
-                f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
+                f"sqlite:///{db_path}",
+                connect_args={"check_same_thread": False, "timeout": 15},
+                hide_parameters=True,  # errors get logged, and subjects don't belong in there
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
         upgrade = not inspect(self.engine).has_table(Sighting.__tablename__)
