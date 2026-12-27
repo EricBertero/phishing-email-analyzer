@@ -5,5 +5,13 @@ from phishanalyzer.providers.base import (
     MessageGone,
     ProviderError,
 )
+from phishanalyzer.providers.factory import connect
 
-__all__ = ["AuthRequired", "CursorExpired", "MailProvider", "MessageGone", "ProviderError"]
+__all__ = [
+    "AuthRequired",
+    "CursorExpired",
+    "MailProvider",
+    "MessageGone",
+    "ProviderError",
+    "connect",
+]

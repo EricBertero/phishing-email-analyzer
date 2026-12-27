@@ -3,6 +3,7 @@ import pytest
 from phishanalyzer.domains import (
     domain_label,
     domain_of_address,
+    hostname_of_url,
     is_public_ip,
     levenshtein,
     looks_random,
@@ -67,3 +68,9 @@ def test_unknown_tld_keeps_two_labels():
     assert registrable_domain("a.supplier-invoices.example") == "supplier-invoices.example"
     assert not same_org("poste-notifiche.example", "supplier-invoices.example")
     assert registrable_domain("localhost") == "localhost"
+
+
+def test_backslash_in_a_link_is_read_like_a_browser_does():
+    # The browser opens evil.example here, so that's the site to check
+    assert hostname_of_url("http://evil.example\\@bank.example/login") == "evil.example"
+    assert hostname_of_url("https:\\\\evil.example\\path") == "evil.example"

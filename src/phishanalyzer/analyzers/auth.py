@@ -10,7 +10,9 @@ from phishanalyzer.models import Email, Finding, Severity
 # A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
 # some of the text later in a part (smtp.mailfrom=...), and could write "dmarc=pass" there.
 _RESULT = re.compile(r"\s*(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)\b(.*)", re.I | re.S)
-_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+# A quote that never closes runs to the end. That keeps this fast on a header full of quotes,
+# and nothing the sender wrote after an open quote gets counted as a result.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)', re.S)
 _COMMENT = re.compile(r"\([^()]*\)")
 _DKIM_DOMAIN = re.compile(r"header\.(?:d|i)=@?([^\s;]+)", re.I)
 
