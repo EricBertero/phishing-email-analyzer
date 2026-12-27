@@ -132,6 +132,8 @@ def _page_start(soup: BeautifulSoup) -> str:
         return ""
     # an IPv6 address needs its brackets back
     site = f"[{site}]" if ":" in site else site
+    if port := re.search(r":(\d{1,5})$", split_url(start)[0]):
+        site += port.group(0)
     # This gets copied into every short link, so keep it short. Only the site matters here.
     return f"{start.split(':')[0]}://{site}{split_url(start)[1][:200]}"
 

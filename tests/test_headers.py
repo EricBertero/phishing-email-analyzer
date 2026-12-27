@@ -128,3 +128,9 @@ def test_forwarded_original_sender_is_checked():
 def test_brands_that_are_also_normal_words(name, bad):
     email = make_email(from_=f"{name} <news@letters.example>")
     assert ("headers.brand_impersonation" in signals(run(HeaderAnalyzer(), email))) is bad
+
+
+def test_a_russian_domain_is_not_machine_made():
+    # the xn-- spelling of a normal name is a jumble of letters
+    email = make_email(from_="Sam <sam@xn--it--lddzq5bpc.example>")
+    assert "headers.random_domain" not in signals(run(headers, email))
