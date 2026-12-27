@@ -236,7 +236,8 @@ def create_app(services: Services) -> FastAPI:
                 try:
                     email = parse_message(raw, provider_id=row.provider_id)
                     verdict = await analyze_email(email, services.settings, scanner.analyzers)
-                    store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                    row = store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                    verdict = row.verdict()  # can be the earlier one, if this check was incomplete
                 except Exception as exc:
                     error = describe_error(exc)
                     store.save_error(row.provider, row.provider_id, error, row.rechecks)
