@@ -1,0 +1,142 @@
+"""Code Created by: Eric Bertero
+
+[2026-12-27]
+* test_setup.py
+* Checks the first run screens: sign in, pick a choice, start watching.
+"""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from phishanalyzer import cli
+from phishanalyzer.config import MailboxKind
+from phishanalyzer.providers import AuthRequired
+from phishanalyzer.storage import Store
+from phishanalyzer.web.app import Services, create_app
+from phishanalyzer.web.setup import MailboxSetup, load_choices, save_choices
+
+
+class FakeProvider:
+    def account(self):
+        return "me@example.com"
+
+
+class FakeScanner:
+    # stands in for the real watcher, which would loop forever
+    provider = type("Named", (), {"name": "gmail"})()
+
+    async def run_forever(self, stop):
+        await stop.wait()
+
+
+@pytest.fixture
+def make(settings, tmp_path):
+    # keep every file the setup touches inside the test folder
+    settings.paths.db = tmp_path / "app.db"
+    settings.paths.gmail_credentials = tmp_path / "credentials.json"
+    settings.paths.gmail_token = tmp_path / "token.json"
+
+    def build(connector):
+        setup = MailboxSetup(settings, lambda provider: FakeScanner(), connector)
+        services = Services(settings, Store(":memory:"), [], setup=setup)
+        app = create_app(services)
+        return setup, services, TestClient(app, base_url="http://127.0.0.1:8000")
+
+    return build
+
+
+def wait_for(setup, state):
+    # the sign-in runs on another thread, so give it a moment
+    for _ in range(200):
+        if setup.state == state:
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"still {setup.state}")
+
+
+def test_first_run_opens_the_setup_screen(make):
+    _, _, client = make(lambda s, interactive: FakeProvider())
+    home = client.get("/", follow_redirects=False)
+    assert home.headers["location"] == "/setup"
+    html = client.get("/setup").text
+    assert "Connect Gmail" in html and "Connect Outlook" in html
+
+
+def test_sign_in_then_start_watching(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    with client:
+        token = services.csrf_token
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+        wait_for(setup, "signed_in")
+        assert "me@example.com" in client.get("/setup").text
+        client.post("/setup/start", data={"dangerous": "move", "csrf": token})
+        assert setup.state == "watching" and services.scanner is not None
+    assert settings.quarantine_critical is True
+
+
+def test_missing_sign_in_file_is_said_in_plain_words(make):
+    _, services, client = make(lambda s, interactive: FakeProvider())
+    data = {"mailbox": "gmail", "csrf": services.csrf_token}
+    client.post("/setup/sign-in", data=data)
+    assert "isn&#39;t set up in this copy" in client.get("/setup").text
+
+
+def test_failed_sign_in_can_be_tried_again(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+
+    def refuse(s, interactive):
+        raise AuthRequired("technical text")
+
+    setup, services, client = make(refuse)
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
+    wait_for(setup, "start")
+    html = client.get("/setup").text
+    assert "didn&#39;t finish" in html and "technical text" not in html
+
+
+def test_setup_forms_need_the_form_token(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, _, client = make(lambda s, interactive: FakeProvider())
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": "wrong"})
+    client.post("/setup/start", data={"dangerous": "move"})
+    assert setup.state == "start"
+
+
+def test_choices_are_remembered(settings, tmp_path):
+    settings.paths.db = tmp_path / "app.db"
+    chosen = settings.model_copy()
+    chosen.mailbox, chosen.quarantine_critical = MailboxKind.OUTLOOK, True
+    save_choices(chosen)
+    fresh = type(settings)(paths={"db": tmp_path / "app.db"})
+    load_choices(fresh)
+    assert fresh.mailbox is MailboxKind.OUTLOOK and fresh.quarantine_critical is True
+    # a value written in config.yaml is never overruled
+    fixed = type(settings)(mailbox="gmail", paths={"db": tmp_path / "app.db"})
+    load_choices(fixed)
+    assert fixed.mailbox is MailboxKind.GMAIL
+
+
+def test_run_without_a_sign_in_serves_the_setup_screen(monkeypatch, tmp_path):
+    served = []
+
+    def refuse(settings, interactive=False):
+        raise AuthRequired("Gmail is not authorised.")
+
+    # don't really connect or start a web server
+    monkeypatch.setattr(cli, "connect", refuse)
+    monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(demo))
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(cli.app, ["run"])
+    assert result.exit_code == 0 and served == [False]
+    assert "connect your email" in result.output
+
+
+def test_screen_says_when_nothing_is_set_up_for_sign_in(make):
+    # no credentials.json and no Outlook client id
+    _, _, client = make(lambda s, interactive: FakeProvider())
+    html = client.get("/setup").text
+    assert "Gmail sign-in isn&#39;t set up" in html and "Outlook sign-in isn&#39;t set up" in html
