@@ -2,9 +2,8 @@
 
    Colours are the brand's roles, dark by default and light when the system asks for it; values
    come from the kit's palette.json. Teal is the one accent: actions, links, focus, the current
-   filter. Verdicts use their own scale built from the brand palette: calm neutral for Clean and
-   Low, and the brand's two reds, mixed into three steps, for Suspicious, High and Critical. A
-   verdict colour always sits next to its text label, never on its own. */
+   filter. The three verdicts use red, amber and teal. A verdict colour always sits next to its
+   icon and word, never on its own. */
 
 @font-face {
   font-family: "Geist";
@@ -62,13 +61,6 @@
   --careful: #fbbf24;
   --careful-bg: #2b2110;
 
-  /* Verdict scale. On the dark page, brighter reads as more severe. Every step is at least
-     3:1 against the page, the minimum for chart marks. */
-  --verdict-clean: var(--faint);
-  --verdict-low: var(--faint);
-  --verdict-suspicious: var(--palette-red-700);
-  --verdict-high: color-mix(in srgb, var(--palette-red-400) 50%, var(--palette-red-700));
-  --verdict-critical: var(--palette-red-400);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
@@ -93,10 +85,6 @@
     --danger-bg: #fbe9e9;
     --careful: #92400e;
     --careful-bg: #fbf0dc;
-    /* On the light page the scale runs the other way: darker is more severe. */
-    --verdict-suspicious: color-mix(in srgb, var(--palette-red-400) 80%, var(--palette-red-700));
-    --verdict-high: color-mix(in srgb, var(--palette-red-400) 50%, var(--palette-red-700));
-    --verdict-critical: var(--palette-red-700);
   }
 }
 
@@ -139,7 +127,6 @@ nav.main { display: flex; gap: 4px; flex-wrap: wrap; }
 nav.main a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); padding: 0 14px; border-radius: 999px; font-weight: 500; transition: color 300ms var(--ease-out-expo), background-color 300ms var(--ease-out-expo); }
 nav.main a:hover { color: var(--foreground); text-decoration: none; }
 nav.main a[aria-current="page"] { color: var(--foreground); background: var(--surface-2); }
-.count-pill { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--brand); color: var(--on-brand); font-size: 11.5px; font-weight: 600; text-align: center; line-height: 20px; font-variant-numeric: tabular-nums; }
 .conn { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .conn .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--faint); }
 .conn .dot.on { background: var(--brand-text); }
@@ -160,58 +147,7 @@ footer { max-width: 1152px; margin: 0 auto; padding: 24px; border-top: 1px solid
 .notice.ok { border-color: var(--brand); }
 .notice.error { border-color: var(--danger); color: var(--foreground); }
 
-/* --- verdict badge: a dot plus the level's name ----------------------------------------- */
-.level { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; white-space: nowrap; color: var(--foreground); }
-.level::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
-.level.clean::before { background: var(--verdict-clean); }
-.level.low::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--verdict-low); }
-.level.suspicious::before { background: var(--verdict-suspicious); }
-.level.high::before { background: var(--verdict-high); }
-.level.critical::before { background: var(--verdict-critical); }
-.level.big { font-size: 15px; font-weight: 600; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: 999px; }
-.level.big::before { width: 10px; height: 10px; }
 .tag { display: inline-block; font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
-.status { font-size: 12px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--brand-text); }
-
-/* --- stat tiles ------------------------------------------------------------------------- */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; color: var(--foreground); transition: border-color 300ms var(--ease-out-expo); }
-a.tile:hover { text-decoration: none; border-color: var(--brand); }
-.tile .label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
-.tile .label .level { color: var(--muted); font-weight: 500; }
-.tile .value { font-size: 32px; font-weight: 600; line-height: 1.15; margin-top: 8px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.tile .hint { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-
-/* --- chart ----------------------------------------------------------------------------- */
-.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
-.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
-.legend li { display: flex; align-items: center; gap: 8px; }
-.swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.chart-wrap { position: relative; overflow-x: auto; }
-/* Below ~560px the labels would shrink past legibility: scroll inside the card instead. */
-.chart-wrap svg.chart { min-width: 560px; }
-svg.chart { width: 100%; height: auto; display: block; overflow: visible; font-family: var(--font-sans); }
-svg.chart .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
-svg.chart .axis { stroke: var(--line-strong); stroke-width: 1; shape-rendering: crispEdges; }
-svg.chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.fill-ok { fill: var(--verdict-clean); background: var(--verdict-clean); }
-.fill-suspicious { fill: var(--verdict-suspicious); background: var(--verdict-suspicious); }
-.fill-high { fill: var(--verdict-high); background: var(--verdict-high); }
-.fill-critical { fill: var(--verdict-critical); background: var(--verdict-critical); }
-svg.chart .hit { fill: transparent; }
-svg.chart .col { outline: none; cursor: default; }
-svg.chart .col:hover .hit, svg.chart .col:focus .hit { fill: var(--surface-2); }
-svg.chart .col:focus-visible .hit { stroke: var(--brand); stroke-width: 2; }
-.tooltip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px 12px; font-size: 13px; min-width: 160px; z-index: 5; }
-.tooltip[hidden] { display: none; }
-.tooltip .t-day { color: var(--muted); margin-bottom: 6px; }
-.tooltip .t-row { display: flex; align-items: center; gap: 8px; }
-.tooltip .t-row .key { width: 12px; height: 3px; border-radius: 2px; flex: none; }
-.tooltip .t-row strong { min-width: 26px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.tooltip .t-row span:last-child { color: var(--muted); }
-details.table-view { margin-top: 14px; }
-details.table-view summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); font-size: 13px; }
-details.table-view summary:hover { color: var(--foreground); }
 
 /* --- tables ----------------------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; }
@@ -231,6 +167,24 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .list li:last-child { border-bottom: none; }
 .empty { color: var(--muted); padding: 12px 0; }
+
+/* --- home and email list ------------------------------------------------------------ */
+.home-head { margin-bottom: 8px; }
+.home-head h1 { font-size: 40px; }
+.group-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; flex-wrap: wrap; }
+.group-head h2 { margin-bottom: 12px; }
+.mail-list { list-style: none; margin: 0; padding: 0; }
+/* The row wraps on a phone, so the button drops under the text */
+.mail-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 20px 24px; }
+.mail-item + .mail-item { border-top: 1px solid var(--line); }
+.mail-item > .icon { width: 26px; height: 26px; }
+.mail-main { flex: 1 1 360px; min-width: 0; overflow-wrap: anywhere; }
+.mail-main .subject { font-size: 17px; }
+/* Color follows the verdict, the same as on the email page */
+.mail-item.danger > .icon, .mail-item.danger .mail-word { color: var(--danger); }
+.mail-item.careful > .icon, .mail-item.careful .mail-word { color: var(--careful); }
+.mail-item.fine > .icon, .mail-item.fine .mail-word { color: var(--brand-text); }
+.home-foot { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
 
 /* --- email page: one column, the verdict first ---------------------------------------- */
 .reading { max-width: 832px; margin: 0 auto; font-size: 16px; }
@@ -292,37 +246,18 @@ form.inline { display: inline; }
 label.check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0; max-width: 65ch; }
 .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 16px; color: var(--muted); }
 .pager a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; }
-.score-bar { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; width: 160px; margin-top: 12px; }
-.score-bar span { display: block; height: 100%; border-radius: 999px; background: var(--faint); }
-.score-bar.suspicious span { background: var(--verdict-suspicious); }
-.score-bar.high span { background: var(--verdict-high); }
-.score-bar.critical span { background: var(--verdict-critical); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
 @media (forced-colors: active) {
-  .level::before, .swatch, .count-pill, .score-bar span { forced-color-adjust: none; }
-}
-@media (max-width: 640px) {
+  .level::before, .swatch, @media (max-width: 640px) {
   main { padding-top: 28px; }
   h1 { font-size: 28px; }
   .verdict { padding: 24px; }
   .verdict h1 { font-size: 30px; }
+  .home-head h1 { font-size: 30px; }
   .conn { margin-left: 0; }
   input[type="search"] { min-width: 0; width: 100%; }
   .filters form { width: 100%; }
 }
-
-/* Score bar widths in 10% steps (inline styles are blocked by the CSP). */
-.score-bar .bar-0 { width: 0%; }
-.score-bar .bar-10 { width: 10%; }
-.score-bar .bar-20 { width: 20%; }
-.score-bar .bar-30 { width: 30%; }
-.score-bar .bar-40 { width: 40%; }
-.score-bar .bar-50 { width: 50%; }
-.score-bar .bar-60 { width: 60%; }
-.score-bar .bar-70 { width: 70%; }
-.score-bar .bar-80 { width: 80%; }
-.score-bar .bar-90 { width: 90%; }
-.score-bar .bar-100 { width: 100%; }

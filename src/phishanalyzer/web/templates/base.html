@@ -10,7 +10,6 @@
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/dashboard.css?v={{ asset_version }}">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2314746f' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z'/%3E%3C/svg%3E">
-<script src="/static/dashboard.js?v={{ asset_version }}" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -21,10 +20,9 @@
       Phishing Analyzer
     </a>
     <nav class="main" aria-label="Main">
-      <a href="/" {% if nav == "overview" %}aria-current="page"{% endif %}>Overview</a>
-      <a href="/emails" {% if nav == "emails" %}aria-current="page"{% endif %}>Emails</a>
-      <a href="/sandbox" {% if nav == "sandbox" %}aria-current="page"{% endif %}>Sandbox{% if awaiting %}<span class="count-pill" title="{{ awaiting }} awaiting approval">{{ awaiting }}</span>{% endif %}</a>
-      <a href="/upload" {% if nav == "upload" %}aria-current="page"{% endif %}>Upload</a>
+      <a href="/" {% if nav == "home" %}aria-current="page"{% endif %}>Home</a>
+      <a href="/emails" {% if nav == "emails" %}aria-current="page"{% endif %}>All emails</a>
+      <a href="/upload" {% if nav == "upload" %}aria-current="page"{% endif %}>Check a file</a>
     </nav>
     <div class="conn">
       <span class="dot {% if has_mailbox %}on{% endif %}" aria-hidden="true"></span>

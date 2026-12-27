@@ -1,6 +1,4 @@
 import asyncio
-import re
-from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from conftest import FIXTURES, build_eml
@@ -13,10 +11,9 @@ from phishanalyzer.models import Level
 from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
-from phishanalyzer.storage import JobStatus, ScannedEmail, Store
+from phishanalyzer.storage import JobStatus, Store
 from phishanalyzer.web.app import Services, create_app
 from phishanalyzer.web.security import host_of, is_loopback
-from phishanalyzer.web.stats import BAR_MAX, GAP, build_chart, nice_max
 
 PHISH = build_eml(
     from_="PayPal Security <alert@paypal-secure-login.com>",
@@ -67,28 +64,53 @@ def test_empty_dashboard_pages_render(env):
     for path in ("/", "/emails", "/sandbox", "/sandbox?show=all", "/upload"):
         response = env.client.get(path)
         assert response.status_code == 200, path
-    assert "Nothing scanned yet" in env.client.get("/emails").text
+    assert "Nothing checked yet" in env.client.get("/emails").text
 
 
-def test_overview_counts_and_chart(env):
+def test_home_lists_only_emails_that_need_a_look(env):
+    # One dangerous email and one harmless one
     deliver_and_scan(env, "bad", PHISH)
-    deliver_and_scan(env, "ok", build_eml(subject="Newsletter"))
+    deliver_and_scan(env, "ok", build_eml(subject="Team newsletter"))
     html = env.client.get("/").text
-    assert re.search(r'Critical</span></div><div class="value">1<', html)
-    assert html.count('class="col"') == 14
-    assert "paypal-secure-login.com" in html  # top risky sender
-    assert "Show as table" in html
+    # Only the bad one is listed, in plain words
+    assert "1 email needs a look" in html and "Dangerous" in html and "Urgent" in html
+    assert "Team newsletter" not in html
+    # No scores, levels or signal names on the home page
+    assert "Critical" not in html and "brand_impersonation" not in html
+
+
+def test_home_says_when_nothing_needs_a_look(env):
+    deliver_and_scan(env, "ok", build_eml(subject="Team newsletter"))
+    assert "Nothing needs a look" in env.client.get("/").text
+
+
+def test_home_shows_emails_that_could_not_be_checked(env):
+    # A failed check must never be hidden or counted as fine
+    env.store.save_error("gmail", "broken", "ValueError: bad")
+    html = env.client.get("/").text
+    assert "1 email needs a look" in html and "Not checked" in html
+
+
+def test_home_points_to_files_waiting_for_an_answer(env):
+    env.store.enqueue_job("gmail", "m1", "sha", "f.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    # Scanning is off by default, so there is nothing to ask
+    assert 'href="/sandbox"' not in env.client.get("/").text
+    env.settings.sandbox_upload = "ask"
+    env.services.settings = env.settings.model_validate(env.settings.model_dump())
+    assert 'href="/sandbox"' in env.client.get("/").text
 
 
 def test_email_list_filters_search_and_detail(env):
     bad = deliver_and_scan(env, "bad", PHISH)
     deliver_and_scan(env, "ok", build_eml(subject="Team newsletter"))
     assert "Team newsletter" in env.client.get("/emails").text
-    critical = env.client.get("/emails?level=critical").text
-    assert "Urgent" in critical and "Team newsletter" not in critical
+    dangerous = env.client.get("/emails?show=danger").text
+    assert "Urgent" in dangerous and "Team newsletter" not in dangerous
+    fine = env.client.get("/emails?show=fine").text
+    assert "Team newsletter" in fine and "Urgent" not in fine
     assert "Team newsletter" in env.client.get("/emails?q=newsletter").text
     assert "Urgent" not in env.client.get("/emails?q=newsletter").text
-    assert env.client.get("/emails?level=bogus").status_code == 200  # ignored, not an error
+    assert env.client.get("/emails?show=bogus").status_code == 200  # ignored, not an error
 
     detail = env.client.get(f"/emails/{bad.id}").text
     assert "headers.brand_impersonation" in detail and "Open report" in detail
@@ -353,7 +375,7 @@ def test_dashboard_without_mailbox_disables_actions(settings):
     assert "bad-csrf" in post.headers["location"]
 
 
-# --- chart geometry ---------------------------------------------------------------------
+# --- helpers ------------------------------------------------------------------------
 
 
 def _email(provider_id, subject):
@@ -370,56 +392,6 @@ def _verdict(level):
     return Verdict(
         score={Level.CLEAN: 0, Level.CRITICAL: 90}.get(level, 50), level=level, findings=[]
     )
-
-
-def _rows(counts: dict[Level, int], day: date):
-    when = datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
-    return [
-        ScannedEmail(provider="t", provider_id=f"{lv}{i}", scanned_at=when, level=lv)
-        for lv, n in counts.items()
-        for i in range(n)
-    ]
-
-
-@pytest.mark.parametrize(
-    ("value", "axis"), [(0, 4), (3, 4), (7, 8), (43, 50), (99, 100), (101, 125)]
-)
-def test_nice_axis(value, axis):
-    top, step = nice_max(value)
-    assert top == axis and top >= value and top // step <= 5 and step >= 1
-
-
-def test_chart_groups_stacking_and_marks():
-    today = date(2026, 9, 28)
-    rows = _rows({Level.CLEAN: 3, Level.LOW: 2, Level.HIGH: 1, Level.CRITICAL: 4}, today)
-    rows += _rows({Level.SUSPICIOUS: 1}, today - timedelta(days=3))
-    rows += _rows({Level.CRITICAL: 9}, today - timedelta(days=30))  # outside the window
-    chart = build_chart(rows, today)
-    assert len(chart.columns) == 14 and chart.total == 11
-    last = chart.columns[-1]
-    assert last.counts == {"ok": 5, "suspicious": 0, "high": 1, "critical": 4}
-    assert last.level_counts["low"] == 2  # Low kept separately for tooltip/table
-    assert [s.group for s in last.segments] == ["ok", "high", "critical"]
-    assert last.width <= BAR_MAX
-    # Only the top segment gets the rounded data-end (the path uses Q curves).
-    assert [("Q" in s.path) for s in last.segments] == [False, False, True]
-    # Segments are separated by the surface gap.
-    tops = [float(re.findall(r"[-\d.]+", s.path)[1]) for s in last.segments]
-    bottoms = [
-        float(
-            re.search(r"V([-\d.]+)Z$|V([-\d.]+)H", s.path).group(1)
-            or re.search(r"V([-\d.]+)H", s.path).group(1)
-        )
-        for s in last.segments
-    ]
-    assert bottoms[0] == pytest.approx(chart.baseline)
-    assert abs((tops[0] - bottoms[1]) - GAP) < 0.01
-
-
-def test_empty_chart_is_valid():
-    chart = build_chart([], date(2026, 9, 28))
-    assert chart.total == 0 and all(not c.segments for c in chart.columns)
-    assert [v for _, v in chart.ticks] == [0, 1, 2, 3, 4]
 
 
 def test_demo_seed_covers_every_level(settings, tmp_path):

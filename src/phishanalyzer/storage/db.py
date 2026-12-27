@@ -452,7 +452,7 @@ class Store:
         level: Level | None = None,
         query: str | None = None,
         offset: int = 0,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> tuple[list[ScannedEmail], int]:
         """Newest first, filtered by level and a substring of subject/sender. (rows, total)"""
         conditions = []
