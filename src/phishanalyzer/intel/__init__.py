@@ -7,6 +7,7 @@ import httpx
 from phishanalyzer import __version__
 from phishanalyzer.config import Settings
 from phishanalyzer.intel.abuseipdb import AbuseIpdbClient
+from phishanalyzer.intel.antivirus import WindowsAntivirus, supported
 from phishanalyzer.intel.base import (
     IntelCache,
     IntelClient,
@@ -106,6 +107,7 @@ class Intel:
             if cfg.domain_age
             else None
         )
+        self.antivirus = WindowsAntivirus() if cfg.antivirus and supported() else None
         # rspamd scans the full message, so its results are never cached.
         self.rspamd = (
             RspamdClient(self.http, MemoryCache(), base_url=cfg.rspamd_url, cache_seconds=0)
@@ -123,6 +125,7 @@ class Intel:
             self.spamhaus,
             self.psbl,
             self.domain_age,
+            self.antivirus,
             self.rspamd,
         ]
         lists = list(self.blocklists.sources) if self.blocklists else []

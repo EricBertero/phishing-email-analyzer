@@ -66,6 +66,9 @@ intel:
   # Ask domain registries how old the sender's and link domains are. New domains are a
   # strong sign of a scam. Sends those domain names to the registries.
   domain_age: false
+  # Windows only: let the installed antivirus check attachments, in memory. The antivirus
+  # follows its own settings, and some send suspicious files to their maker.
+  antivirus: true
 
 # Hybrid Analysis sandbox for attachments that VirusTotal and Hybrid Analysis have never
 # seen. Needs PHISH_HYBRID_ANALYSIS_API_KEY and sandbox_upload other than "never".

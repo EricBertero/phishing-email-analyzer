@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from phishanalyzer.analyzers.antivirus import AntivirusAnalyzer
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
@@ -59,6 +60,8 @@ def build_analyzers(
         analyzers.append(PsblAnalyzer(intel.psbl))
     if intel.domain_age:
         analyzers.append(DomainAgeAnalyzer(intel.domain_age))
+    if intel.antivirus:
+        analyzers.append(AntivirusAnalyzer(intel.antivirus))
     if intel.urlhaus:
         analyzers.append(UrlhausAnalyzer(intel.urlhaus, settings))
     if intel.spamhaus:
@@ -79,6 +82,7 @@ def build_analyzers(
 __all__ = [
     "AbuseIpdbAnalyzer",
     "Analyzer",
+    "AntivirusAnalyzer",
     "AttachmentAnalyzer",
     "AuthAnalyzer",
     "BlocklistAnalyzer",
