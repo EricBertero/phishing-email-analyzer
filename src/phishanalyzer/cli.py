@@ -37,7 +37,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
-from phishanalyzer.web.setup import load_choices
+from phishanalyzer.web.setup import has_started, is_half_done, load_choices
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -216,6 +216,7 @@ async def _scan_files(files: list[Path], settings: Settings, offline: bool, repo
 def auth(config_path: ConfigOption = None) -> None:
     """Authorise access to your mailbox (opens a browser window)."""
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings, interactive=True)
     typer.echo(f"Authorised as {provider.account()} ({provider.name.title()})")
 
@@ -240,6 +241,10 @@ def run(
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
     load_choices(settings)
+    if dashboard and not once and is_half_done(settings):
+        # they signed in last time but never pressed "Start checking"
+        _serve(settings, port=None, demo=False)
+        return
     try:
         provider = _connect(settings) if once else _wait_for_mailbox(settings)
     except AuthRequired as exc:
@@ -458,14 +463,25 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
             analyzers = build_analyzers(settings, intel, store, provider.mailbox())
             return Scanner(settings, provider, store, analyzers, reporter)
 
+        watch = None
         if not demo:
+            setup = MailboxSetup(settings, make_scanner)
             try:
-                scanner = make_scanner(connect(settings))
+                provider = connect(settings)
+                if is_half_done(settings):
+                    setup.resume(provider)
+                else:
+                    scanner = make_scanner(provider)
+                    if has_started(settings):
+                        # they set it up in the app, so keep checking after a restart
+                        watch = scanner
+                    else:
+                        setup = None
             except AuthRequired as exc:
                 log.info("No mailbox connected yet: %s", exc)
-                setup = MailboxSetup(settings, make_scanner)
             except ProviderError as exc:
                 log.info("Re-analysing from the dashboard is disabled: %s", exc)
+                setup = None
         web = create_app(
             Services(
                 settings,
@@ -479,6 +495,8 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
         log.info(
             "Dashboard: http://%s:%d", settings.dashboard.host, port or settings.dashboard.port
         )
+        if watch:
+            setup.watch(watch)
         try:
             await _dashboard_runner(web, settings, port)(asyncio.Event())
         finally:
@@ -502,6 +520,7 @@ def report_command(
     """Re-analyse one message and (re)write its report, whatever its level."""
     _setup_logging()
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings)
     store = Store(settings.paths.db)
 

@@ -147,6 +147,9 @@ def create_app(services: Services) -> FastAPI:
         levels=[lv.value for lv in Level],
     )
     store = services.store
+    if services.setup is not None:
+        # if watching stops, forget the scanner so the pages stop saying "Watching"
+        services.setup.on_stopped = lambda: setattr(services, "scanner", None)
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
