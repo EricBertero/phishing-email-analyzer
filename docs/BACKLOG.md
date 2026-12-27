@@ -67,8 +67,8 @@ Made by Eric on 2026-12-27.
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
 | 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
 | 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | todo |
-| 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | todo |
-| 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | todo |
+| 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
+| 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |
 | 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
 | 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
 | 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |

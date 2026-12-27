@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -21,7 +20,6 @@ import requests
 from msal_extensions import (
     CrossPlatLock,
     FilePersistence,
-    FilePersistenceWithDataProtection,
     LockError,
     PersistedTokenCache,
 )
@@ -37,6 +35,7 @@ from phishanalyzer.providers.base import (
     mailbox_key,
     verdict_label,
 )
+from phishanalyzer.providers.token_file import private_file
 
 log = logging.getLogger(__name__)
 
@@ -63,10 +62,7 @@ NO_CLIENT_ID = (
 
 def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
     """Microsoft's sign-in helper, with the saved sign-in loaded from disk."""
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    # On Windows the file is encrypted for the signed-in user. Elsewhere only the owner can read it.
-    kind = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
-    store = kind(str(token_path))
+    store = private_file(token_path)
     if _is_damaged(store):
         # Maybe another `phish` was saving it just now. Wait for its lock, then look again.
         try:

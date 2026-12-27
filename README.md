@@ -285,6 +285,11 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 
 ## Privacy
 
+- Results and reports are deleted after 90 days while `phish run` is on. Change `keep_days` in
+  `config.yaml`, or set it to 0 to keep them.
+- `phish delete-data` deletes all results, reports and saved sign-ins from this computer. Your
+  emails and their labels stay.
+- The saved sign-in can only be read by your user account. On Windows it's encrypted.
 - Uploading a file to VirusTotal or Hybrid Analysis makes it visible to other users of
   those services. Uploads are **off by default** (`sandbox_upload: never`); hash lookups
   are always private.

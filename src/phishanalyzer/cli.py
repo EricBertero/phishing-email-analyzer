@@ -19,6 +19,7 @@ from rich.table import Table
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import build_analyzers
+from phishanalyzer.cleanup import delete_everything
 from phishanalyzer.config import Settings, load_settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.models import Level
@@ -610,6 +611,27 @@ def recent(
             (row.subject or row.error or "")[:70],
         )
     Console().print(table if rows else "No scanned emails yet. Run `phish run` first.")
+
+
+@app.command()
+def delete_data(
+    config_path: ConfigOption = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask first")] = False,
+) -> None:
+    """Delete every saved result, report and sign-in from this computer."""
+    settings = load_settings(config_path)
+    typer.echo(
+        f"This deletes all results in {settings.paths.db}, the reports in "
+        f"{settings.paths.reports} and the saved sign-in.\nYour emails and their labels stay. "
+        "So do config.yaml and your API keys.\nClose `phish run` first."
+    )
+    if not yes:
+        typer.confirm("Delete it all?", abort=True)
+    reports = delete_everything(settings, Store(settings.paths.db))
+    typer.echo(
+        f"Deleted all results, {reports} reports and the saved sign-in. The app can still be "
+        "listed in your Google or Microsoft account, and you can remove its access there."
+    )
 
 
 @app.command()
