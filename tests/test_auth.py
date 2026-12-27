@@ -166,6 +166,23 @@ def test_microsoft_results_above_the_outside_server(inside, trusted):
     assert ("auth.dmarc_pass" in hits) is trusted
 
 
+def test_every_microsoft_server_above_the_results_must_fit():
+    # Only the top line is real here. The sender wrote the others, so the names don't join up
+    forged = (
+        "Authentication-Results: spf=pass; dmarc=pass\r\n"
+        f"Received: {MICROSOFT}\r\nFrom: a@bank.example\r\n\r\nhi"
+    )
+    inner = "Received: from a.prod.outlook.com (2603:10a6::1) by c.prod.outlook.com with HTTPS\r\n"
+
+    def trusted(top):
+        email = parse_message(f"Received: from {top} by b.outlook.com\r\n{inner}{forged}".encode())
+        return "auth.dmarc_pass" in {f.signal for f in run(auth, email)}
+
+    assert not trusted("host.evil.example (9.9.9.9)")
+    assert not trusted("other.prod.outlook.com (2603:10a6::2)")
+    assert trusted("c.prod.outlook.com (2603:10a6::2)")
+
+
 def test_a_fail_counts_whoever_wrote_it():
     # nobody fakes a bad result for their own email
     assert "auth.dmarc_fail" in results("other.example; dmarc=fail; spf=pass", GMAIL)

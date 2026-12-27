@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from itertools import pairwise
 
 from phishanalyzer.domains import domain_of_address, is_ip, same_org
-from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.models import Email, Finding, ReceivedHop, Severity
 from phishanalyzer.parsing.received import origin_hop
 
 # A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
@@ -56,6 +57,15 @@ def _inside_microsoft(address: str | None) -> bool:
     return ip.is_private or (ip.version == 6 and ip in _MICROSOFT_INSIDE)
 
 
+def _handed_over(above: ReceivedHop, below: ReceivedHop) -> bool:
+    """True if a Microsoft server got the email from the Microsoft server one line below."""
+    name = above.from_helo or ""
+    giver = (below.by_host or "").split(".")[0]
+    # the sender picks its own name, but not its address
+    ours = name.endswith((".outlook.com", ".office365.us")) and _inside_microsoft(above.from_ip)
+    return bool(giver) and ours and name.startswith(f"{giver}.")
+
+
 def written_by_receiver(email: Email) -> bool:
     """True when the server that took in the email also wrote its authentication results.
 
@@ -77,16 +87,10 @@ def written_by_receiver(email: Email) -> bool:
         # Microsoft is the one big provider that leaves its name out
         if not top.endswith((".outlook.com", ".office365.us")) or place > outside:
             return False
-        # The next server names the one it got the email from. A made-up line about Microsoft
-        # taking the email in doesn't fit under it.
-        if outside == 0:
-            return True
-        taker = (email.received[outside].by_host or "").split(".")[0]
-        above = email.received[outside - 1]
-        name = above.from_helo or ""
-        # the sender picks its own name, but not its address
-        ours = name.endswith((".outlook.com", ".office365.us")) and _inside_microsoft(above.from_ip)
-        return bool(taker) and ours and name.startswith(f"{taker}.")
+        # Each server names the one it got the email from, so all the lines from the top down to
+        # the server that took it in must join up. Lines the sender made up don't.
+        chain = email.received[: outside + 1]
+        return all(_handed_over(above, below) for above, below in pairwise(chain))
     # Gmail writes its results right below its Received line, and always writes them. Its
     # inside servers use an address starting with 2002:a as their name.
     if author[0].lower() == "mx.google.com":
