@@ -68,4 +68,22 @@ def test_full_results_say_missing_untrusted_and_policy():
     }
     r = {c.name: c for c in sender_checks([{"signal": "auth.checks", "evidence": evidence}])}
     assert r["SPF"].answer == "Can't confirm" and r["DKIM"].answer == "Not recorded"
-    assert r["DMARC"].answer == "Failed" and "reject" in r["DMARC"].detail
+    assert r["DMARC"].answer == "Failed" and "refused" not in r["DMARC"].detail
+
+
+def test_the_senders_own_signature_is_the_one_shown():
+    evidence = {
+        "trusted": True,
+        "dkim": [
+            {"result": "pass", "domain": "mailer.example"},
+            {"result": "pass", "domain": "shop.example"},
+        ],
+        "from_domain": "shop.example",
+    }
+    r = {c.name: c for c in sender_checks([{"signal": "auth.checks", "evidence": evidence}])}
+    assert r["DKIM"].answer == "Passed" and "shop.example" in r["DKIM"].detail
+
+
+def test_old_rows_with_odd_or_untrusted_results():
+    assert rows("spf_hardfail")["SPF"].answer == "Not passed"
+    assert rows("untrusted_results", "dkim_unaligned")["DKIM"].answer == "Can't confirm"

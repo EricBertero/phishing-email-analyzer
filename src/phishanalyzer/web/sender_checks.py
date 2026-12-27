@@ -94,6 +94,37 @@ RESULTS: dict[str, tuple[str, str, str, str]] = {
         "The signature is valid, but it belongs to a different domain than the From address.",
         "Normal for some newsletter services. It doesn't prove the From address is real.",
     ),
+    "dkim_temperror": (
+        "Couldn't check",
+        "none",
+        "Looking up the signing key failed for a moment.",
+        "Usually a network hiccup. It says nothing about the email.",
+    ),
+    "dkim_permerror": (
+        "Couldn't check",
+        "warn",
+        "The signature or its key is set up wrong, so it can't be checked.",
+        "Nothing is proven either way.",
+    ),
+    "dmarc_temperror": (
+        "Couldn't check",
+        "none",
+        "Looking up the domain's rule failed for a moment.",
+        "Usually a network hiccup. It says nothing about the email.",
+    ),
+    "dmarc_permerror": (
+        "Couldn't check",
+        "warn",
+        "The domain's rule is set up wrong, so it can't be read.",
+        "Nothing is proven either way.",
+    ),
+    # Microsoft's word for "no rule published, but it would likely have passed"
+    "dmarc_bestguesspass": (
+        "No result",
+        "none",
+        "The domain hasn't set up DMARC, though it would probably have passed.",
+        "It is not a failure, but it isn't proof either.",
+    ),
     "dmarc_pass": (
         "Passed",
         "ok",
@@ -104,7 +135,8 @@ RESULTS: dict[str, tuple[str, str, str, str]] = {
         "Failed",
         "bad",
         "Neither SPF nor DKIM passed for the domain in the From address.",
-        "A strong sign that someone is faking the sender. Don't trust the From address.",
+        "A strong sign that someone is faking the sender. Mailing lists and forwarding can "
+        "also cause it. Don't trust the From address without checking.",
     ),
     "dmarc_none": (
         "No result",
@@ -128,6 +160,13 @@ NOT_TRUSTED = (
     "We can't tell which server wrote the result, so a pass was ignored.",
     "A sender can fake these lines, so don't count this as passed.",
 )
+# What the domain asks mail services to do when this check fails
+POLICIES = {
+    "none": "If this check fails, the domain asks only to be told, not to block anything",
+    "quarantine": "If this check fails, the domain asks for the email to go to junk",
+    "reject": "If this check fails, the domain asks for the email to be refused",
+}
+
 # A word from the server we don't know
 OTHER_RESULT = (
     "Not passed",
@@ -167,9 +206,12 @@ def sender_checks(findings: list[dict[str, Any]]) -> list[Check]:
     rows = []
     for name, question in WHAT.items():
         start = name.lower() + "_"
-        key = next((k for k in found if k.startswith(start) and k in RESULTS), None)
-        if key:
-            text = RESULTS[key]
+        key = next((k for k in found if k.startswith(start)), None)
+        # "passed for another domain" is still a pass, which the sender could have typed
+        if key == "dkim_unaligned" and "untrusted_results" in found:
+            text = NOT_TRUSTED
+        elif key:
+            text = RESULTS.get(key, OTHER_RESULT)
         elif "untrusted_results" in found:
             text = NOT_TRUSTED
         else:
@@ -188,12 +230,16 @@ def _from_full(evidence: dict[str, Any]) -> list[Check]:
         # DKIM can have several signatures, so look for the best one
         entries = entry if isinstance(entry, list) else [entry]
         entries = [e for e in entries if isinstance(e, dict)]
-        best = next((e for e in entries if e.get("result") == "pass"), None)
-        best = best or (entries[0] if entries else {})
+        sender = evidence.get("from_domain")
+        # with several signatures: one from the sender's own domain that passed, then any
+        # pass, then a fail, then whatever came first
+        passed = [e for e in entries if e.get("result") == "pass"]
+        own = [e for e in passed if sender and same_org(str(e.get("domain")), str(sender))]
+        failed = [e for e in entries if e.get("result") == "fail"]
+        best = (own or passed or failed or entries or [{}])[0]
         result = str(best.get("result") or "missing")
         key = f"{name.lower()}_{result}"
         domain = best.get("domain")
-        sender = evidence.get("from_domain")
         # a signature can be fine but belong to someone else
         if key == "dkim_pass" and domain and sender and not same_org(str(domain), str(sender)):
             key = "dkim_unaligned"
@@ -207,8 +253,9 @@ def _from_full(evidence: dict[str, Any]) -> list[Check]:
             text = OTHER_RESULT
         detail = f"Domain checked: {str(domain)[:100]}" if domain else ""
         policy = best.get("policy")
-        if name == "DMARC" and policy:
-            detail += f". The domain asks mail services to: {str(policy)[:20]}"
+        # only show the domain's rule when we believe who wrote it down
+        if name == "DMARC" and trusted and str(policy) in POLICIES:
+            detail += f". {POLICIES[str(policy)]}"
         rows.append(Check(name, question, *text, detail=detail.lstrip(". ")))
     return rows
 

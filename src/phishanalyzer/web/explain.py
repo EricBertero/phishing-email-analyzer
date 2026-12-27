@@ -326,6 +326,9 @@ def _threat(row: ScannedEmail) -> tuple[str, str]:
     except ValueError:
         # a row saved by an older version might not load, so just leave the label off
         return "", ""
+    # "just advertising" would sound reassuring next to "Dangerous" or a check that failed
+    if str(kind) == "spam" and (row.partial or Level(row.level).rank >= Level.HIGH.rank):
+        return "", ""
     return THREATS.get(str(kind), ("", ""))
 
 
