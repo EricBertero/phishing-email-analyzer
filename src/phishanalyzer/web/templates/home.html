@@ -1,0 +1,61 @@
+{# Code Created by: Eric Bertero
+
+[2026-12-27]
+* home.html
+* The first page: the emails that need a look, and a short count of everything else. #}
+{% extends "base.html" %}
+{# Bring in the icons and the email row #}
+{% from "_macros.html" import email_item %}
+{# Text for the browser tab #}
+{% block title %}Home · Phishing Email Analyzer{% endblock %}
+{% block content %}
+<div class="reading">
+{# The big heading answers "do I need to do anything?" #}
+<div class="home-head">
+  {% if h.needs_look %}
+  <h1>{{ h.needs_look }} {{ "email needs" if h.needs_look == 1 else "emails need" }} a look</h1>
+  <p class="muted">These came in over the last 14 days.</p>
+  {% elif not h.checked and h.older %}
+  <h1>Nothing new to look at</h1>
+  <p class="muted">No email was checked in the last 14 days. <a href="/emails">See older emails</a></p>
+  {% elif h.checked %}
+  <h1>Nothing needs a look</h1>
+  <p class="muted">We found nothing serious in the last 14 days. No check is perfect, so call before you pay or share a password.</p>
+  {% else %}
+  <h1>No email checked yet</h1>
+  <p class="muted">Emails show up here once they're checked. You can also <a href="/upload">check a saved email file</a>.</p>
+  {% endif %}
+</div>
+
+{# Only shown when the user has to say yes or no to sending a file to the scanner #}
+{% if awaiting and scan_allowed %}
+<div class="notice info">{{ awaiting }} {{ "attachment is" if awaiting == 1 else "attachments are" }} waiting for your answer.
+  <a href="/sandbox">Decide now</a></div>
+{% endif %}
+
+{# The three groups, most dangerous first. A group with no emails is skipped #}
+{% for heading, kind, items in (("Dangerous", "danger", h.danger), ("Be careful with these", "careful", h.careful), ("Not checked", "unchecked", h.unchecked)) %}
+{% if items %}
+<section class="block" aria-labelledby="group-{{ kind }}">
+  <div class="group-head">
+    <h2 id="group-{{ kind }}">{{ heading }}</h2>
+    {# Link to the rest when there are more than we show #}
+    {# No number here, because that list also holds emails older than 14 days #}
+    {% if h.counts[kind] > items | length %}<a href="/emails?show={{ kind }}">See all</a>{% endif %}
+  </div>
+  <ul class="card mail-list">
+    {% for item in items %}{{ email_item(item, action=True) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endfor %}
+
+{# A short count of everything, including the emails that looked fine #}
+{% if h.checked %}
+<p class="home-foot muted">In the last 14 days: {{ h.checked }} {{ "email" if h.checked == 1 else "emails" }} came in,
+  {{ h.counts.fine }} looked fine, {{ h.counts.careful }} to be careful with, {{ h.counts.danger }} dangerous{% if h.counts.unchecked %}, {{ h.counts.unchecked }} not checked{% endif %}.
+  <a href="/emails">See all emails</a>
+  {% if h.has_scans %} &middot; <a href="/sandbox">Attachment scans</a>{% endif %}</p>
+{% endif %}
+</div>
+{% endblock %}
