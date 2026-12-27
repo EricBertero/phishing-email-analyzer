@@ -40,7 +40,8 @@ Requires Python 3.12+.
 ```bash
 python -m venv .venv
 .venv\Scripts\activate        # Windows; use `source .venv/bin/activate` elsewhere
-pip install -e ".[dev]"
+python -m pip install --require-hashes -r requirements.txt   # the versions we test with
+python -m pip install --no-deps --no-build-isolation -e .
 ```
 
 Configure:

@@ -29,8 +29,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      # Install the app with the dev tools
-      - run: pip install -e ".[dev]"
+      # Install the exact versions from the list, then the app itself
+      - run: |
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       # Never release code that fails its tests
       - run: pytest
 
@@ -77,9 +79,9 @@ jobs:
         with:
           python-version: "3.13"
       # Install only the build tool
-      - run: pip install build
+      - run: pip install --require-hashes -r packaging/requirements-build.txt
       # Build only the wheel. The source package would include the test emails.
-      - run: python -m build --wheel
+      - run: python -m build --wheel --no-isolation
       # Hand the package files to the publish job
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
