@@ -90,6 +90,10 @@ def free_port(ports: range = PORTS, host: str = "127.0.0.1") -> int:
             # Windows lets two programs share a port unless we ask for it to be ours alone
             if sys.platform == "win32":
                 test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                # Linux keeps a port busy for a minute after the app closes. Take it anyway, so
+                # the address stays the same.
+                test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             with contextlib.suppress(OSError):
                 test.bind((host, port))
                 return port
