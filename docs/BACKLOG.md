@@ -51,6 +51,7 @@ Made by Eric on 2026-12-27.
 | 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
 | 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | todo |
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
+| 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
