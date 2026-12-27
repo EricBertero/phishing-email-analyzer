@@ -110,3 +110,9 @@ def test_host_is_read_like_a_browser(url, host):
 )
 def test_hidden_letters(host, bad):
     assert hidden_letters(host) is bad
+
+
+def test_backslash_in_a_link_is_read_like_a_browser_does():
+    # The browser opens evil.example here, so that's the site to check
+    assert hostname_of_url("http://evil.example\\@bank.example/login") == "evil.example"
+    assert hostname_of_url("https:\\\\evil.example\\path") == "evil.example"

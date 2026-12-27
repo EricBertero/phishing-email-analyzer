@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import re
 
-from phishanalyzer.domains import domain_of_address, is_public_ip, same_org
+from phishanalyzer.domains import domain_of_address, same_org
 from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.parsing.received import origin_hop
 
 # A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
 # some of the text later in a part (smtp.mailfrom=...), and could write "dmarc=pass" there.
 _RESULT = re.compile(r"\s*(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)\b(.*)", re.I | re.S)
-_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+# A quote that never closes runs to the end. That keeps this fast on a header full of quotes,
+# and nothing the sender wrote after an open quote gets counted as a result.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)', re.S)
 _COMMENT = re.compile(r"\([^()]*\)")
 _DKIM_DOMAIN = re.compile(r"header\.(?:d|i)=@?([^\s;]+)", re.I)
 
@@ -49,7 +52,9 @@ def written_by_receiver(email: Email) -> bool:
     server could have been written by the sender.
     """
     names = [name.lower() for name, _ in email.headers]
-    outside = next((i for i, h in enumerate(email.received) if is_public_ip(h.from_ip)), None)
+    # Microsoft's own servers have public addresses too, and origin_hop knows how to skip them
+    origin = origin_hop(email.received)
+    outside = next((i for i, hop in enumerate(email.received) if hop is origin), None)
     if outside is None or "authentication-results" not in names:
         return False
     top = email.received[0].by_host or ""

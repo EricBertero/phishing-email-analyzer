@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from conftest import make_email, run, signals
 
@@ -153,3 +155,15 @@ def test_microsoft_results_above_the_outside_server():
 def test_a_fail_counts_whoever_wrote_it():
     # nobody fakes a bad result for their own email
     assert "auth.dmarc_fail" in results("other.example; dmarc=fail; spf=pass", GMAIL)
+
+
+@pytest.mark.parametrize("ending", ["", "\\", "\\\n"])
+def test_header_full_of_quotes_is_quick(ending):
+    start = time.perf_counter()
+    parse_auth_results("spf=pass " + '"\\' * 100_000 + ending)
+    assert time.perf_counter() - start < 1
+
+
+def test_open_quote_cannot_hide_a_made_up_pass():
+    results = parse_auth_results('mx.example; spf=fail smtp.mailfrom="x; dmarc=pass')
+    assert "dmarc" not in results and results["spf"][0][0] == "fail"

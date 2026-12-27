@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text
+from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text, update
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
@@ -254,6 +254,21 @@ class Store:
         _add_missing_columns(self.engine)
         if upgrade:
             self._fill_sightings()
+
+    def claim_unowned(self, name: str, mailbox: str) -> None:
+        """Give rows saved under a bare provider name ("gmail") to one mailbox.
+
+        Older versions stored them that way. A row the mailbox already has is left alone.
+        """
+        with self.engine.begin() as conn:
+            for table in (ScannedEmail, SandboxJob, Report, PollState):
+                rows = table.__table__
+                conn.execute(
+                    update(rows)
+                    .prefix_with("OR IGNORE")
+                    .where(rows.c.provider == name)
+                    .values(provider=mailbox)
+                )
 
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)
