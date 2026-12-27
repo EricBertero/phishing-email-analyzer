@@ -1,0 +1,167 @@
+# Code Created by: Eric Bertero
+#
+# 2026-12-27
+# * blocklists.py
+# * Compares an email's links, sender and attachments with the downloaded threat lists
+
+from __future__ import annotations
+
+import ipaddress
+
+from phishanalyzer.analyzers.intel import unavailable
+from phishanalyzer.domains import (
+    domain_of_address,
+    hostname_of_url,
+    is_ip,
+    is_public_ip,
+    registrable_domain,
+)
+from phishanalyzer.intel.base import IntelUnavailable
+from phishanalyzer.intel.blocklists import Blocklists
+from phishanalyzer.intel.psbl import PsblClient
+from phishanalyzer.models import Email, Finding, Severity
+
+
+def listed_parent(host: str, domains) -> str | None:
+    """The list entry that covers this host: the host itself or a domain above it."""
+    if is_ip(host):
+        return host if host in domains else None
+    top = registrable_domain(host)
+    # walk up from a.b.example.com to example.com, but never to a shared ending like co.uk
+    while top and (host == top or host.endswith(f".{top}")):
+        if host in domains and "." in host:
+            return host
+        if host == top:
+            return None
+        host = host.split(".", 1)[1]
+    return None
+
+
+class BlocklistAnalyzer:
+    name = "blocklists"
+
+    def __init__(self, lists: Blocklists):
+        self.lists = lists
+
+    async def analyze(self, email: Email) -> list[Finding]:
+        findings: list[Finding] = []
+        errors: list[IntelUnavailable] = []
+        # each check needs its own list, so one broken list doesn't stop the others
+        for check in (self._domains, self._attachments, self._sender_ip):
+            try:
+                findings += await check(email)
+            except IntelUnavailable as exc:
+                errors.append(exc)
+        if errors:
+            findings.append(unavailable(self.name, errors))
+        return findings
+
+    async def _domains(self, email: Email) -> list[Finding]:
+        # every link is checked, looking things up here costs nothing
+        hosts = dict.fromkeys(h for u in email.urls if (h := hostname_of_url(u.url)))
+        addresses = [email.from_addr, email.reply_to]
+        if email.forwarded:
+            addresses.append(email.forwarded.from_addr)
+        senders = dict.fromkeys(d for a in addresses if (d := domain_of_address(a)))
+        if not hosts and not senders:
+            return []
+        domains = await self.lists.entries("cert_pl")
+        findings = []
+
+        links = [{"host": h, "listed": m} for h in hosts if (m := listed_parent(h, domains))]
+        if links:
+            findings.append(
+                Finding(
+                    signal="urls.phishing_list",
+                    points=50,
+                    severity=Severity.HIGH,
+                    message=f"A link goes to {links[0]['host']}, which is on the CERT Polska "
+                    "list of phishing and scam sites.",
+                    evidence={"hosts": links[:5]},
+                )
+            )
+        listed = [{"domain": d, "listed": m} for d in senders if (m := listed_parent(d, domains))]
+        if listed:
+            findings.append(
+                Finding(
+                    signal="reputation.sender_phishing_list",
+                    points=40,
+                    severity=Severity.HIGH,
+                    message=f"The sender's domain {listed[0]['domain']} is on the CERT Polska "
+                    "list of phishing and scam sites.",
+                    evidence={"domains": listed},
+                )
+            )
+        return findings
+
+    async def _attachments(self, email: Email) -> list[Finding]:
+        if not email.attachments:
+            return []
+        hashes = await self.lists.entries("malware_hashes")
+        files = [
+            {"filename": a.filename, "sha256": a.sha256}
+            for a in email.attachments
+            if a.sha256 in hashes
+        ]
+        if not files:
+            return []
+        return [
+            Finding(
+                signal="attachments.malware_list",
+                points=60,
+                severity=Severity.CRITICAL,
+                message=f"'{files[0]['filename'] or files[0]['sha256'][:12]}' is a known malware "
+                "file reported by ESET or Cisco Talos.",
+                evidence={"files": files[:5]},
+            )
+        ]
+
+    async def _sender_ip(self, email: Email) -> list[Finding]:
+        if not is_public_ip(email.sender_ip):
+            return []
+        ip = ipaddress.ip_address(email.sender_ip.strip("[]"))
+        # IPv4 and IPv6 ranges come in two separate files
+        name = "spamhaus_drop" if ip.version == 4 else "spamhaus_drop_v6"
+        network = next((n for n in await self.lists.entries(name) if ip in n), None)
+        if network is None:
+            return []
+        return [
+            Finding(
+                signal="reputation.ip_drop_listed",
+                points=40,
+                severity=Severity.HIGH,
+                message=f"The sending IP {ip} is in {network}, a network run by criminals "
+                "according to Spamhaus DROP.",
+                evidence={"ip": str(ip), "network": str(network)},
+            )
+        ]
+
+
+class PsblAnalyzer:
+    name = "psbl"
+
+    def __init__(self, client: PsblClient):
+        self.client = client
+
+    async def analyze(self, email: Email) -> list[Finding]:
+        ip = email.sender_ip
+        if not is_public_ip(ip):
+            return []
+        ip = ip.strip("[]")
+        try:
+            listed = await self.client.listed(ip)
+        except IntelUnavailable as exc:
+            return [unavailable(self.name, [exc])]
+        if not listed:
+            return []
+        return [
+            Finding(
+                # one spam trap hit is enough to get listed, and big mail providers share IPs
+                # between customers, so this only adds a little
+                signal="reputation.ip_spamtrap",
+                points=10,
+                severity=Severity.LOW,
+                message=f"The sending IP {ip} recently sent mail to a spam trap (PSBL).",
+                evidence={"ip": ip},
+            )
+        ]

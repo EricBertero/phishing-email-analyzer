@@ -33,6 +33,24 @@ async def _check(service: str, probe: Callable[[], Awaitable[str]]) -> CheckResu
 
 async def run_checks(intel: Intel) -> list[CheckResult]:
     results = []
+    if lists := intel.blocklists:
+        for name in lists.sources:
+            # downloads the list if there is no recent copy, then counts it
+            async def probe_list(name: str = name) -> str:
+                return f"{len(await lists.entries(name)):,} entries"
+
+            results.append(await _check(name, probe_list))
+
+    if psbl := intel.psbl:
+
+        async def probe_psbl() -> str:
+            # 127.0.0.2 is the address every DNS block list keeps listed for testing
+            if not await psbl.listed("127.0.0.2"):
+                raise IntelUnavailable("test address not listed: check that DNS works")
+            return "test address is listed"
+
+        results.append(await _check("psbl", probe_psbl))
+
     if urlhaus := intel.urlhaus:
 
         async def probe_urlhaus() -> str:

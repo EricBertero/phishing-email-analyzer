@@ -52,6 +52,8 @@ class Thresholds(BaseModel):
 
 class Paths(BaseModel):
     db: Path = Path("data/phishanalyzer.db")
+    # Downloaded threat lists (see intel/blocklists.py).
+    lists: Path = Path("data/lists")
     reports: Path = Path("reports")
     gmail_credentials: Path = Path("credentials.json")
     gmail_token: Path = Path("token.json")
@@ -90,6 +92,10 @@ class Intel(BaseModel):
     cache_hours: float = Field(default=12, ge=0)
     # rspamd normal worker, e.g. http://localhost:11333 (see README). Off when empty.
     rspamd_url: str | None = None
+    # Download free threat lists and compare emails with them on this computer.
+    blocklists: bool = True
+    # Ask PSBL over DNS about the sending IP. Off by default because it sends the IP out.
+    psbl: bool = False
 
 
 class Reports(BaseModel):

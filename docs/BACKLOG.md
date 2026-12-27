@@ -39,7 +39,7 @@ Made by Eric on 2026-12-27.
 |---|---|---|---|---|
 | 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | todo |
 | 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | todo |
-| 29 | Phishing lists that work offline | Phishing.Database and PhishIndex are downloaded on a schedule and checked locally, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | Threat intel | todo |
+| 29 | Second phishing list | Phishing.Database is checked on the computer after popular and shared sites are filtered out, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | Threat intel | todo |
 | 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | Threat intel | todo |
 | 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | todo |
@@ -48,6 +48,8 @@ Made by Eric on 2026-12-27.
 | 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | todo |
+| 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory and without uploading it. The EICAR test file is flagged. | Threat intel | todo |
+| 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded on a schedule and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
 
 ## Phase 2: safe to use every day
 

@@ -118,8 +118,14 @@ Forwarded emails work too: the original sender in the forwarded block is analyse
 
 ## Threat intel
 
-Every service is optional and free for personal use. Add the keys you have to `.env`
-(see `.env.example`), then check them:
+Three free lists work without a key: phishing and scam sites from CERT Polska, malware file
+hashes published by ESET and Cisco Talos, and criminal networks from Spamhaus DROP. They're
+downloaded to `data/lists` and compared on your computer, so nothing about your mail is sent
+out. Turn them off with `intel.blocklists: false`. Sources and terms are in
+[docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
+
+The services below are optional and free for personal use. Add the keys you have to `.env`
+(see `.env.example`), then check everything:
 
 ```bash
 phish doctor
@@ -135,6 +141,7 @@ on VirusTotal, and Spamhaus's permanent test listings.
 | [AbuseIPDB](https://www.abuseipdb.com/account/api) | community abuse reports for the sending IP | 1,000/day |
 | [VirusTotal](https://www.virustotal.com/gui/my-apikey) | attachment hashes first, then up to `vt_max_urls_per_email` links. An attachment or link flagged by `vt_malicious_threshold` engines forces Critical | 4/min, 500/day |
 | [Hybrid Analysis](https://www.hybrid-analysis.com/my-account?tab=%23api-key-tab) | existing sandbox reports for attachment hashes (a private lookup); also the sandbox itself, see below | free key |
+| [PSBL](https://psbl.org/) | if the sending IP recently mailed a spam trap, over DNS. Off by default, turn it on with `intel.psbl: true` | no key needed |
 | rspamd (self-hosted) | a real spam score from a full spam filter: Bayes, fuzzy hashes, RBLs | unlimited |
 
 Results are cached in the database (`intel.cache_hours`), so restarts don't use up quota.
