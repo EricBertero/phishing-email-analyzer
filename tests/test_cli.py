@@ -22,8 +22,9 @@ def test_config_command_masks_secrets(tmp_path, monkeypatch):
     assert "sandbox_upload: never" in result.output
 
 
-def test_doctor_without_keys(tmp_path, monkeypatch):
+def test_doctor_with_nothing_turned_on(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text("intel:\n  blocklists: false\n")
     result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 0, result.output
     assert "No threat-intel services configured" in result.output

@@ -42,6 +42,7 @@ weights: {}
 
 paths:
   db: data/phishanalyzer.db
+  lists: data/lists
   reports: reports
   gmail_credentials: credentials.json
   gmail_token: token.json
@@ -57,6 +58,11 @@ intel:
   cache_hours: 12
   # rspamd for a real spam score, e.g. http://localhost:11333 (see README)
   rspamd_url: null
+  # Free phishing, malware and criminal network lists. They are downloaded and compared
+  # on this computer, so nothing about your mail is sent out.
+  blocklists: true
+  # Ask the Passive Spam Block List about the sending IP over DNS (sends that IP out).
+  psbl: false
 
 # Hybrid Analysis sandbox for attachments that VirusTotal and Hybrid Analysis have never
 # seen. Needs PHISH_HYBRID_ANALYSIS_API_KEY and sandbox_upload other than "never".

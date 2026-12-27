@@ -14,7 +14,9 @@ from phishanalyzer.intel.base import (
     MemoryCache,
     RateLimiter,
 )
+from phishanalyzer.intel.blocklists import Blocklists
 from phishanalyzer.intel.hybrid_analysis import HybridAnalysisClient
+from phishanalyzer.intel.psbl import PsblClient
 from phishanalyzer.intel.rspamd import RspamdClient
 from phishanalyzer.intel.spamhaus import Resolve, SpamhausClient, dns_resolve
 from phishanalyzer.intel.urlhaus import UrlhausClient
@@ -93,6 +95,9 @@ class Intel:
         )
         key = settings.secret("spamhaus_dqs_key")
         self.spamhaus = SpamhausClient(self.cache, key, resolve, ttl) if key else None
+        # These two need no key. The lists are compared on this computer.
+        self.blocklists = Blocklists(self.http, settings.paths.lists) if cfg.blocklists else None
+        self.psbl = PsblClient(self.cache, resolve, ttl) if cfg.psbl else None
         # rspamd scans the full message, so its results are never cached.
         self.rspamd = (
             RspamdClient(self.http, MemoryCache(), base_url=cfg.rspamd_url, cache_seconds=0)
@@ -108,9 +113,11 @@ class Intel:
             self.virustotal,
             self.hybrid_analysis,
             self.spamhaus,
+            self.psbl,
             self.rspamd,
         ]
-        return [c.service for c in clients if c is not None]
+        lists = list(self.blocklists.sources) if self.blocklists else []
+        return lists + [c.service for c in clients if c is not None]
 
     async def aclose(self) -> None:
         await self.http.aclose()
