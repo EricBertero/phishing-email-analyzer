@@ -516,8 +516,10 @@ def report_command(
             analyzers = build_analyzers(settings, intel, store, mailbox)
             verdict = await analyze_email(email, settings, analyzers)
             row = store.get_row(mailbox, message_id)
-            store.save_result(mailbox, email, verdict, rechecks=row.rechecks if row else 0)
-            return await reporter.report(mailbox, email, verdict)
+            rechecks = row.rechecks if row else 0
+            # Report what is saved. It can be the earlier verdict, if this check was incomplete.
+            saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
+            return await reporter.report(mailbox, email, saved.verdict())
         finally:
             await intel.aclose()
             await reporter.aclose()

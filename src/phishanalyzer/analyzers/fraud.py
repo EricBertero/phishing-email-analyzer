@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from urllib.parse import urlsplit
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
@@ -29,6 +28,7 @@ from phishanalyzer.domains import (
     is_webmail,
     registrable_domain,
     same_org,
+    split_url,
 )
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.qr import can_hold_qr
@@ -498,7 +498,7 @@ class FraudAnalyzer:
         if domain in CLICK_TRACKERS:
             return not trackers
         # google.com/url sends you on to any other site
-        if domain == "google.com" and urlsplit(url).path == "/url":
+        if domain == "google.com" and re.match(r"/url(?:[?#]|$)", split_url(url)[1]):
             return True
         return domain not in self.brand_domains
 
@@ -544,8 +544,10 @@ class FraudAnalyzer:
         ]
         foreign = [u for u in links if self._is_foreign(email, u)]
         # a web page sent as an attachment does the same job as a link
-        names = [(a.filename or "").lower() for a in email.attachments]
-        page = any(name.endswith((".html", ".htm")) for name in names)
+        page = any(
+            (a.filename or "").lower().endswith((".html", ".htm")) or a.content_type == "text/html"
+            for a in email.attachments
+        )
         if serious and (foreign or page):
             findings.append(
                 _finding(

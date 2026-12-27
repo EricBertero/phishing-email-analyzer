@@ -172,6 +172,7 @@ class Scanner:
             email = parse_message(raw, provider_id=message_id)
             verdict = await analyze_email(email, self.settings, self.analyzers)
             row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
+            verdict = row.verdict()  # can be the earlier one, if this check was incomplete
         except Exception as exc:
             # A message we can't analyse must not block the queue; record it, label it as not
             # checked and move on. recheck_partial tries it again later.
