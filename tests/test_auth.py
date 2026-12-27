@@ -103,6 +103,64 @@ def test_sender_cannot_write_its_own_dmarc_result(header):
     assert "auth.dmarc_fail" in hits and "auth.dmarc_pass" not in hits
 
 
+def results(header, received):
+    # Gmail puts its results below its Received line, Microsoft above it
+    lines = [f"Received: {received}"] if received else []
+    lines.insert(0 if "outlook.com" in received else 1, f"Authentication-Results: {header}")
+    raw = "\r\n".join([*lines, "From: a@bank.example", "", "hi"])
+    return {f.signal for f in run(auth, parse_message(raw.encode()))}
+
+
+GMAIL = "from x.example (x.example. [8.8.8.8]) by mx.google.com with ESMTPS"
+MICROSOFT = "from x.example (8.8.8.8) by a.mail.protection.outlook.com with Microsoft SMTP Server"
+
+
+@pytest.mark.parametrize(
+    ("header", "received", "trusted"),
+    [
+        ("mx.google.com; dmarc=pass", GMAIL, True),
+        ("spf=pass (sender IP is 8.8.8.8) smtp.mailfrom=x; dmarc=pass", MICROSOFT, True),
+        # written by some other server, so probably by the sender
+        ("mx.evil.example; dmarc=pass", GMAIL, False),
+        ("spf=pass; dmarc=pass", GMAIL, False),
+        # nothing shows which server received this one
+        ("mx.google.com; dmarc=pass", "", False),
+    ],
+)
+def test_only_the_receiving_server_can_say_pass(header, received, trusted):
+    hits = results(header, received)
+    assert ("auth.dmarc_pass" in hits) is trusted
+    assert ("auth.untrusted_results" in hits) is not trusted
+
+
+def test_forged_results_below_the_outside_server_are_not_trusted():
+    # this server writes no results, so the sender's own header is the first one
+    assert "auth.dmarc_pass" not in results(
+        "mail.shop.example; dmarc=pass", "from evil ([8.8.8.8]) by mail.shop.example with SMTP"
+    )
+    # an inside server on top, and a made-up Gmail line below it
+    fake = f"from gate (gate [10.0.0.1]) by mail.shop.example\r\nReceived: {GMAIL}"
+    assert "auth.dmarc_pass" not in results("mx.google.com; dmarc=pass", fake)
+
+
+@pytest.mark.parametrize(("inside", "trusted"), [("a", True), ("other", False)])
+def test_microsoft_results_above_the_outside_server(inside, trusted):
+    # The next server must say it got the email from the one that took it in. A sender doesn't
+    # know that server's name in advance, so a made-up line below doesn't fit.
+    raw = (
+        f"Received: from {inside}.prod.outlook.com (2603:10a6::1) by b.outlook.com with HTTPS\r\n"
+        "Authentication-Results: spf=pass (sender IP is 8.8.8.8) smtp.mailfrom=x; dmarc=pass\r\n"
+        f"Received: {MICROSOFT}\r\nFrom: a@bank.example\r\n\r\nhi"
+    )
+    hits = {f.signal for f in run(auth, parse_message(raw.encode()))}
+    assert ("auth.dmarc_pass" in hits) is trusted
+
+
+def test_a_fail_counts_whoever_wrote_it():
+    # nobody fakes a bad result for their own email
+    assert "auth.dmarc_fail" in results("other.example; dmarc=fail; spf=pass", GMAIL)
+
+
 @pytest.mark.parametrize("ending", ["", "\\", "\\\n"])
 def test_header_full_of_quotes_is_quick(ending):
     start = time.perf_counter()

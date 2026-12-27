@@ -14,6 +14,7 @@ import asyncio
 import io
 import json
 from dataclasses import dataclass
+from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import parseaddr
 from pathlib import Path
@@ -22,11 +23,17 @@ import yaml
 import zxingcpp
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
+from sqlalchemy import update
+from sqlmodel import Session
 
+from phishanalyzer.analyzers import build_analyzers
+from phishanalyzer.analyzers.history import MIN_EMAILS
 from phishanalyzer.config import Secrets, Settings
-from phishanalyzer.models import Level, Verdict
+from phishanalyzer.models import Email, Level, Verdict
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
+from phishanalyzer.storage import Store
+from phishanalyzer.storage.db import Sighting, utcnow
 
 # this folder holds the emails and the list of known mistakes
 HERE = Path(__file__).parent
@@ -116,17 +123,33 @@ def load_cases() -> list[dict]:
     return yaml.safe_load((HERE / "emails.yaml").read_text(encoding="utf-8"))
 
 
-def load_known() -> dict[str, list[str]]:
+def load_known() -> dict[str, dict[str, list[str]]]:
     # read the mistakes we already know about
     return json.loads((HERE / "known_mistakes.json").read_text(encoding="utf-8"))
 
 
-def run_benchmark() -> list[Result]:
+def busy_mailbox() -> Store:
+    # a mailbox with enough old emails that a new sender stands out
+    store = Store(":memory:")
+    for number in range(MIN_EMAILS):
+        old = Email(provider_id=str(number), from_addr=f"someone@old{number}.example")
+        store.save_result("gmail", old, Verdict(score=0, level=Level.CLEAN, findings=[]))
+    # pretend they all came in a month ago
+    with Session(store.engine) as session:
+        session.exec(update(Sighting).values(first_seen=utcnow() - timedelta(days=30)))
+        session.commit()
+    return store
+
+
+def run_benchmark(strangers: bool = False) -> list[Result]:
+    """Score every email. With `strangers`, each sender is new to the mailbox."""
     # default settings and no API keys, so nothing leaves the computer
     settings = Settings(secrets=Secrets(_env_file=None))
+    store = busy_mailbox() if strangers else None
+    analyzers = build_analyzers(settings, None, store, "gmail")
     # build, parse and score every email the same way the real app does
     return [
-        Result(case, asyncio.run(analyze_email(parse_message(build(case)), settings)))
+        Result(case, asyncio.run(analyze_email(parse_message(build(case)), settings, analyzers)))
         for case in load_cases()
     ]
 
@@ -151,12 +174,18 @@ def summary(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
-if __name__ == "__main__":
-    # score everything, then print each mistake and the totals
-    all_results = run_benchmark()
-    for r in all_results:
+def report(strangers: bool) -> None:
+    # print each mistake and then the totals
+    results = run_benchmark(strangers)
+    print("\nEvery sender is new:" if strangers else "Senders not compared:")
+    for r in results:
         if not r.correct:
             hits = {f.signal: f.points for f in r.verdict.findings if f.points}
             print(f"WRONG {r.case['set']:8} {r.case['label']:9} {r.case['id']}", end=" ")
             print(r.verdict.score, hits)
-    print(summary(all_results))
+    print(summary(results))
+
+
+if __name__ == "__main__":
+    report(strangers=False)
+    report(strangers=True)

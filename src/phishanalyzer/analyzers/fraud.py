@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from urllib.parse import urlsplit
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
@@ -26,8 +25,10 @@ from phishanalyzer.analyzers.urls import on_abused_hosting
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
+    is_webmail,
     registrable_domain,
     same_org,
+    split_url,
 )
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.qr import can_hold_qr
@@ -38,16 +39,6 @@ def _any(*patterns: str) -> re.Pattern[str]:
     # join the patterns into one, matching upper and lower case
     return re.compile("|".join(f"(?:{p})" for p in patterns), re.I)
 
-
-# Anyone can open an address here, so the domain says nothing about who is writing.
-WEBMAIL = {
-    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
-    "yahoo.com", "yahoo.fr", "yahoo.it", "yahoo.es", "yahoo.ca", "yahoo.co.uk", "ymail.com",
-    "aol.com", "icloud.com", "me.com", "mail.com", "gmx.com", "gmx.net", "gmx.de", "web.de",
-    "proton.me", "protonmail.com", "zoho.com", "yandex.com", "mail.ru", "hotmail.fr",
-    "hotmail.it", "hotmail.es", "outlook.fr", "outlook.it", "outlook.es", "libero.it",
-    "virgilio.it", "tiscali.it", "orange.fr", "laposte.net", "free.fr", "wanadoo.fr", "sfr.fr",
-}  # fmt: skip
 
 # Newsletter tools that rewrite links to count clicks. Seen in lots of normal email.
 CLICK_TRACKERS = {
@@ -344,10 +335,6 @@ def _bait_words(domain: str | None) -> list[str]:
     return [w for w in (registrable_domain(domain) or "").split(".")[0].split("-") if w in _BAIT]
 
 
-def _is_webmail(address: str | None) -> bool:
-    return registrable_domain(domain_of_address(address)) in WEBMAIL
-
-
 class FraudAnalyzer:
     name = "fraud"
 
@@ -360,7 +347,7 @@ class FraudAnalyzer:
         own, everything = _split_quotes(full_text)
         # a forwarded block can be fake, so the outer sender counts as well
         forwarded = email.forwarded.from_addr if email.forwarded else None
-        webmail = _is_webmail(email.from_addr) or _is_webmail(forwarded)
+        webmail = is_webmail(email.from_addr) or is_webmail(forwarded)
 
         findings = self._requests(own, webmail)
         # A reply can quote a scam somebody asked about. Still, a scammer could put > in front
@@ -511,7 +498,7 @@ class FraudAnalyzer:
         if domain in CLICK_TRACKERS:
             return not trackers
         # google.com/url sends you on to any other site
-        if domain == "google.com" and urlsplit(url).path == "/url":
+        if domain == "google.com" and re.match(r"/url(?:[?#]|$)", split_url(url)[1]):
             return True
         return domain not in self.brand_domains
 
@@ -522,8 +509,8 @@ class FraudAnalyzer:
             return []
         findings: list[Finding] = []
         phrase = threat.group(0)
-        outer = _is_webmail(email.from_addr)
-        original = _is_webmail(email.forwarded.from_addr) if email.forwarded else outer
+        outer = is_webmail(email.from_addr)
+        original = is_webmail(email.forwarded.from_addr) if email.forwarded else outer
         if outer or original:
             # a friend can forward a real notice from Gmail, so that counts for less
             findings.append(

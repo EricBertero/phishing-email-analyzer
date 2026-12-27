@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit
 
+from phishanalyzer.analyzers.headers import tricky_letters
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
     is_ip,
     registrable_domain,
     same_org,
+    split_url,
 )
 from phishanalyzer.models import Email, Finding, Severity, Url
 
@@ -39,6 +40,11 @@ def on_abused_hosting(host: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in ABUSED_HOSTING)
 
 
+def _has_user_part(url: str) -> bool:
+    # https://paypal.com@evil.example opens evil.example
+    return "@" in split_url(url)[0]
+
+
 class UrlAnalyzer:
     name = "urls"
 
@@ -57,18 +63,16 @@ class UrlAnalyzer:
     def _mismatched_text(self, links: list[Url], sender_orgs: set[str | None]) -> list[Finding]:
         mismatches = []
         for link in links:
-            if link.source != "html" or not link.display_text:
-                continue
-            shown = _URLISH_TEXT.match(link.display_text.strip())
-            if not shown:
-                continue
-            shown_host, real_host = shown.group(1).lower(), hostname_of_url(link.url)
+            real_host = hostname_of_url(link.url)
             # Links through the sender's own click tracker are normal in newsletters; a
             # phisher can't route victims through the impersonated company's domain.
-            if registrable_domain(real_host) in sender_orgs:
+            if link.source != "html" or registrable_domain(real_host) in sender_orgs:
                 continue
-            if "." in shown_host and not same_org(shown_host, real_host):
-                mismatches.append({"shown": link.display_text.strip(), "actual": link.url})
+            for text in filter(None, [link.display_text, *link.other_texts]):
+                shown = _URLISH_TEXT.match(text.strip())
+                if shown and not same_org(shown.group(1).lower(), real_host):
+                    mismatches.append({"shown": text.strip(), "actual": link.url})
+                    break
         if not mismatches:
             return []
         return [
@@ -92,9 +96,9 @@ class UrlAnalyzer:
                 short.add(host)
             if on_abused_hosting(host):
                 hosted.add(host)
-            if host.startswith("xn--") or ".xn--" in host:
+            if tricky_letters(host):
                 puny.add(host)
-            if "@" in (urlsplit(link.url).netloc or ""):
+            if _has_user_part(link.url):
                 userinfo.append(link.url)
 
         findings = []
@@ -135,7 +139,8 @@ class UrlAnalyzer:
                     signal="urls.punycode",
                     points=15,
                     severity=Severity.MEDIUM,
-                    message="Links use punycode domains, which can imitate real ones.",
+                    message="A link uses foreign letters that look like normal ones, to imitate a "
+                    "real site.",
                     evidence={"hosts": sorted(puny)},
                 )
             )

@@ -11,6 +11,7 @@ from phishanalyzer.analyzers.content import ContentAnalyzer
 from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
+from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
     SpamhausAnalyzer,
@@ -48,10 +49,14 @@ def build_analyzers(
 ) -> list[Analyzer]:
     """Offline checks plus every threat-intel check whose service is configured.
 
-    `store` and `provider` enable sandbox queueing; without them the sandbox analyzer only
-    looks up existing Hybrid Analysis reports (as in `scan-eml`).
+    `store` and `provider` enable the first-time sender check and sandbox queueing; without
+    them the sandbox analyzer only looks up existing Hybrid Analysis reports (as in
+    `scan-eml`).
     """
     analyzers = offline_analyzers()
+    # a mailbox has history to compare with, a single uploaded email doesn't
+    if store and provider:
+        analyzers.append(FirstTimeSenderAnalyzer(store, provider))
     if intel is None:
         return analyzers
     if intel.blocklists:
@@ -86,6 +91,7 @@ __all__ = [
     "AuthAnalyzer",
     "BlocklistAnalyzer",
     "ContentAnalyzer",
+    "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
     "PsblAnalyzer",

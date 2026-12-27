@@ -9,12 +9,16 @@ from importlib.resources import files
 import yaml
 
 from phishanalyzer.domains import (
+    browser_host,
     domain_label,
     domain_of_address,
+    hidden_letters,
     levenshtein,
     looks_random,
+    plain_letters,
     registrable_domain,
     same_org,
+    sender_domain,
 )
 from phishanalyzer.models import Email, Finding, Severity
 
@@ -39,10 +43,50 @@ def load_brands() -> dict[str, frozenset[str]]:
     return {brand.lower(): frozenset(domains) for brand, domains in yaml.safe_load(text).items()}
 
 
+def tricky_letters(host: str) -> bool:
+    """True for a domain that uses foreign letters or accents to look like another one."""
+    if "xn--" not in host:
+        return False
+    if hidden_letters(host):
+        return True
+    # an accent is normal, unless the name without it is a big brand
+    official = frozenset().union(*load_brands().values())
+    # an i without its dot can pass for an i or an l, so try both
+    return any(registrable_domain(plain_letters(host, dotless)) in official for dotless in "il")
+
+
 def _brand_in(display: str, brand: str) -> bool:
     # Whole-word match, treating punctuation as separators: "Your-Costco Gift" -> costco.
     normalised = " " + re.sub(r"[^a-z0-9]+", " ", display.lower()) + " "
     return f" {brand} " in normalised
+
+
+# Some companies have an everyday word as their name. In these phrases it's just the word, like a
+# newsletter called "The Weekly Ledger". Anything else, like "UPS Shipment", means the company.
+_JUST_WORDS = {
+    "apple": r"(?:green|red|big|golden|little|crab|candy|pine|rotten|sour) apple"
+    r"|apple (?:cafe|cider|cores?|crumble|farms?|hill|juice|orchards?|picking|pie|trees?|valley)",
+    "ledger": r"^the ledger$|ledger (?:enquirer|news|star|tribune)"
+    r"|(?:business|city|county|daily|evening|general|market|morning|public|star|sunday|town"
+    r"|village|weekly) ledger",
+    "meta": r"meta (?:analysis|analyses|data|gaming|materials|model|physics)",
+    "outlook": r"outlook (?:magazine|report|20\d\d)"
+    r"|(?:annual|business|economic|energy|global|housing|industry|investment|market|monthly"
+    r"|quarterly|weather|weekly) outlook",
+    "poste": r"(?:bureau|chef|fiche|offre|offres) de poste|(?:du|la|un|votre) poste"
+    r"|poste (?:a pourvoir|vacant)",
+    "ups": r"(?:check|follow|grown|mix|pick|pin|pop|push|round|start|tune) ups|ups and downs",
+}
+
+
+def _means_company(display: str, brand: str) -> bool:
+    """False when a brand's name is just a normal word in this sender's name."""
+    if brand not in _JUST_WORDS:
+        return True
+    name = re.sub(r"[^a-z0-9]+", " ", display.lower()).strip()
+    rest = re.sub(rf"\b(?:{_JUST_WORDS[brand]})\b", " ", name)
+    # "Market Outlook Support" is pretending to be somebody
+    return rest == name or _brand_in(rest, brand) or bool(_BAIT_WORDS & set(rest.split()))
 
 
 def _is_official(domain: str, official: frozenset[str]) -> bool:
@@ -70,6 +114,18 @@ class HeaderAnalyzer:
             )
             senders.append(
                 ("original sender", email.forwarded.from_display, email.forwarded.from_addr)
+            )
+
+        # Mail programs show only one sender, so two of them or a broken one hides who it's from
+        if len(email.header_all("From")) != 1 or not sender_domain(email.from_addr):
+            findings.append(
+                Finding(
+                    signal="headers.unclear_sender",
+                    points=10,
+                    severity=Severity.MEDIUM,
+                    message="The email doesn't clearly say who sent it: the From line is missing, "
+                    "broken or there more than once.",
+                )
             )
 
         for role, display, addr in senders:
@@ -149,7 +205,10 @@ class HeaderAnalyzer:
             (
                 brand
                 for brand, official in self.brands.items()
-                if display and _brand_in(display, brand) and not _is_official(domain, official)
+                if display
+                and _brand_in(display, brand)
+                and _means_company(display, brand)
+                and not _is_official(domain, official)
             ),
             None,
         )
@@ -176,7 +235,7 @@ class HeaderAnalyzer:
                     evidence={"brand": lookalike, "domain": domain},
                 )
             )
-        if domain.startswith("xn--") or ".xn--" in domain:
+        if tricky_letters(browser_host(domain) or ""):
             findings.append(
                 Finding(
                     signal="headers.punycode_domain",

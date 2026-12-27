@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 
-from phishanalyzer.domains import hostname_of_url
+from phishanalyzer.domains import hostname_of_url, split_url
 from phishanalyzer.intel.base import IntelUnavailable
 
 HOUR = 3600
@@ -68,11 +68,8 @@ PLAIN_CODE = re.compile(r"%(4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9ae]|3[0-9]|2[de])"
 
 def page_key(host: str, url: str) -> str:
     """Host, path and query of a link, the same for every way of writing the same page."""
-    # browsers drop tabs and line breaks, and treat a backslash as a slash
-    after = re.sub(r"[\t\r\n]", "", url).split("#", 1)[0].replace("\\", "/")
-    after = after.partition("//")[2].lstrip("/")
-    after, _, query = after.partition("?")
-    path = after.partition("/")[2]
+    page = split_url(url)[1].partition("#")[0]
+    path, _, query = page.partition("?")
     path = PLAIN_CODE.sub(lambda code: chr(int(code[1], 16)), path)
     # /./a, //a and /x/../a all open /a, and a slash at the end changes nothing
     path = posixpath.normpath("/" + path.lstrip("/")).rstrip("/")
