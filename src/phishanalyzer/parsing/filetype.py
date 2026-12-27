@@ -50,7 +50,7 @@ _DRAWING_TAGS = set(
     # notes that drawing programs leave for themselves
     b"metadata rdf work format type creator agent rights license permits requires prohibits date "
     b"source language subject bag li description namedview grid guide page path-effect perspective "
-    b"xmpmeta".split()
+    b"xmpmeta publisher flowroot flowregion flowpara flowspan".split()
 )
 _LINK = re.compile(rb"href[\s\"'=]*([^\s\"'>]{0,20})", re.I)
 # Also a list of default attributes and a style sheet, which can both add code later
@@ -122,6 +122,7 @@ def runs_something(page: bytes) -> bool:
 
 def _is_plain_drawing(svg: bytes) -> bool:
     """True if an SVG only draws. Anything unclear counts as not plain."""
+    svg = svg.removeprefix(b"\xef\xbb\xbf")  # a mark some programs put in front of a text file
     encoding = _ENCODING.search(svg.partition(b"?>")[0]) if svg.lstrip()[:5] == b"<?xml" else None
     # other encodings can hide a tag from the checks below
     if (encoding and encoding.group(1).lower() not in _CLEAR_ENCODINGS) or _ODD_BYTES.search(svg):

@@ -194,6 +194,8 @@ def test_type_counts_when_the_name_has_no_ending():
         (b'<html xmlns="http://www.w3.org/1999/xhtml"><form action="x"/></html>', True),
         (b"<title/><svg/>", True),
         (b"<svg><unknown/></svg>", True),
+        (b'\xef\xbb\xbf<?xml version="1.0" encoding="utf-7"?><svg/>', True),
+        (b"<svg><flowRoot><flowRegion/><flowPara>x</flowPara></flowRoot></svg>", False),
         (b'<svg><image href="data:image/png;base64,iV+onAB="/></svg>', False),
         (
             b'<svg xmlns:sodipodi="x"><sodipodi:namedview/><metadata><rdf:RDF><cc:Work><dc:format>'
