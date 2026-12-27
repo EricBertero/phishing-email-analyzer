@@ -102,8 +102,8 @@ class ScannedEmail(SQLModel, table=True):
 # Empties the saved result whenever a verdict changes, so it can never be out of date. It lives
 # in the database, so it also works when an older copy of the app is still running.
 _TRIGGER = "scanned_emails_verdict_changed"
-_CREATE_TRIGGER = f"""
-CREATE TRIGGER {_TRIGGER} AFTER UPDATE OF level, partial, findings ON scanned_emails
+_CREATE_TRIGGER = """
+CREATE TRIGGER scanned_emails_verdict_changed AFTER UPDATE OF level, partial, findings ON scanned_emails
 BEGIN UPDATE scanned_emails SET result = NULL WHERE id = NEW.id; END
 """
 
