@@ -30,8 +30,8 @@ company:
 ask for any Google data, but this one only asks for email. If it ever asks for more, block it.
 
 Each person still signs in on their own, and the app on their computer only opens their own \
-mailbox. It reads, labels and moves email. Google's permission for that also allows sending and deleting, \
-but the app does neither.
+mailbox. It reads, labels and moves email. Google's permission for that also allows \
+sending and deleting, but the app does neither.
 
 Before you approve it, check that the ID is the same one as in the app's own guide:
 {guide}
@@ -53,8 +53,8 @@ for anything else, like files or everyone's mail, don't accept. Otherwise choose
 3. The next page may say it can't be reached. That's normal, the approval is already saved.
 
 Each person still signs in on their own, and the app on their computer only opens their own \
-mailbox. It reads, labels and moves email. Microsoft's permission for that also allows deleting, but the \
-app doesn't do it, and it can't send any.
+mailbox. It reads, labels and moves email. Microsoft's permission for that also allows \
+deleting, but the app doesn't do it, and it can't send any.
 
 Before you approve it, check that the ID at the end of the link is the same one as in the app's \
 own guide:
