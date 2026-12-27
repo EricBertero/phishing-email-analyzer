@@ -313,6 +313,46 @@ class Store:
         with Session(self.engine) as s:
             return s.exec(self._by_id(provider, provider_id)).first()
 
+    # --- sender history ------------------------------------------------------------------
+    def has_history(self, provider: str, min_emails: int, min_days: int) -> bool:
+        """True when this mailbox was watched long enough to know who normally writes."""
+        old = utcnow() - timedelta(days=min_days)
+        with Session(self.engine) as s:
+            count, first = s.exec(
+                select(func.count(), func.min(ScannedEmail.scanned_at))
+                .where(ScannedEmail.provider == provider)
+                .where(ScannedEmail.level != None)  # noqa: E711 (SQL expression)
+            ).one()
+        return count >= min_emails and _to_utc(first) <= old
+
+    def knows_sender(
+        self, provider: str, address: str, domain: str | None = None, before: str | None = None
+    ) -> bool:
+        """True when this address, or anyone at `domain`, sent an earlier email that looked fine.
+
+        `before` is the email being checked, so an email never makes its own sender known.
+        Mail from the last day doesn't count, because a scammer can send a harmless email first.
+        """
+        sender = func.lower(ScannedEmail.from_addr)
+        same = sender == address.lower()
+        if domain:
+            # endswith with autoescape, because % and _ are wildcards in a database search
+            same = or_(
+                sender.endswith(f"@{domain.lower()}", autoescape=True),
+                sender.endswith(f".{domain.lower()}", autoescape=True),
+            )
+        with Session(self.engine) as s:
+            query = (
+                select(ScannedEmail.id)
+                .where(ScannedEmail.provider == provider)
+                .where(ScannedEmail.level.in_([Level.CLEAN, Level.LOW]))
+                .where(ScannedEmail.scanned_at <= utcnow() - timedelta(days=1))
+                .where(ScannedEmail.provider_id != (before or ""))
+                .where(same)
+                .limit(1)
+            )
+            return s.exec(query).first() is not None
+
     # --- sandbox jobs --------------------------------------------------------------------
     def enqueue_job(
         self,
