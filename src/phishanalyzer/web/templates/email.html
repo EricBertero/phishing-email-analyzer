@@ -127,6 +127,20 @@
   <div class="stack">
     {% if row.error %}<div class="notice error">This email could not be analysed: <span class="mono">{{ row.error | clean(limit=500) }}</span></div>{% endif %}
     {% if row.partial %}<p class="small muted">Partial result: some lookups were unavailable.</p>{% endif %}
+    {# Did the sender prove who they are? One block for each of the three checks #}
+    {% if auth_checks %}<section class="card">
+      <h2>Sender checks</h2>
+      <ul class="list sender-checks">
+      {% for c in auth_checks %}
+        <li><div>
+          <p><strong>{{ c.name }}</strong> <span class="check-result {{ c.color }}">{{ c.answer }}</span></p>
+          <p class="small muted">{{ c.question }}</p>
+          <p class="small">{{ c.why }} {{ c.meaning }}</p>
+          {% if c.detail %}<p class="small muted"><bdi dir="ltr">{{ c.detail | clean(limit=300) }}</bdi></p>{% endif %}
+        </div></li>
+      {% endfor %}
+      </ul>
+    </section>{% endif %}
     <section class="card">
       <h2>Findings</h2>
       {% if scored %}
