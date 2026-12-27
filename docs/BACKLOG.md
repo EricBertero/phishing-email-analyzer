@@ -110,7 +110,7 @@ Made by Eric on 2026-12-27.
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
 | 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
 | 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts. Today they're black squares. The web page and the HTML report are fine. | Engineering | todo |
-| 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
+| 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails, reports and scan requests, and the uploaded files. The upload page explains Outlook too. | Engineering | done |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
 

@@ -109,6 +109,8 @@ class MailboxSetup:
         self._task: asyncio.Task | None = None
         # the dashboard sets this, so it hears when watching stops
         self.on_stopped: Callable[[], None] = lambda: None
+        # and this, so it knows whose emails to show
+        self.on_signed_in: Callable[[str], None] = lambda mailbox: None
 
     def available(self, kind: MailboxKind) -> bool:
         """Can this copy of the app even try to sign in to this kind of mailbox?"""
@@ -179,6 +181,7 @@ class MailboxSetup:
             self.provider, self.account = provider, account
             # remember we got this far, in case the app is closed before step 2
             save_choices(self.settings, started=False)
+            self.on_signed_in(provider.mailbox())
             self.state = "signed_in"
 
     def resume(self, provider: Any) -> None:

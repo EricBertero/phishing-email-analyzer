@@ -138,7 +138,7 @@ def test_server_that_fails_is_left_alone_for_a_while(tmp_path, status, calls):
 
 
 @respx.mock
-@pytest.mark.parametrize("body", [b"not gzip", gzip.compress(b"<html>sorry</html>")])
+@pytest.mark.parametrize("body", [b"not gzip", gzip.compress(b"<html>sorry</html>", mtime=0)])
 def test_broken_file_is_an_error_and_is_not_saved(tmp_path, body):
     respx.get(url__regex=FILES).respond(200, content=body)
     assert look_up(tmp_path, ["a.test"])[1]
