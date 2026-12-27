@@ -60,7 +60,8 @@ _NICKNAMES = {"appleid": "apple", "amazonprime": "amazon"}
 
 # Words scammers put next to a company's name in a link, on top of the ones for senders
 _LINK_WORDS = _BAIT_WORDS | {
-    "express", "italiane", "locked", "prime", "reschedule", "verifica", "verificar",
+    "express", "italiane", "locked", "prime", "reschedule", "securite", "seguridad", "sicherheit",
+    "sicurezza", "verifica", "verificar",
     "ayuda", "bank", "banking", "business", "cancel", "claim", "client", "cliente", "clients",
     "com", "delivery", "desk", "doc", "docs", "document", "documents", "file", "files", "fee",
     "gift", "home", "invoice", "konto", "kunden", "limited", "live", "member", "membership", "net",
@@ -85,9 +86,9 @@ _KNOWN = _LINK_WORDS | {""}
 _DIGITS = str.maketrans("0135", "oles")
 
 
-# The company's whole address inside another one has no honest reason. A mention alone is too
-# little for a warning.
-POINTS = {"address": 30, "name": 25, "typo": 25, "ending": 25, "mention": 10}
+# The company's whole address inside another one has no honest reason, so that's enough for a
+# warning. A mention is far from it.
+POINTS = {"address": 40, "name": 25, "typo": 25, "ending": 25, "mention": 10}
 
 
 @cache
@@ -184,6 +185,12 @@ def imitated(host: str) -> tuple[str, str] | None:
     for piece in _pieces(parts):
         if piece in _addresses():
             return _addresses()[piece], "address"
+    # usps.com-track.example, where the real address ends in the middle of a part
+    for start in range(len(parts) - 1):
+        for end in range(start + 1, min(start + 4, len(parts))):
+            piece = ".".join([*parts[start:end], parts[end].partition("-")[0]])
+            if "-" in parts[end] and piece in _addresses():
+                return _addresses()[piece], "address"
     # check each part as it's written, and as it looks
     mention = None
     everything = _words(" ".join(parts))

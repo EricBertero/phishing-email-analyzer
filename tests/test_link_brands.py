@@ -36,6 +36,8 @@ class Lists:
         # the company's whole address inside another one
         ("www.paypal.com.account.bad.example", "paypal"),
         ("paypal-com.example", "paypal"),
+        ("usps.com-trackxur.example", "usps"),
+        ("www.amazon.co.uk-prime.example", "amazon"),
         # its name plus the words scammers add
         ("netflix-verification.example", "netflix"),
         ("whatsapp-verify.example", "whatsapp"),
@@ -105,7 +107,7 @@ def link(url, lists=None, **kwargs):
 
 def test_finding_names_the_site_and_the_company():
     (finding,) = link("https://paypal.com.bad.example/a", Lists())
-    assert finding.signal == "urls.imitates_brand" and finding.points == 30
+    assert finding.signal == "urls.imitates_brand" and finding.points == 40
     assert finding.evidence["host"] == "paypal.com.bad.example"
 
 
