@@ -169,6 +169,8 @@ def test_new_link_and_new_sender_are_flagged_without_asking_a_registry(settings)
     found = check({"fresh.test": 1, "scam.test": 3}, email)
     assert signals(found) == {"reputation.sender_domain_new", "urls.domain_new"}
     assert all(f.points >= settings.thresholds.low for f in found)
+    # the list can be wrong about the registration date, so the message doesn't claim it
+    assert all("first showed up" in f.message for f in found)
 
 
 def test_popular_site_that_shows_up_late_is_not_called_new():

@@ -56,9 +56,9 @@ class DomainAgeAnalyzer:
         senders = _names(browser_host(d) for a in addresses if (d := domain_of_address(a)))
         links = [n for n in _names(link_host(u.url) for u in email.urls) if n not in senders]
 
-        ages, errors = await self._listed(senders + links)
-        asked_ages, more_errors = await self._asked([n for n in senders + links if n not in ages])
-        ages |= asked_ages
+        listed, errors = await self._listed(senders + links)
+        asked_ages, more_errors = await self._asked([n for n in senders + links if n not in listed])
+        ages = listed | asked_ages
         errors += more_errors
 
         findings = []
@@ -75,12 +75,14 @@ class DomainAgeAnalyzer:
             # a few weeks old, so that alone isn't enough
             brand_new = days <= BRAND_NEW
             when = "today" if days == 0 else f"{days} day{'s' if days > 1 else ''} ago"
+            # the list knows when a name first showed up, only a registry knows its real date
+            did = "first showed up" if youngest in listed else "was registered"
             findings.append(
                 Finding(
                     signal=signal,
                     points=40 if brand_new else 25,
                     severity=Severity.HIGH if brand_new else Severity.MEDIUM,
-                    message=f"{what} {youngest} was registered {when}.",
+                    message=f"{what} {youngest} {did} {when}.",
                     evidence={
                         # the page shows the site for links and the domain for senders
                         **({"hosts": [youngest]} if names is links else {"domain": youngest}),
