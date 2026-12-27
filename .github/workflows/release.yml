@@ -17,7 +17,26 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install Python
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Install the app with the dev tools
+      - run: pip install -e ".[dev]"
+      # Never release code that fails its tests
+      - run: pytest
+
+  # Build on a separate clean machine, so the test tools can't touch the released file
   build:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Pass the version and the yes/no answer to the publish job
@@ -35,23 +54,32 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
+          # Stop on the first error, also inside a pipe
+          set -euo pipefail
           file=src/phishanalyzer/__init__.py
-          new=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$file")
-          old=$(git show "$BEFORE:$file" | sed -n 's/^__version__ = "\(.*\)"$/\1/p')
-          # Only accept versions like 1.2.3
-          echo "$new" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+          # Pull the version number out of a file's text
+          get_version() { sed -n 's/^__version__ = "\(.*\)"$/\1/p'; }
+          new=$(get_version < "$file")
+          # Stops here if the old commit can't be read, so nothing is released by accident
+          old=$(git show "$BEFORE:$file" | get_version)
+          # The whole value has to look like 1.2.3
+          if [[ ! "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Bad version: $new"
+            exit 1
+          fi
+          # Tell the publish job if the number really changed
+          changed=false
+          if [ "$new" != "$old" ]; then changed=true; fi
           echo "version=$new" >> "$GITHUB_OUTPUT"
-          if [ "$new" != "$old" ]; then echo "changed=true"; else echo "changed=false"; fi >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       # Install Python
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      # Install the app with the dev tools and the build tool
-      - run: pip install -e ".[dev]" build
-      # Never release code that fails its tests
-      - run: pytest
-      # Build the package files
-      - run: python -m build
+      # Install only the build tool
+      - run: pip install build
+      # Build only the wheel. The source package would include the test emails.
+      - run: python -m build --wheel
       # Hand the package files to the publish job
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

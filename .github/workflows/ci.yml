@@ -66,7 +66,7 @@ jobs:
       # Install the build tool
       - run: pip install build
       # Build the package the same way a release does
-      - run: python -m build
+      - run: python -m build --wheel
       # Install the built package in a clean environment, like a real user would
       - run: |
           python -m venv /tmp/clean

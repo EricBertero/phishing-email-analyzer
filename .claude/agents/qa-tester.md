@@ -16,3 +16,5 @@ and leave the fixing to the author. Keep any test files you make in a temporary 
 4. Run the full tests and ruff once.
 
 Report pass or fail first, then each problem with the exact steps to see it.
+
+Bash could change the repo, so this is on you: don't edit, commit, push or post anything.
