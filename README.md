@@ -143,6 +143,7 @@ on VirusTotal, and Spamhaus's permanent test listings.
 | [VirusTotal](https://www.virustotal.com/gui/my-apikey) | attachment hashes first, then up to `vt_max_urls_per_email` links. An attachment or link flagged by `vt_malicious_threshold` engines forces Critical | 4/min, 500/day |
 | [Hybrid Analysis](https://www.hybrid-analysis.com/my-account?tab=%23api-key-tab) | existing sandbox reports for attachment hashes (a private lookup); also the sandbox itself, see below | free key |
 | [PSBL](https://psbl.org/) | if the sending IP recently mailed a spam trap, over DNS. Off by default, turn it on with `intel.psbl: true` | no key needed |
+| Domain age | how long ago the sender's and link domains were registered, asked from the domain registries. Off by default, turn it on with `intel.domain_age: true` | no key needed, 300/day |
 | rspamd (self-hosted) | a real spam score from a full spam filter: Bayes, fuzzy hashes, RBLs | unlimited |
 
 Results are cached in the database (`intel.cache_hours`), so restarts don't use up quota.

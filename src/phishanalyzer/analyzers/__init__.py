@@ -7,6 +7,7 @@ from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
 from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer
 from phishanalyzer.analyzers.content import ContentAnalyzer
+from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
 from phishanalyzer.analyzers.intel import (
@@ -56,6 +57,8 @@ def build_analyzers(
         analyzers.append(BlocklistAnalyzer(intel.blocklists))
     if intel.psbl:
         analyzers.append(PsblAnalyzer(intel.psbl))
+    if intel.domain_age:
+        analyzers.append(DomainAgeAnalyzer(intel.domain_age))
     if intel.urlhaus:
         analyzers.append(UrlhausAnalyzer(intel.urlhaus, settings))
     if intel.spamhaus:
@@ -80,6 +83,7 @@ __all__ = [
     "AuthAnalyzer",
     "BlocklistAnalyzer",
     "ContentAnalyzer",
+    "DomainAgeAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
     "PsblAnalyzer",

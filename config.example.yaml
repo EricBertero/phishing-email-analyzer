@@ -54,6 +54,9 @@ intel:
   blocklists: true
   # Ask the Passive Spam Block List about the sending IP over DNS (sends that IP out).
   psbl: false
+  # Ask domain registries how old the sender's and link domains are. New domains are a
+  # strong sign of a scam. Sends those domain names to the registries.
+  domain_age: false
 
 # Hybrid Analysis sandbox for attachments that VirusTotal and Hybrid Analysis have never
 # seen. Needs PHISH_HYBRID_ANALYSIS_API_KEY and sandbox_upload other than "never".
