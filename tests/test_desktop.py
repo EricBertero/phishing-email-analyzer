@@ -118,6 +118,7 @@ def test_example_data_runs_next_to_the_real_app(home, monkeypatch):
     with portalocker.Lock(home / "app.lock", "a"):
         assert desktop.main(["--demo", "--background"]) == 0
     assert started[0][:2] == ["serve", "--demo"]
+    assert int(started[0][-1]) in desktop.DEMO_PORTS
 
 
 def test_private_links_stay_out_of_the_log(home, monkeypatch):
