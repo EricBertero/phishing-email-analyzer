@@ -108,7 +108,7 @@ Made by Eric on 2026-12-27.
 | 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | done |
 | 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | done |
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
-| 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
+| 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. The count is saved, so a restart goes on counting too. | Engineering | done |
 | 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts, using the fonts on the computer. A character no font has shows as a question mark, with a note that the HTML report has it. | Engineering | done |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails, reports and scan requests, and the uploaded files. The upload page explains Outlook too. | Engineering | done |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |

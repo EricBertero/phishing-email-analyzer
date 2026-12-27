@@ -473,6 +473,20 @@ class Store:
             state = s.get(AppState, "mailbox")
             return state.value if state else None
 
+    def failed_tries(self, mailbox: str) -> dict[str, int]:
+        """How often each new email could not be downloaded so far."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, f"tries:{mailbox}")
+        try:
+            return {str(name): int(tries) for name, tries in json.loads(state.value).items()}
+        except (ValueError, TypeError, AttributeError):
+            return {}  # nothing saved, or damaged. Counting starts again
+
+    def save_failed_tries(self, mailbox: str, tries: dict[str, int]) -> None:
+        with Session(self.engine) as s:
+            s.merge(AppState(key=f"tries:{mailbox}", value=json.dumps(tries)))
+            s.commit()
+
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider)
@@ -639,8 +653,10 @@ class Store:
             ScannedEmail.partial == True,  # noqa: E712 (SQL expression)
             ScannedEmail.rechecks < max_rechecks,
             ScannedEmail.scanned_at <= now - min_age,
+            ScannedEmail.scanned_at >= now - max_age,
         )
-        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all
+        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all.
+        # These never get too old, because the computer can be off for a week in between
         failed = [
             and_(
                 ScannedEmail.level == None,  # noqa: E711
@@ -655,7 +671,6 @@ class Store:
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
                 .where(or_(partial, *failed))
-                .where(ScannedEmail.scanned_at >= now - max_age)
                 .order_by(ScannedEmail.id)
                 .limit(limit)
             )

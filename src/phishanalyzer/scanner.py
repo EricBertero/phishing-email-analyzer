@@ -66,7 +66,6 @@ class Scanner:
         store.set_current_mailbox(self.mailbox)
         self.analyzers = analyzers if analyzers is not None else offline_analyzers(settings)
         self.reporter = reporter
-        self._fetch_failures: dict[str, int] = {}  # message id -> failed tries so far
         self._last_cleanup: float | None = None
 
     async def _call(self, fn, *args):
@@ -84,7 +83,9 @@ class Scanner:
         await self._clean_up()
         await self.retry_labels()
         cursor = self.store.get_cursor(name)
+        only_recent = False  # True if we list the newest emails instead of all the changes
         if cursor is None:
+            only_recent = True
             # Take the cursor *before* listing, so mail arriving meanwhile isn't missed.
             new_cursor = await self._call(self.provider.current_cursor)
             ids = await self._call(self.provider.recent_message_ids, self.settings.backfill_count)
@@ -94,39 +95,46 @@ class Scanner:
                 ids, new_cursor = await self._call(self.provider.changes_since, cursor)
             except CursorExpired:
                 log.warning("Change history expired; resyncing recent messages")
+                only_recent = True
                 new_cursor = await self._call(self.provider.current_cursor)
                 ids = await self._call(
                     self.provider.recent_message_ids, self.settings.backfill_count
                 )
 
         result = PollResult()
-        for message_id in ids:
+        # Saved, so `phish run --once` and a restart go on counting
+        tries_before = self.store.failed_tries(name)
+        tries_now: dict[str, int] = {}
+        # Emails that failed before may not be in the list anymore, so add them
+        for message_id in dict.fromkeys([*ids, *tries_before]):
             if self.store.is_scanned(name, message_id):
                 result.skipped += 1
                 continue
             try:
                 await self.scan_message(message_id)
                 result.scanned += 1
-                self._fetch_failures.pop(message_id, None)
             except MessageGone:
                 log.info("Message %s was deleted before it could be scanned", message_id)
-                self._fetch_failures.pop(message_id, None)
             except AuthRequired:
                 raise
             except ProviderError as exc:
-                tries = self._fetch_failures.get(message_id, 0) + 1
+                tries = tries_before.get(message_id, 0) + 1
                 log.warning("Could not fetch message %s (try %d): %s", message_id, tries, exc)
                 if tries < MAX_FETCH_TRIES:
-                    self._fetch_failures[message_id] = tries
+                    tries_now[message_id] = tries
                     result.failed += 1
                     continue
                 # One bad email must not hold back the rest. recheck_partial tries it again later.
-                self._fetch_failures.pop(message_id, None)
                 error = f"Could not download: {exc}"
                 await self._label(self.store.save_error(name, message_id, error))
                 result.gave_up += 1
 
-        if result.failed == 0:
+        if tries_now != tries_before:
+            self.store.save_failed_tries(name, tries_now)
+        # After listing only the newest emails, always save the position. Otherwise the next
+        # poll lists the newest ones again and misses what arrived in between. The emails that
+        # failed are in tries_now, so they are not lost.
+        if result.failed == 0 or only_recent:
             self.store.set_cursor(name, new_cursor)
             result.cursor_advanced = True
         result.rechecked = await self.recheck_partial()
