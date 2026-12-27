@@ -264,6 +264,7 @@ def test_build_analyzers_only_enables_configured_services():
         "spam",
         "content",
         "fraud",
+        "lures",
         "urls",
         "attachments",
     }

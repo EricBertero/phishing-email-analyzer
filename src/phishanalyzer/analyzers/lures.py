@@ -28,7 +28,7 @@ from phishanalyzer.analyzers.fraud import (
     make_finding,
     split_quotes,
 )
-from phishanalyzer.analyzers.headers import load_brands
+from phishanalyzer.analyzers.headers import brand_named, load_brands
 from phishanalyzer.domains import domain_of_address, is_webmail, registrable_domain
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import message_text, normalise
@@ -44,6 +44,7 @@ _PARCEL = any_of(
     r"\b(?:parcels?|packages?|shipments?|deliver(?:y|ies)|courier|consignment)\b",
     r"\b(?:tolls?|parking|traffic|speeding) (?:\w+ )?(?:fines?|tickets?|charges?|notices?|fees?"
     r"|balance|invoice|violations?|penalt\w+|bill|trip)\b",
+    r"\b(?:business|vehicle|trade|operating) (?:licen[cs]e|permit|registration)\b",
     r"\b(?:penalty charge|unpaid tolls?|toll road)\b",
     r"\b(?:colis|livraison|peage|amende|contravention)\b",
     r"\b(?:paquete|envio|entrega|multa|peaje)\b",
@@ -53,6 +54,7 @@ _PARCEL = any_of(
 _FEE = any_of(
     r"\b(?:fees?|charges?|duty|duties|customs|postage|surcharge|unpaid|outstanding|balance|tolls?"
     r"|penalty|fine)\b",
+    r"\b(?:reexpedition|relivraison)\b",
     r"\b(?:frais|droits de douane|douane|taxe|amende)\b",
     r"\b(?:tasas?|aduana\w*|gastos|importe|multa)\b",
     r"\b(?:dazio|dogana\w*|spese|tariffa|oneri|multa)\b",
@@ -62,8 +64,10 @@ _STUCK = any_of(
     r"\b(?:on hold|held|waiting|pending|undelivered|incomplete|unpaid|overdue|suspended|missed)\b",
     r"\b(?:could not|couldn't|cannot|can't|unable to|failed to|tried to) (?:be )?"
     r"(?:deliver\w*|complete\w*|process\w*|release\w*)\b",
+    r"\b(?:due for renewal|not renewed|may incur|reduced amount|was issued)\b",
     r"\b(?:return(?:ed)? to (?:the )?sender|before (?:it is|we can|release)|to (?:avoid|release)"
     r"|further (?:fees|penalties|action)|late fees?|reschedule|redeliver\w*)\b",
+    r"\bn'a (?:pas )?pu etre\b|\bretourne\b|\bsinon\b|\bsans interruption\b",
     r"\b(?:en attente|bloque|retenu|impaye\w*|suspendu\w*|renvoye|eviter|relivraison|majoration)\b",
     r"\b(?:retenid\w|pendiente|detenid\w|devuelt\w|evitar|recargo|no (?:se )?(?:ha )?pod\w+)\b",
     r"\b(?:in attesa|bloccat\w|trattenut\w|in sospeso|giacenza|evitare|non (?:e stato|siamo))\b",
@@ -85,6 +89,8 @@ _TINY_AMOUNT = re.compile(
 
 # ------------------------------------------------------------------ refunds
 _REFUND = any_of(
+    r"\b(?:sent you (?:money|[$\u20ac\u00a3])|paid twice|credit (?:available|returned))\b",
+    r"\bsent you [$\u20ac\u00a3] ?\d",
     r"\b(?:tax|toll|council tax|energy|customs|income|overpayment|gst|hst) "
     r"(?:\w+ )?(?:refunds?|rebates?|credits?|returns? payment)\b",
     r"\b(?:owed|entitled|eligible|due|qualify|approved|issued)\b[^.?!\n]{0,60}"
@@ -99,6 +105,9 @@ _REFUND = any_of(
     r"\b(?:steuer)?(?:ruck)?erstattung\w*\b",
 )
 _CLAIM = any_of(
+    r"\bto have (?:the|your) (?:credit|refund|money) (?:returned|paid|sent)\b",
+    r"\b(?:indique|facilite|introduzca|rellene)\b|\brecibirla\b",
+    r"\b(?:bestatigen|verfallt|einreichen)\b",
     r"\b(?:claim|collect|redeem)\b",
     r"\b(?:accept|submit|deposit|receive|request|complete|release|get) "
     r"(?:your|the|this|it|a|an) ?(?:\w+ )?(?:refund|rebate|money|funds|payment|request|deposit"
@@ -131,12 +140,28 @@ _CANCEL_BY_PHONE = any_of(
     r"[^\n]{0,80}?\b(?:cancel|refund|dispute|stop (?:this|the)|reverse)\b",
 )
 
+# fake "your antivirus was renewed" bills that want you to phone them
+_RENEWED = any_of(
+    r"\b(?:subscription|membership|plan|antivirus|protection)\b[^.?!\n]{0,60}"
+    r"\b(?:renewed|charged|debited|activated)\b",
+    r"\b(?:did not|didn't) (?:authori[sz]e|make|place) this\b",
+)
+_CALL_US = re.compile(
+    r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
+)
 _CANCEL_ONLINE = any_of(
     r"\b(?:settings|online|sign in|log ?in|your (?:account|profile|dashboard))\b"
 )
 
 # ------------------------------------------------------------------ blackmail
 _CRYPTO = any_of(r"\b(?:bitcoins?|btc|usdt|ethereum|monero|crypto\w*)\b", r"\bbc1[a-z0-9]{20,60}\b")
+_BLACKMAIL = any_of(
+    r"\b(?:i|we)(?:'ve| have)? (?:recorded|filmed|hacked|infected) (?:you|your)\b",
+    r"\b(?:i|we)(?:'ve| have)? (?:had |got |gained |full )?access to your "
+    r"(?:device|computer|webcam|camera)\b",
+    r"\bti ho (?:registrat|filmat)\w\b", r"\bje vous ai (?:filme|enregistre)\w{0,2}\b",
+    r"\bte he (?:grabado|filmado)\b",
+)  # fmt: skip
 _THREAT_PARTS = (
     any_of(r"\b(?:camera|webcam|microphone|screen|cam|kamera|camara|webkamera)\b"),
     any_of(
@@ -265,6 +290,69 @@ _LOGIN_SECRET = re.compile(
     r"|\b(?:log|sign) in (?:with|using) your (?:\w+ )?(?:e-?mail|work|office|microsoft|company)\b",
     re.I,
 )
+# Signing in to a stranger's site with your real mailbox gives them your password
+_MAIL_LOGIN = any_of(
+    r"\b(?:log|sign)(?:ging|ning)?[- ]?(?:in|on) (?:with|using) (?:your|the) (?:[\w-]+ ){0,3}"
+    r"(?:e-?mail|mailbox|microsoft|google|outlook|office(?: 365)?|work|company)\b",
+    r"\b(?:access|open|view|unlock|download)\w*\b[^.?!\n]{0,40}\b(?:with"
+    r"|using) your (?:[\w-]+ ){0,3}"
+    r"(?:e-?mail|mailbox|microsoft|google|outlook|office(?: 365)?)\b",
+    r"\b(?:connecte[rz](?:[- ]vous)?|identifie[rz](?:[- ]vous)?) (?:avec|a l'aide de) (?:votre"
+    r"|vos) "
+    r"(?:[\w-]+ ){0,3}(?:e-?mail|messagerie|mail|identifiants|microsoft|google|mot de passe)\b",
+    r"\b(?:inici\w+ sesion|acced\w+|entr[ea]r?|identifi\w+) con (?:su|tu) (?:[\w-]+ ){0,3}"
+    r"(?:correo|e-?mail|clave|contrasena|microsoft|google)\b",
+    r"\b(?:acced\w+|entr\w+) con (?:la |le |il )?(?:sua |tua |sue |tue |suo |tuo )?(?:[\w-]+ ){0,3}"
+    r"(?:e-?mail|posta|credenziali|password|microsoft|google)\b",
+    r"\bmit (?:ihrem?|ihren|deinem?|deinen) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
+    r"|zugangsdaten|microsoft[\w-]*|google[\w-]*|firmenkonto) (?:\w+ )?(?:an(?:melden)?"
+    r"|ein(?:loggen)?)\b",
+)
+# A code to scan hides the address from you and moves you to your phone
+_SCAN = any_of(
+    r"\bscan(?:ning)?\b|\bscanne[rz]\b|\bflashe[rz]\b|\bescane\w+\b|\bscansion\w+\b"
+    r"|\binquadr\w+\b|\bscannen\b"
+)
+_SCAN_FOR = any_of(
+    r"\b(?:fax|voice ?mail|document|pay|fine|fee|bank|refund|confirm|verify|claim|password"
+    r"|benefits?"
+    r"|payroll|salary|payslip|bonus)\b",
+    r"\b(?:payer|regler|amende|banque|confirmer|verifier|remboursement|salaire)\b",
+    r"\b(?:pagar|multa|banco|confirmar|verificar|reembolso|nomina)\b",
+    r"\b(?:pagare|banca|confermare|verificare|rimborso|stipendio)\b",
+    r"\b(?:bezahlen|bankverbindung|bestatigen|erstattung|gehalt\w*|dokument)\b",
+)
+# the buyer sends too much and wants the rest passed on, before the check bounces
+_OVERPAY = any_of(
+    r"\b(?:cashier'?s?|certified|bank|personal) (?:check|cheque|draft)\b",
+    r"\b(?:over ?paid|overpayment|sent too much|paid too much|extra funds)\b",
+)
+_PASS_ON = any_of(
+    r"\b(?:forward|send|pass|refund|return|wire|zelle|transfer)\b[^.?!\n]{0,40}\b(?:difference"
+    r"|excess|balance|remainder|rest|extra|overpayment)\b",
+    r"\b(?:pay|send|forward)\b[^.?!\n]{0,40}\b(?:mover|shipper|driver|agent|courier|pick-?up)\b",
+)
+_COPYRIGHT = any_of(
+    r"\b(?:using|used|use|copied|stole|stolen|published?)\b[^.?!\n]{0,40}\b(?:my|our|the) "
+    r"(?:\w+ )?(?:images?|photos?|pictures?|photographs?|work|content|video|music|font)\b",
+    r"\bcopyright (?:infring\w+|violation|claim|complaint)\b",
+    r"\b(?:mes|nos) (?:photos|images)\b[^.?!\n]{0,60}\bsans (?:autorisation|licence)\b",
+)
+_LEGAL = any_of(
+    r"\b(?:lawyer|attorney|legal action|lawsuit|sue|court|illegal|without (?:a |my |our )?"
+    r"(?:licen[cs]e|permission|consent)|avocat|tribunal|abogado|avvocato|anwalt)\b"
+)
+_PROOF = any_of(
+    r"\b(?:proof|evidence|download|see the (?:file|list|links)|attached|preuves?|pruebas|prove"
+    r"|beweise)\b"
+)
+_GIFT_ONLY = any_of(
+    r"\b(?:pay|paid|payment|payable|accept|donat\w+|settle)\b[^.?!\n]{0,50}\b(?:gift ?cards?"
+    r"|itunes|steam|google play|vouchers?)\b"
+)
+_CODES = any_of(
+    r"\b(?:send|reply with|share|text|email|scratch)\b[^.?!\n]{0,40}\b(?:codes?|numbers?|pins?)\b"
+)
 # "never enter your PIN" is advice
 _ADVICE = any_of(
     r"\b(?:never|don't|do not|won't|will not|not|nobody|only|avoid|instead of|rather than|jamais|ne"
@@ -288,6 +376,10 @@ _THING = any_of(
     r"|zugang|karte|abonnement|webseite|kundenkonto)\b",
 )
 _LOSE = any_of(
+    r"\bwill be (?:hidden|taken down|rejected|held back|returned to the sender)\b",
+    r"\bscheduled for (?:\w+ )?(?:removal|deletion|closure|suspension)\b",
+    r"\b(?:zuruckgewiesen|abgewiesen|nicht mehr zugestellt)\b",
+    r"\b(?:temporaneamente|temporalmente|temporairement) (?:limit|sospes|bloque|suspend)\w+\b",
     r"\b(?:will|may|could|(?:due|about|going|scheduled|set|is|are) to) be (?:permanently "
     r"|automatically |immediately )?(?:deleted|lost"
     r"|erased"
@@ -363,7 +455,8 @@ class LureAnalyzer:
 
     def __init__(self) -> None:
         # real domains of big brands, which do send parcel fees and refunds
-        self.official = set().union(*load_brands().values())
+        self.brands = load_brands()
+        self.official = set().union(*self.brands.values())
 
     async def analyze(self, email: Email) -> list[Finding]:
         own, everything = split_quotes(message_text(email))
@@ -400,15 +493,40 @@ class LureAnalyzer:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
             findings.append(make_finding(signal, points, severity, message, phrase=phrase.group(0)))
 
+        if any(u.source == "qr" for u in email.urls) and not official:
+            scan = _together(text, _SCAN, _SCAN_FOR)
+            if scan:
+                add(
+                    "qr_request",
+                    25,
+                    "The message wants you to scan a code to pay, confirm or read something. A "
+                    "code "
+                    "hides the real address and moves you to your phone.",
+                    scan,
+                )
         if clicks and not official:
             self._link_stories(text, page, add)
-        self._money_stories(text, webmail, official, add)
+        self._money_stories(text, webmail, official, clicks, add)
 
         # a bank or tax office that isn't on an official domain, and wants something
         names = [email.from_display, email.forwarded.from_display if email.forwarded else None]
         claimed = next((m for n in names if n and (m := _INSTITUTION.search(normalise(n)))), None)
         wants = findings or find_request(CREDENTIAL_REQUEST, text)
-        if claimed and wants and clicks and not official:
+        brand = next((b for n in names if (b := brand_named(n, self.brands))), None)
+        if clicks and not official and brand:
+            # the headers check already gives points for the name itself
+            findings.append(
+                make_finding(
+                    "brand_link",
+                    10,
+                    Severity.MEDIUM,
+                    f"The sender uses the name {brand.title()}, but not its domain, and wants "
+                    f"you to "
+                    "follow a link.",
+                    phrase=brand,
+                )
+            )
+        elif clicks and not official and claimed and wants:
             add(
                 "claims_institution",
                 15,
@@ -452,6 +570,16 @@ class LureAnalyzer:
                 lose,
             )
 
+        theft = _together(text, _COPYRIGHT, _LEGAL, _PROOF)
+        if theft:
+            add(
+                "copyright_threat",
+                30,
+                "The message accuses you of using someone's work and wants you to open the proof. "
+                "This is a common way to spread viruses.",
+                theft,
+            )
+
         hidden = _together(text, _HIDDEN_FILE, _SIGN_IN)
         if hidden:
             add(
@@ -472,7 +600,7 @@ class LureAnalyzer:
                 hidden,
             )
 
-    def _money_stories(self, text: str, webmail: bool, official: bool, add) -> None:
+    def _money_stories(self, text: str, webmail: bool, official: bool, clicks: bool, add) -> None:
         """Stories that also work without a link, because the scammer waits for a reply."""
         card = _asks_for(_CARD_SECRET, text)
         login = None if card else _asks_for(_LOGIN_SECRET, text)
@@ -484,6 +612,14 @@ class LureAnalyzer:
                 "these or type them on a page you reached from an email.",
                 card,
             )
+        elif clicks and not official and (mail := find_request(_MAIL_LOGIN, text)):
+            add(
+                "mail_login",
+                25,
+                "The message wants you to sign in to another site with your email or work account. "
+                "That can hand your password to whoever runs the site.",
+                mail,
+            )
         elif login and not official:
             add(
                 "asks_password",
@@ -492,30 +628,36 @@ class LureAnalyzer:
                 login,
             )
 
-        cancel = _together(text, _CANCEL_BY_PHONE, _BILLED, _AMOUNT)
         # real companies also let you cancel online
-        if cancel and not official and not _CANCEL_ONLINE.search(cancel.group(0)):
+        cancel = _together(text, _CANCEL_BY_PHONE, _BILLED, _AMOUNT)
+        if cancel and _CANCEL_ONLINE.search(cancel.group(0)):
+            cancel = None
+        # a bill from a free address with a phone number is enough on its own
+        renewed = find_request(_RENEWED, text, near=_CALL_US) if webmail else None
+        if (cancel or renewed) and not official:
             add(
-                "cancel_by_phone",
+                "fake_renewal",
                 40 if webmail else 30,
-                "The message shows a charge you may not know and wants you to phone to cancel it. "
-                "The person who answers may ask for your card or access to your computer.",
-                cancel,
+                "The message shows a charge you may not know and wants you to phone them. The "
+                "person "
+                "who answers may ask for your card or access to your computer.",
+                renewed or cancel,
             )
 
-        crypto = find_request(_CRYPTO, text)
+        threat = find_request(_BLACKMAIL, text, near=_CRYPTO)
+        crypto = None if threat else find_request(_CRYPTO, text)
         if crypto:
             around = text[max(0, crypto.start() - NEAR) : crypto.end() + NEAR]
             parts = [m for p in _THREAT_PARTS if (m := find_request(p, around))]
-            if len(parts) >= 3:
-                add(
-                    "extortion",
-                    45,
-                    "The message threatens to publish something about you and wants "
-                    "cryptocurrency. "
-                    "This is almost always a bluff sent to thousands of people.",
-                    parts[0],
-                )
+            threat = parts[0] if len(parts) >= 3 else None
+        if threat:
+            add(
+                "blackmail",
+                45,
+                "The message claims to have recordings or files of yours and wants cryptocurrency. "
+                "This is almost always a bluff sent to thousands of people.",
+                threat,
+            )
 
         fortune = _together(text, _FORTUNE, _REPLY_DETAILS)
         sad = fortune and find_request(_SAD_STORY, text)
@@ -546,6 +688,25 @@ class LureAnalyzer:
                 40 if upfront else 25,
                 "The message promises a loan or a profit that sounds too easy.",
                 easy,
+            )
+
+        overpaid = _together(text, _OVERPAY, _PASS_ON)
+        if overpaid:
+            add(
+                "overpayment",
+                40,
+                "Someone wants to pay you too much and have you send part of it on. The first "
+                "payment bounces later and you lose what you sent.",
+                overpaid,
+            )
+
+        cards = _together(text, _GIFT_ONLY, _CODES)
+        if cards:
+            add(
+                "gift_card_payment",
+                40,
+                "The message wants to be paid in gift cards. No real company or charity does this.",
+                cards,
             )
 
         records = _together(text, _RECORDS, _EVERYONE, _SEND_ME, distance=200)

@@ -70,6 +70,7 @@ _REPORTED = any_of(
     r"\b(?:truffatori|escrocs?|estafadores)\b",
     r"\bsi vous recevez\b", r"\bsi recibes?\b",
     r"\bse ricev[ei]\b", r"\b(?:betruger|kriminelle)\b", r"\bfalls sie\b[^.?!\n]{0,30}\berhalten\b",
+    r"\bthey (?:\w+ )?(?:push|ask|want|tell|pressure|trick|urge|threaten|claim|pretend)\b",
     r"\b(?:scams?|phishing|fake|bogus|arnaques?|estafas?|truff[ae]|betrugs?\w{0,8})\b",
 )  # fmt: skip
 # "gift card scams" is a topic, not a request
@@ -113,6 +114,11 @@ _BANK_CHANGE = any_of(
     r"\b(?:old|previous|usual|existing|current|our|my) (?:bank )?(?:bank|account)\b[^.?!\n]{0,50}"
     r"\b(?:closed|frozen|under audit|audited|can(?:'t|not| not) receive|unable to receive"
     r"|no longer)\b",
+    # a new account number next to a change
+    r"\b(?:changement|changes?|changed|nouve\w+|new|mise a jour|cambio|nuev\w+|nuov\w+|neue\w?)\b"
+    r"[^\n]{0,160}\b(?:account|compte|cuenta|conto|konto|iban)\b[^\n]{0,30}\b[a-z]{2}\d{2} ?\d{4}",
+    r"\bmise a jour de (?:nos|mes) (?:coordonnees|donnees) bancaires\b",
+    r"\b(?:actualizacion|cambio) de (?:nuestros |mis )?datos bancarios\b",
     # the money must go somewhere else this time
     r"\b(?:sister|parent|partner|affiliate|subsidiary|group|agent'?s?|associate'?s?) "
     r"(?:company|firm|office)?(?:'s)? ?(?:bank )?account\b",
@@ -259,24 +265,6 @@ _FAVOUR = any_of(
     r"\bun (?:favore|service|servicio|favor)\b",
 )
 
-_BLACKMAIL = any_of(
-    r"\b(?:i|we)(?:'ve| have)? (?:recorded|filmed|hacked|infected) (?:you|your)\b",
-    r"\b(?:i|we)(?:'ve| have)? (?:had |got |gained |full )?access to your "
-    r"(?:device|computer|webcam|camera)\b",
-    r"\bti ho (?:registrat|filmat)\w\b", r"\bje vous ai (?:filme|enregistre)\w{0,2}\b",
-    r"\bte he (?:grabado|filmado)\b",
-)  # fmt: skip
-_CRYPTO = any_of(r"\b(?:bitcoins?|btc|usdt|ethereum|crypto\w*)\b", r"\bbc1[a-z0-9]{20,60}\b")
-
-# fake "your antivirus was renewed" bills that want you to phone them
-_RENEWED = any_of(
-    r"\b(?:subscription|membership|plan|antivirus|protection)\b[^.?!\n]{0,60}"
-    r"\b(?:renewed|charged|debited|activated)\b",
-    r"\b(?:did not|didn't) (?:authori[sz]e|make|place) this\b",
-)
-_CALL_US = re.compile(
-    r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
-)
 
 _ROLE = any_of(
     r"\b(?:ceo|cfo|coo|president|managing director|director|owner|founder)\b",
@@ -530,32 +518,6 @@ class FraudAnalyzer:
                     "The sender wants something from you but avoids phone calls or asks for "
                     "secrecy. Fake boss scams often start this way.",
                     phrases=[m.group(0) for m in opener],
-                )
-            )
-
-        blackmail = find_request(_BLACKMAIL, text, near=_CRYPTO)
-        if blackmail:
-            findings.append(
-                make_finding(
-                    "blackmail",
-                    45,
-                    Severity.HIGH,
-                    "The message claims to have recordings or access to your computer and wants "
-                    "cryptocurrency. This is almost always a bluff sent to thousands of people.",
-                    phrase=blackmail.group(0),
-                )
-            )
-
-        renewed = find_request(_RENEWED, text, near=_CALL_US) if webmail else None
-        if renewed:
-            findings.append(
-                make_finding(
-                    "fake_renewal",
-                    40,
-                    Severity.HIGH,
-                    "A bill you didn't expect, sent from a free webmail address, asks you to "
-                    "phone them. The person who answers will ask for card or computer access.",
-                    phrase=renewed.group(0),
                 )
             )
         return findings
