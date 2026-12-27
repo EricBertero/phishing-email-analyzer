@@ -34,6 +34,11 @@ def _shipped(name: str) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def shipped_id(name: str) -> str | None:
+    """Our own app's ID at "google" or "microsoft", also when the user has another one."""
+    return _shipped(name).get("client_id")
+
+
 def google_client(credentials_path: Path) -> dict[str, Any] | None:
     """What Google's sign-in needs. The user's own credentials.json wins over ours."""
     if credentials_path.exists():
@@ -64,4 +69,4 @@ def google_client_id(credentials_path: Path) -> str | None:
 
 def microsoft_client_id(settings: Settings) -> str | None:
     """The ID from config.yaml if there is one, otherwise ours."""
-    return settings.outlook.client_id or _shipped("microsoft").get("client_id")
+    return settings.outlook.client_id or shipped_id("microsoft")

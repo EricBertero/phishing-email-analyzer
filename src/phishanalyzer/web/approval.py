@@ -10,17 +10,22 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 from phishanalyzer.config import MailboxKind, Settings
-from phishanalyzer.providers.app_ids import google_client_id, microsoft_client_id
+from phishanalyzer.providers.app_ids import google_client_id, microsoft_client_id, shipped_id
 
-# Where an admin can compare the ID with ours, because anyone could send a message like this
-GUIDE = "https://github.com/EricBertero/phishing-email-analyzer/blob/main/docs/COMPANY_SETUP.md"
+# Anyone could send a message like this with their own app in it. So this comes before the steps,
+# and has no link, because a scammer would change the link too.
+CHECK = """
+
+First check that this message is about the real app. On github.com, search for the project \
+EricBertero/phishing-email-analyzer and open docs/COMPANY_SETUP.md. The ID there has to be the \
+same as the one below."""
 
 GOOGLE = """\
 Hi,
 
 I'd like to use Phishing Email Analyzer, a program on my computer that checks my work email for \
 phishing. Google says an admin has to allow it first. It only has to be done once for the whole \
-company:
+company.{check}
 
 1. Sign in to https://admin.google.com
 2. Go to Security > Access and data control > API controls > Manage app access.
@@ -33,9 +38,6 @@ Each person still signs in on their own, and the app on their computer only open
 mailbox. It reads, labels and moves email. Google's permission for that also allows \
 sending and deleting, but the app does neither.
 
-Before you approve it, check that the ID is the same one as in the app's own guide:
-{guide}
-
 Thank you!"""
 
 MICROSOFT = """\
@@ -43,7 +45,7 @@ Hi,
 
 I'd like to use Phishing Email Analyzer, a program on my computer that checks my work email for \
 phishing. Microsoft says an admin has to allow it first. It only has to be done once for the \
-whole company:
+whole company.{check}
 
 1. Open this link and sign in as an admin:
    {link}
@@ -56,21 +58,21 @@ Each person still signs in on their own, and the app on their computer only open
 mailbox. It reads, labels and moves email. Microsoft's permission for that also allows \
 deleting, but the app doesn't do it, and it can't send any.
 
-Before you approve it, check that the ID at the end of the link is the same one as in the app's \
-own guide:
-{guide}
-
 Thank you!"""
 
 
 def admin_message(settings: Settings, kind: MailboxKind) -> str | None:
     """The message with our app's ID filled in, or None if this copy has no ID."""
     if kind is MailboxKind.OUTLOOK:
-        client_id = microsoft_client_id(settings)
-        if not client_id:
-            return None
-        # "organizations" means the company of whoever signs in, so one link fits everyone
-        link = "https://login.microsoftonline.com/organizations/adminconsent?"
-        return MICROSOFT.format(link=link + urlencode({"client_id": client_id}), guide=GUIDE)
-    client_id = google_client_id(settings.paths.gmail_credentials)
-    return GOOGLE.format(client_id=client_id, guide=GUIDE) if client_id else None
+        client_id, ours = microsoft_client_id(settings), shipped_id("microsoft")
+    else:
+        client_id, ours = google_client_id(settings.paths.gmail_credentials), shipped_id("google")
+    if not client_id:
+        return None
+    # an ID they registered themselves isn't in our guide
+    check = CHECK if client_id == ours else ""
+    if kind is MailboxKind.GMAIL:
+        return GOOGLE.format(client_id=client_id, check=check)
+    # "organizations" means the company of whoever signs in, so one link fits everyone
+    link = "https://login.microsoftonline.com/organizations/adminconsent?"
+    return MICROSOFT.format(link=link + urlencode({"client_id": client_id}), check=check)

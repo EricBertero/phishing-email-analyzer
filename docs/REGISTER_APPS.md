@@ -39,7 +39,11 @@ directory of your own, a free Azure account makes one. It asks for a card to che
 
 ## Give them to the build
 
-In GitHub, open the repo's **Settings > Secrets and variables > Actions** and add three
+First put the two IDs, but not the secret, in the table in [COMPANY_SETUP.md](COMPANY_SETUP.md),
+or send them to Claude to do it. Admins compare them with the message they got, so a scammer
+can't slip in another app. The build stops if the IDs don't match that table.
+
+Then, in GitHub, open the repo's **Settings > Secrets and variables > Actions** and add three
 repository secrets:
 
 | Name | Value |
@@ -48,11 +52,9 @@ repository secrets:
 | `GOOGLE_CLIENT_SECRET` | The secret of the same client |
 | `MICROSOFT_CLIENT_ID` | The Application (client) ID |
 
-The next installer built from `main` or for a release has them. Test builds don't.
-
-Then put the two IDs, but not the secret, in the table in [COMPANY_SETUP.md](COMPANY_SETUP.md).
-Admins compare them with the message they got, so a scammer can't slip in another app. Do this
-before the first company gets the message.
+The next installer built from `main` or for a release has them. Test builds don't, so to
+try one, put the test project's `credentials.json` in the app's data folder and the Microsoft ID in
+`config.yaml`.
 
 They aren't passwords. Google says desktop apps can't keep secrets, and none of them opens a
 mailbox without the person signing in. The Google secret still stays out of the repo, so nobody

@@ -32,7 +32,7 @@ Made by Eric on 2026-12-27.
 | D2 | New project, the hackathon code is only a starting point | Item 32 removes what's left of the old code. |
 | D3 | Free, reputable threat intel | Sources are picked in [THREAT_INTEL.md](THREAT_INTEL.md). Items 29 to 31 build it. |
 | D5 | First customer: a business of about 5 employees on Gmail and Outlook | Outlook moved up from phase 3. Each employee installs the app for their own mailbox, which is our assumption until Eric says otherwise. |
-| D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. If it goes private, CodeQL skips itself. |
+| D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. Admins also check our app IDs in [COMPANY_SETUP.md](COMPANY_SETUP.md), so going private means moving those to a public page. If it goes private, CodeQL skips itself. |
 | D6 | Companies connect with a sign-in button, after one approval by their admin | One app registered with Google and Microsoft, no server. A single key for all mailboxes waits until a customer of about 20 or more asks for it. |
 
 ## Phase 1: detection you can trust

@@ -12,7 +12,9 @@ the first screen, "Connect your email", pick Gmail or Outlook in the line about 
 It shows a message with everything filled in.
 
 If someone sent you that message, compare its ID with this table first. Scammers can write a
-message that looks the same with their own app in it.
+message that looks the same with their own app in it. The address of this page should start with
+`github.com/EricBertero/phishing-email-analyzer`. If the table has no ID yet, don't approve
+anything.
 
 | | Our app's ID |
 |---|---|

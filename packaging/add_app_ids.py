@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 TARGET = Path(__file__).parent.parent / "src" / "phishanalyzer" / "data" / "app_ids.json"
+# Admins compare the ID they were sent with the ones in this guide
+GUIDE = Path(__file__).parent.parent / "docs" / "COMPANY_SETUP.md"
 # What each ID looks like, to catch a value pasted in the wrong place
 GOOGLE_ID = re.compile(r"[\w-]+\.apps\.googleusercontent\.com", re.ASCII)
 # So a different, really private key never ends up in the installer
@@ -46,6 +48,10 @@ def main() -> None:
     for name in ("google", "microsoft"):
         if name not in ids:
             print(f"::warning::No {name} app ID, so that Connect button stays off")
+    guide = GUIDE.read_text(encoding="utf-8")
+    for name, values in ids.items():
+        if values["client_id"] not in guide:
+            sys.exit(f"The {name} client ID isn't the one in docs/COMPANY_SETUP.md")
     # never keep the IDs of an older build
     TARGET.unlink(missing_ok=True)
     if ids:

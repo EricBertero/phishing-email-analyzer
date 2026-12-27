@@ -118,6 +118,16 @@ def test_admin_gets_a_message_with_our_id(client):
     assert web.get("/setup/approval?mailbox=other").status_code == 422
 
 
+def test_only_our_own_id_has_to_match_the_guide(client, settings):
+    ship()
+    web, _ = client()
+    text = web.get("/setup/approval?mailbox=outlook").text
+    # the check comes before the link to approve
+    assert 0 < text.index("COMPANY_SETUP.md") < text.index("adminconsent")
+    settings.outlook.client_id = "their-own"
+    assert "COMPANY_SETUP.md" not in web.get("/setup/approval?mailbox=outlook").text
+
+
 def test_no_message_without_an_id(client):
     web, _ = client()
     answer = web.get("/setup/approval?mailbox=gmail", follow_redirects=False)
@@ -173,6 +183,13 @@ def test_build_writes_ids_the_app_can_read(monkeypatch, settings, tmp_path):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", GOOGLE + "\n")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", SECRET)
     monkeypatch.setenv("MICROSOFT_CLIENT_ID", MICROSOFT)
+    guide = tmp_path / "guide.md"
+    monkeypatch.setattr(add_app_ids, "GUIDE", guide)
+    # admins compare the IDs with the guide, so it has to have them first
+    guide.write_text("Not registered yet")
+    with pytest.raises(SystemExit, match="COMPANY_SETUP"):
+        add_app_ids.main()
+    guide.write_text(f"{GOOGLE} {MICROSOFT}")
     add_app_ids.main()
     assert app_ids.google_client_id(tmp_path / "none") == GOOGLE
     assert app_ids.microsoft_client_id(settings) == MICROSOFT
