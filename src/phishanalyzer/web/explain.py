@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from phishanalyzer.analyzers.attachments import DANGEROUS_EXTENSIONS
-from phishanalyzer.domains import hostname_of_url
+from phishanalyzer.domains import hostname_of_url, is_webmail
 from phishanalyzer.models import Level
 from phishanalyzer.storage import ScannedEmail
 
@@ -25,7 +25,7 @@ MIN_POINTS = 10
 SERIOUS_POINTS = 20
 # Most rows and most links we list, so an email with thousands of files can't bury the advice
 MAX_ROWS = 10
-MAX_LINKS = 3
+MAX_LINKS = 5
 # Accents stacked on one letter. Real writing needs a few, more would draw over the page
 MAX_ACCENTS = 4
 # Letters that look like empty space, used to make a name or subject seem blank
@@ -47,6 +47,12 @@ PLAIN: dict[str, tuple[str, str]] = {
     "auth.dmarc_fail": (SENDER, UNCONFIRMED),
     "auth.dkim_fail": (SENDER, UNCONFIRMED),
     "auth.spf_fail": (SENDER, UNCONFIRMED),
+    "auth.spf_softfail": (SENDER, UNCONFIRMED),
+    "auth.spf_neutral": (SENDER, "Nothing proves this address really sent it."),
+    "auth.spf_none": (SENDER, "Nothing proves this address really sent it."),
+    "auth.spf_permerror": (SENDER, "Nothing proves this address really sent it."),
+    "auth.spf_temperror": (SENDER, "Nothing proves this address really sent it."),
+    "reputation.ip_policy_listed": (SENDER, "It was sent from a home connection."),
     "auth.dmarc_none": (SENDER, "Nothing proves this address really sent it."),
     "headers.brand_impersonation": (
         SENDER,
@@ -113,7 +119,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     "fraud.boss_opener": (MESSAGE, "It avoids phone calls or asks you to keep it secret."),
     "fraud.blackmail": (
         MESSAGE,
-        "It threatens you to get cryptocurrency. This is almost always a bluff.",
+        "It threatens you and asks for cryptocurrency. This is almost always a bluff.",
     ),
     "fraud.fake_renewal": (MESSAGE, "It's a bill you didn't expect, asking you to phone them."),
     "fraud.account_threat_webmail": (
@@ -175,6 +181,25 @@ MONEY = {
     "fraud.secret_payment",
     "fraud.blackmail",
     "fraud.fake_renewal",
+}
+
+# Signs that it's a scam for sure enough that asking the sender would be a mistake,
+# because the sender is the scammer and will just say yes
+KNOWN_SCAMS = {
+    "fraud.blackmail",
+    "fraud.fake_renewal",
+    "fraud.qr_login",
+    "urls.phishing_list",
+    "urls.urlhaus_online",
+    "urls.urlhaus_known",
+    "urls.urlhaus_host_online",
+    "urls.urlhaus_host_known",
+    "urls.vt_malicious",
+    "reputation.link_domain_blocklisted",
+    "reputation.sender_phishing_list",
+    "attachments.malware_list",
+    "attachments.vt_malicious",
+    "attachments.sandbox_malicious",
 }
 
 # Used when another part of the app adds a signal this file doesn't know yet
@@ -274,6 +299,10 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
     """The text to show for a finding, and the end of it to highlight."""
     if place == SENDER:
         domain = evidence.get("domain")
+        # the scam list check keeps its websites in a list, so take the first one
+        listed = _items(evidence.get("domains"))
+        if not domain and listed and isinstance(listed[0], dict):
+            domain = listed[0].get("domain")
         # Some checks are about another address in the email, like its reply address
         if isinstance(domain, str) and not (row.from_addr or "").lower().endswith(domain.lower()):
             return "", clean(domain, keep_end=True)
@@ -298,7 +327,10 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
         return name, ""
     if place == MESSAGE:
         # Most checks keep a list of phrases, the scam checks keep just one
-        phrases = [*_items(evidence.get("phrases")), evidence.get("phrase")]
+        # For a secret payment, quote the "don't tell anyone" part, because the payment part
+        # can get cut off in the middle of the amount
+        one = evidence.get("pressure") or evidence.get("phrase")
+        phrases = [*_items(evidence.get("phrases")), one]
         found = [clean(p) for p in phrases if isinstance(p, str)]
         return ", ".join(f"“{p}”" for p in found[:3]), ""
     return "", ""
@@ -317,7 +349,13 @@ def _collect(findings: list[dict[str, Any]], row: ScannedEmail, forwarded: bool)
         if place == SENDER and forwarded and str(f.get("message")).startswith(FORWARD_START):
             place = ORIGINAL
         evidence = f.get("evidence")
-        value, mark = _value(place, evidence if isinstance(evidence, dict) else {}, row)
+        evidence = evidence if isinstance(evidence, dict) else {}
+        # This check doesn't say which sender it means. If the forwarder doesn't use free
+        # webmail, it was the first sender, so don't blame the forwarder
+        own_domain = not is_webmail(row.from_addr)
+        if signal == "fraud.role_from_webmail" and forwarded and own_domain:
+            place = ORIGINAL
+        value, mark = _value(place, evidence, row)
         item = rows.setdefault((place, value, mark), Evidence(place, value, mark))
         # Two checks can mean the same thing to the reader, so say it once
         if reason and reason not in item.reasons:
@@ -338,8 +376,17 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
     }
     has_file, has_link = FILE in places, LINK in places
     has_code = QR in places
-    # A program is never worth opening, whoever sent it
-    until = "" if danger or signals & PROGRAMS else " until you've checked with the sender"
+    # A program or a known scam is never worth opening, whoever sent it
+    stop = danger or signals & (PROGRAMS | KNOWN_SCAMS)
+    until = "" if stop else " until you've checked with the sender"
+    # These two have their own headline, because the thing to avoid isn't just a click
+    if "fraud.blackmail" in signals:
+        return "Don't pay, and don't reply", has_file
+    if "fraud.fake_renewal" in signals:
+        return "Don't pay, and don't call their number", has_file
+    # Say both, or a reader might think the code is still fine to scan
+    if has_code and (has_link or has_file):
+        return f"Don't scan the code or click anything{until}", has_file
     if has_file and has_link:
         return f"Don't open or click anything{until}", True
     if has_file:
@@ -425,9 +472,27 @@ def explain(row: ScannedEmail) -> Explanation:
             title,
             "This email has strong signs of a scam or an attack.",
             [
-                "Don't click, open or reply to anything in it.",
+                "Don't click, open, scan or reply to anything in it.",
                 "If you need to check an account, open the company's website or app yourself.",
                 last,
+            ],
+            rows,
+            first,
+            has_file,
+        )
+    # A known scam gets no "check with the sender" steps
+    if KNOWN_SCAMS & {str(f.get("signal")) for f in shown}:
+        return Explanation(
+            "careful",
+            "Be careful",
+            title,
+            "This has a clear sign of a scam. Asking the sender won't help.",
+            [
+                "Don't pay, click, open, scan, call or reply to anything in it.",
+                "If you're worried about an account, open the company's website or app yourself.",
+                "Delete it, and warn the person who forwarded it to you."
+                if forward
+                else "Delete it.",
             ],
             rows,
             first,
