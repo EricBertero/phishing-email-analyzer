@@ -10,7 +10,7 @@ from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers.spam import SpamHeaderAnalyzer
 from phishanalyzer.kinds import kind_of
-from phishanalyzer.models import Kind, Level
+from phishanalyzer.models import Finding, Kind, Level, Severity
 
 spam = SpamHeaderAnalyzer()
 EDGE = "from x.example (8.8.8.8) by a.mail.protection.outlook.com with Microsoft SMTP Server"
@@ -36,7 +36,6 @@ def check(*reports, received=EDGE, bcl=None):
         ("PHSH", 25),
         ("UIMP", 25),
         ("INTOS", 25),
-        ("SPOOF", 10),
     ],
 )
 def test_phishing_replaces_the_spam_number(category, points):
@@ -72,10 +71,51 @@ def test_spam_and_bulk_count_once():
 
 
 def test_a_scammer_cannot_call_their_own_email_spam():
-    # in a Gmail mailbox nobody at Microsoft wrote these
-    assert check("SCL:1;CAT:SPM;", received=GMAIL, bcl=9) == []
-    # two reports mean that one of them may be the sender's
-    assert check("SCL:1;CAT:SPM;", "SCL:1;CAT:NONE;") == []
+    # in a Gmail mailbox nobody at Microsoft wrote these, so they add points but no label
+    for findings in (
+        check("SCL:9;CAT:SPM;", received=GMAIL, bcl=9),
+        # two answers mean that one of them may be the sender's
+        check("SCL:1;CAT:SPM;", "SCL:1;CAT:NONE;"),
+        check("SCL:9;H:x;CAT:SPM;CAT:NONE;"),
+    ):
+        assert [(f.signal, f.points) for f in findings] == [("reputation.exchange_spam", 20)]
+        assert kind_of(findings, Level.LOW) is None
+
+
+@pytest.mark.parametrize(
+    "reports",
+    [
+        ("SCL:9;CAT:SPM;", "CAT:SPOOF;"),
+        ("CAT:SPOOF;", "SCL:9;CAT:SPM;"),
+        ("SCL:1;CAT:SPM;", "SFV:SKA;"),
+        ("SCL:5;SFV:SPM;CAT:SPOOF;",),
+    ],
+)
+def test_no_answer_takes_points_away(reports):
+    # Microsoft's spam number alone was always worth 20
+    assert sum(f.points for f in check(*reports)) == 20
+
+
+def test_a_faked_sender():
+    [finding] = check("SCL:1;CAT:SPOOF;")
+    assert (finding.signal, finding.points) == ("auth.microsoft_spoof", 10)
+    # like other sender problems, it doesn't turn an advert into phishing by itself
+    advert = Finding(signal="spam.advert", points=20, severity=Severity.LOW, message="x")
+    failed = Finding(signal="auth.dmarc_fail", points=30, severity=Severity.HIGH, message="x")
+    findings = [*check("SCL:9;CAT:SPOOF;"), advert, failed]
+    assert kind_of(findings, Level.HIGH) is Kind.UNSURE
+    # forwarded mail looks faked too, so a sender the user allowed gets nothing
+    assert check("SFV:SKA;CAT:SPOOF;") == []
+    assert check("SCL:1;CAT:SPOOF;", received=GMAIL) == []
+
+
+def test_the_sender_cannot_hide_the_answer_inside_the_report():
+    # the sender picks the text after H:
+    assert signals(check("SCL:9;H:x;CAT:NONE;PTR:y;CAT:HPHSH;")) == {PHISHING}
+
+
+def test_a_very_long_number_does_not_break_the_check():
+    assert len(check("SCL:" + "9" * 5000 + ";")) == 1
 
 
 def test_a_fake_clean_report_does_not_hide_the_real_one():

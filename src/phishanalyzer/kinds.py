@@ -28,6 +28,7 @@ _PHISHING = (
     "headers.punycode_domain",
     "headers.reply_to_mismatch",
     "auth.dmarc_fail",
+    "auth.microsoft_spoof",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
     "reputation.microsoft_phishing",

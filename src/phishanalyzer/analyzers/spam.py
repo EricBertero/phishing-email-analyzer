@@ -16,7 +16,9 @@ from phishanalyzer.models import Email, Finding, Severity
 
 _SA_SCORE = re.compile(r"score=(-?\d+(?:\.\d+)?)", re.I)
 _SA_REQUIRED = re.compile(r"required=(-?\d+(?:\.\d+)?)", re.I)
-_SCL = re.compile(r"SCL:\s*(-?\d+)", re.I)
+_SCL = re.compile(r"SCL:\s*(-?\d{1,3})", re.I)
+# the parts of Microsoft's reports that we read, like "CAT:PHSH;"
+_FIELD = re.compile(r"(?:^|;)\s*(CAT|SFV|BCL)\s*:\s*([A-Za-z0-9]{0,10})", re.I)
 
 # What Microsoft calls an attack, with the points it gets. The full list is on
 # https://learn.microsoft.com/defender-office-365/message-headers-eop-mdo
@@ -32,28 +34,25 @@ _ATTACKS = {
     "DIMP": 25,
     "GIMP": 25,
     "UIMP": 25,
-    "SPOOF": 10,  # a faked sender, but forwarded mail can look like that too
 }
 _JUNK = ("SPM", "HSPM")
 # the user or an admin said this sender is fine, or took the email out of quarantine
 _ALLOWED = ("SFE", "SKA", "SKI", "SKN", "SKQ")
 
 
-def _fields(header: str) -> dict[str, str]:
-    """`SCL:1;CAT:PHSH;` -> {"SCL": "1", "CAT": "PHSH"}. The first of two equal names wins."""
-    fields: dict[str, str] = {}
-    for part in header.split(";"):
-        name, _, value = part.partition(":")
-        fields.setdefault(name.strip().upper(), value.strip().upper())
-    return fields
+def _values(headers: list[str], name: str) -> list[str]:
+    """Every value of one field: `SCL:1;CAT:PHSH;` has "PHSH" for "CAT"."""
+    found = (match for header in headers for match in _FIELD.finditer(header))
+    return [match[2].upper() for match in found if match[1].upper() == name]
 
 
 def _microsoft(email: Email) -> list[Finding]:
     """What Microsoft's own filter said about an email it received."""
-    reports = [_fields(value) for value in email.header_all("X-Forefront-Antispam-Report")]
-    found = {report.get("CAT", "") for report in reports}
-    # Every report counts here. A fake one can only make the email look worse.
-    if attacks := found & _ATTACKS.keys():
+    reports = email.header_all("X-Forefront-Antispam-Report")
+    answers = _values(reports, "CAT")
+    # A sender can write these headers too. An attack counts wherever it's written, because
+    # faking that only makes the email look worse. It has more points than spam.
+    if attacks := set(answers) & _ATTACKS.keys():
         worst = max(sorted(attacks), key=lambda name: _ATTACKS[name])
         points = _ATTACKS[worst]
         return [
@@ -66,22 +65,31 @@ def _microsoft(email: Email) -> list[Finding]:
             )
         ]
 
-    # A scammer could write "spam" into a phishing email to make it look harmless. So the rest
-    # only counts when Microsoft received the email and there's a single report.
-    trusted = len(reports) <= 1 and received_by_microsoft(email)
-    allowed = any(report.get("SFV") in _ALLOWED for report in reports)
-    source = (
-        email.header("X-MS-Exchange-Organization-SCL")
-        or email.header("X-Forefront-Antispam-Report")
-        or ""
-    )
-    match = _SCL.search(source) or re.fullmatch(r"\s*(-?\d+)\s*", source)
-    scl = int(match.group(1)) if match else None
-    junk = trusted and not allowed and found & set(_JUNK)
-    if junk or (scl is not None and scl >= 5):
+    # Anything that could help the sender only counts when Microsoft received the email and
+    # there's one answer. If there are two, one of them may be the sender's.
+    trusted = len(reports) <= 1 and len(answers) <= 1 and received_by_microsoft(email)
+    allowed = trusted and any(value in _ALLOWED for value in _values(reports, "SFV"))
+    source = email.header("X-MS-Exchange-Organization-SCL") or " ; ".join(reports)
+    numbers = _SCL.findall(source) or re.findall(r"^\s*(-?\d{1,3})\d*\s*$", source)
+    scl = max(map(int, numbers), default=None)
+    is_spam = (scl is not None and scl >= 5) or (not allowed and bool(set(answers) & set(_JUNK)))
+    if trusted and not allowed and "SPOOF" in answers:
         return [
             Finding(
-                signal="spam.exchange_scl",
+                # forwarded mail can look faked too, so this alone is worth little
+                signal="auth.microsoft_spoof",
+                points=20 if is_spam else 10,
+                severity=Severity.MEDIUM if is_spam else Severity.LOW,
+                message="Microsoft's filter says the sender address is faked.",
+                evidence={"scl": scl},
+            )
+        ]
+    if is_spam:
+        return [
+            Finding(
+                # A scammer could write "spam" into a phishing email to make it look harmless.
+                # So it only counts for the spam label when Microsoft wrote it.
+                signal="spam.exchange_scl" if trusted else "reputation.exchange_spam",
                 points=20,
                 severity=Severity.MEDIUM,
                 message="Microsoft Exchange rated this message spam"
@@ -91,7 +99,7 @@ def _microsoft(email: Email) -> list[Finding]:
         ]
 
     # how many people complain about this mass mailer, from 0 to 9
-    levels = [_fields(value).get("BCL", "") for value in email.header_all("X-Microsoft-Antispam")]
+    levels = _values(email.header_all("X-Microsoft-Antispam"), "BCL")
     if not trusted or allowed or len(levels) != 1 or not re.fullmatch("[4-9]", levels[0]):
         return []
     level = int(levels[0])

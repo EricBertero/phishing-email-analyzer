@@ -64,7 +64,8 @@ def test_html_form():
 def test_spam_headers_positive(hdrs):
     assert signals(run(spam, make_email(headers=hdrs))) & {
         "spam.filter_flagged",
-        "spam.exchange_scl",
+        # Microsoft didn't receive this email, so it isn't used for the spam label
+        "reputation.exchange_spam",
     }
 
 

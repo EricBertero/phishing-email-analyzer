@@ -49,15 +49,18 @@ it from the email, so it's free and nothing is sent out. It's the only source he
 |---|---|---|
 | Surely phishing, or a harmful file | 40 | Phishing |
 | Phishing, or pretends to be a person, brand or domain | 25 | Phishing |
-| Faked sender (`SPOOF`) | 10 | Phishing. Low, because forwarded mail can look the same |
+| Faked sender (`SPOOF`) | 10, or 20 if it's also rated spam | A sender problem, like a failed DMARC check. Forwarded mail can look the same |
 | Spam | 20 | Spam |
 | Mass mail with [many complaints](https://learn.microsoft.com/defender-office-365/anti-spam-bulk-complaint-level-bcl-about) | 5 or 10 | Spam |
 
-The new spam answers only count if Microsoft's servers received the email. Otherwise a scammer could
-write "spam" into a phishing email to make it look harmless. Phishing always counts, because
-faking that only hurts the sender.
+These points are added to those of the other checks. "Phishing" alone is Low, and the app never
+puts the phishing label on a Low email, so it takes a second sign to show it.
 
-- It doesn't help in a Gmail mailbox, because Gmail doesn't write its answer into the email.
+Anyone can write these headers into an email. So "spam" only counts for the spam label if
+Microsoft's servers received the email and there's a single answer in it. Otherwise it still adds
+its points. Phishing always counts, because faking that only hurts the sender.
+
+- It rarely helps in a Gmail mailbox, because Gmail doesn't write its own answer into the email.
 - Microsoft moves most of what it catches to Junk or its own quarantine, and the app reads the
   inbox. So this mostly helps with uploaded emails and companies with looser settings.
 - It's tested with made-up emails that follow Microsoft's documentation, not with real ones.
