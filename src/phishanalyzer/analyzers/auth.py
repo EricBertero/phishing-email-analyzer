@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 
-from phishanalyzer.domains import domain_of_address, same_org
+from phishanalyzer.domains import domain_of_address, is_ip, same_org
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.received import origin_hop
 
@@ -14,6 +15,8 @@ _RESULT = re.compile(r"\s*(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)\b(.*)", re.I | re.
 # A quote that never closes runs to the end. That keeps this fast on a header full of quotes,
 # and nothing the sender wrote after an open quote gets counted as a result.
 _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)', re.S)
+# Exchange Online servers have addresses like 2603:10a6:... and 2603:10b6:...
+_MICROSOFT_INSIDE = ipaddress.ip_network("2603:1000::/24")
 _COMMENT = re.compile(r"\([^()]*\)")
 _DKIM_DOMAIN = re.compile(r"header\.(?:d|i)=@?([^\s;]+)", re.I)
 
@@ -45,6 +48,14 @@ def parse_auth_results(value: str) -> dict[str, list[tuple[str, str]]]:
     return results
 
 
+def _inside_microsoft(address: str | None) -> bool:
+    """True for an address Microsoft's mail servers use to talk to each other."""
+    if not is_ip(address):
+        return False
+    ip = ipaddress.ip_address(address)
+    return ip.is_private or (ip.version == 6 and ip in _MICROSOFT_INSIDE)
+
+
 def written_by_receiver(email: Email) -> bool:
     """True when the server that took in the email also wrote its authentication results.
 
@@ -66,12 +77,16 @@ def written_by_receiver(email: Email) -> bool:
         # Microsoft is the one big provider that leaves its name out
         if not top.endswith((".outlook.com", ".office365.us")) or place > outside:
             return False
-        # The next server names the one it got the email from. A sender can't guess that name,
-        # so a made-up line about Microsoft taking the email in doesn't fit under it.
+        # The next server names the one it got the email from. A made-up line about Microsoft
+        # taking the email in doesn't fit under it.
         if outside == 0:
             return True
         taker = (email.received[outside].by_host or "").split(".")[0]
-        return bool(taker) and (email.received[outside - 1].from_helo or "").startswith(f"{taker}.")
+        above = email.received[outside - 1]
+        name = above.from_helo or ""
+        # the sender picks its own name, but not its address
+        ours = name.endswith((".outlook.com", ".office365.us")) and _inside_microsoft(above.from_ip)
+        return bool(taker) and ours and name.startswith(f"{taker}.")
     # Gmail writes its results right below its Received line, and always writes them. Its
     # inside servers use an address starting with 2002:a as their name.
     if author[0].lower() == "mx.google.com":

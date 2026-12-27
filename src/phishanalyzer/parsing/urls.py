@@ -25,8 +25,7 @@ _TRAILING = (
 
 def _clean(url: str) -> str:
     # Strip sentence punctuation that the regex swallowed, e.g. "(see https://x.com/a)."
-    while url and url[-1] in _TRAILING:
-        url = url[:-1]
+    url = url.rstrip(_TRAILING)
     if url.lower().startswith("www."):
         url = "http://" + url
     return url
@@ -128,11 +127,13 @@ def _page_start(soup: BeautifulSoup) -> str:
     """Where short links on the page start from, or nothing if the page doesn't say."""
     base = soup.find("base", href=True)
     start = browser_url(base["href"]) if base else ""
-    if not start.startswith(("http://", "https://")) or not hostname_of_url(start):
+    site = hostname_of_url(start)
+    if not start.startswith(("http://", "https://")) or not site:
         return ""
-    site, path = split_url(start)
+    # an IPv6 address needs its brackets back
+    site = f"[{site}]" if ":" in site else site
     # This gets copied into every short link, so keep it short. Only the site matters here.
-    return f"{start.split(':')[0]}://{site.rpartition('@')[2][:300]}{path[:200]}"
+    return f"{start.split(':')[0]}://{site}{split_url(start)[1][:200]}"
 
 
 def _full_url(href: str, start: str) -> str:
