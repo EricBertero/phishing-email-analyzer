@@ -88,7 +88,7 @@ def test_other_picture_formats_are_not_opened():
     assert email.qr_codes == []
 
 
-def test_slow_pictures_stop_at_the_time_limit():
+def busy_picture() -> Image.Image:
     # a picture full of QR corner patterns is the slowest kind to search
     corner = Image.new("L", (9, 9), 255)
     corner.paste(0, (1, 1, 8, 8))
@@ -100,12 +100,26 @@ def test_slow_pictures_stop_at_the_time_limit():
         row.paste(corner, (x, 0))
     for y in range(0, 4995, 9):
         page.paste(row, (0, y))
+    return page
+
+
+def test_slow_pictures_stop_at_the_time_limit():
     buffer = io.BytesIO()
-    page.save(buffer, "PNG")
+    busy_picture().save(buffer, "PNG")
     start = time.monotonic()
     make_email(attachments=[(f"{n}.png", buffer.getvalue()) for n in range(15)])
     # about 4 seconds for one email plus one last picture
     assert time.monotonic() - start < 15
+
+
+def test_slow_gif_stops_at_the_time_limit():
+    # each frame is a bit different, otherwise the GIF would keep only one
+    frames = [busy_picture().rotate(90 * n).crop((n, 0, 4000 + n, 4000)) for n in range(10)]
+    buffer = io.BytesIO()
+    frames[0].save(buffer, "GIF", save_all=True, append_images=frames[1:])
+    start = time.monotonic()
+    make_email(attachments=[("a.gif", buffer.getvalue())])
+    assert time.monotonic() - start < 12
 
 
 @pytest.mark.parametrize("data", [b"", b"%PDF-1.7 broken", b"\x89PNG broken", qr_png(LINK)[:60]])

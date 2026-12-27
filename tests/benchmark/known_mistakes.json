@@ -8,7 +8,24 @@
     "b-p-en-w2",
     "b-p-fr-sante",
     "b-p-es-banco",
-    "b-p-it-qr"
+    "b-p-it-qr",
+    "f-en-p06",
+    "f-en-p10",
+    "f-en-p12",
+    "f-en-p13",
+    "f-en-p14",
+    "f-en-p15",
+    "f-en-p16",
+    "f-en-p17",
+    "f-en-p18",
+    "f-en-p19",
+    "f-en-p20",
+    "f-fr-p03",
+    "f-fr-p04",
+    "f-es-p02"
   ],
-  "false_alarms": []
+  "false_alarms": [
+    "f-en-n17",
+    "f-en-n31"
+  ]
 }

@@ -21,7 +21,7 @@ _LOOKALIKES = str.maketrans(
     "aeopcyxijsdhqwABEKMHOPCTXIJSoaivABEHIKMNOPTX",
 )
 # Longest text that gets checked. The start and the end are kept when it's longer.
-MAX_CHARS = 60_000
+MAX_CHARS = 200_000
 
 
 def normalise(text: str) -> str:
@@ -32,6 +32,8 @@ def normalise(text: str) -> str:
     text = "".join(c for c in text if unicodedata.category(c) not in ("Mn", "Cf"))
     # swap lookalike letters for the normal ones
     text = text.translate(_LOOKALIKES)
+    # use one kind of hyphen
+    text = re.sub("[\u2010-\u2015\u2212]", "-", text)
     # use one kind of apostrophe, then squeeze runs of spaces but keep the line breaks
     text = text.replace("\u2019", "'").replace("\u2018", "'")
     return re.sub(r"[^\S\n]+", " ", text)
@@ -41,8 +43,13 @@ def message_text(email: Email) -> str:
     """Subject plus everything the reader could see, cleaned up."""
     # check both versions of the body, since a harmless text part can hide a bad HTML part
     parts = [email.subject, email.text_body, html_to_text(email.html_body)]
-    text = "\n".join(p for p in parts if p)
+    text = normalise(_cut("\n".join(p for p in parts if p)))
+    # cut again, because a few rare characters turn into a whole sentence when cleaned up
+    return _cut(text)
+
+
+def _cut(text: str) -> str:
     # a huge message would only slow the checks down
-    if len(text) > MAX_CHARS:
-        text = text[: MAX_CHARS // 2] + "\n" + text[-MAX_CHARS // 2 :]
-    return normalise(text)
+    if len(text) <= MAX_CHARS:
+        return text
+    return text[: MAX_CHARS // 2] + "\n" + text[-MAX_CHARS // 2 :]

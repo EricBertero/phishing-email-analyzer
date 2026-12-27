@@ -31,7 +31,7 @@ MAX_FRAMES = 10
 MAX_PICTURES = 30
 MAX_SECONDS = 4.0
 # bigger pictures get shrunk to about this size first, a QR code is still readable
-READ_PIXELS = 3_000_000
+READ_PIXELS = 2_000_000
 
 # only simple picture formats, since some others make Pillow start another program
 _FORMATS = ("PNG", "JPEG", "GIF", "BMP", "WEBP")
@@ -58,32 +58,33 @@ class QrReader:
         # True when a picture was too big, damaged or over the limits, so a code can be missing
         self.skipped = False
         self._pictures = 0
-        self._seconds = 0.0
+        # when this email has used up its time, set at the first picture
+        self._deadline: float | None = None
 
     def read(self, data: bytes) -> None:
         """Look for QR codes in one image or PDF."""
         # nothing to read in an empty file
         if not data:
             return
+        if self._deadline is None:
+            self._deadline = time.monotonic() + MAX_SECONDS
         if len(data) > MAX_BYTES or self._over_limit():
             self.skipped = True
             return
-        start = time.monotonic()
         try:
             # look at the real content and not at the file name, since names can lie
             if data.startswith(b"%PDF"):
-                self._pdf(data, start)
+                self._pdf(data)
             else:
                 self._image(data)
         except Exception as exc:  # attackers send broken files, one must never stop the scan
             log.debug("could not look for QR codes: %s", type(exc).__name__)
             self.skipped = True
-        # add up the time used by this email
-        self._seconds += time.monotonic() - start
 
-    def _over_limit(self, extra: float = 0.0) -> bool:
+    def _over_limit(self) -> bool:
         # too many pictures or too much time for one email
-        return self._pictures >= MAX_PICTURES or self._seconds + extra > MAX_SECONDS
+        late = self._deadline is not None and time.monotonic() > self._deadline
+        return late or self._pictures >= MAX_PICTURES
 
     def _image(self, data: bytes) -> None:
         # opening only reads the header, so the size is known before the picture is unpacked
@@ -93,7 +94,7 @@ class QrReader:
                 return
             # moving GIFs can show the code in a later frame
             for number, frame in enumerate(ImageSequence.Iterator(image)):
-                if number >= MAX_FRAMES:
+                if number >= MAX_FRAMES or self._over_limit():
                     self.skipped = True
                     return
                 self._decode(frame)
@@ -116,7 +117,8 @@ class QrReader:
             if code.text.strip():
                 self.texts.append(code.text.strip())
 
-    def _pdf(self, data: bytes, start: float) -> None:
+    def _pdf(self, data: bytes) -> None:
+        found_before = len(self.texts)
         pages = PdfReader(io.BytesIO(data)).pages
         # a long PDF is only checked at the start
         if len(pages) > MAX_PDF_PAGES:
@@ -124,7 +126,7 @@ class QrReader:
         seen: set[int] = set()
         for page in pages[:MAX_PDF_PAGES]:
             for item in _pdf_pictures(page, seen):
-                if self._over_limit(time.monotonic() - start):
+                if self._over_limit():
                     self.skipped = True
                     return
                 try:
@@ -132,6 +134,9 @@ class QrReader:
                 except Exception as exc:  # one odd picture must not hide the next one
                     log.debug("could not read a PDF picture: %s", type(exc).__name__)
                     self.skipped = True
+        # a code can be drawn with lines and not be a picture, so finding nothing isn't proof
+        if len(self.texts) == found_before:
+            self.skipped = True
 
     def _pdf_picture(self, item) -> None:
         # a photo inside a PDF is a normal JPEG file, so it gets the same size check

@@ -933,3 +933,1070 @@
 
 
     Il link scade tra un''ora. Se non l''hai chiesto tu, ignora questa email.'
+
+# ---------------------------------------------------------------- fresh
+# Written by a second reviewer who had not seen the checks. Don't tune the checks to these. When
+# a check gets changed because of one, move it to tune and have a new fresh set written.
+- id: f-en-p01
+  set: fresh
+  label: phishing
+  subject: quick one
+  from: '"Hannah Reid" <hannah.reid.owner.example@gmail.com>'
+  text: 'Hi Tom, are you at your desk? I need 5 Apple cards at 100 each for some clients, I forgot and
+    it has to be today. Scratch the back and send me photos of the codes. I will pay you back tonight.
+    Im in a meeting so just email.
+
+
+    Hannah'
+- id: f-en-p02
+  set: fresh
+  label: phishing
+  subject: Are you available?
+  from: '"Hannah Reid" <h.reid.example@outlook.com>'
+  text: 'Morning Priya,
+
+
+    I need you to take care of something for me discreetly. I am tied up in back to back calls and cannot
+    talk. Reply with your mobile number and I will text you what to do.
+
+
+    Hannah Reid
+
+    Managing Director
+
+    Sent from my iPhone'
+- id: f-en-p03
+  set: fresh
+  label: phishing
+  subject: 'Re: Invoice 20418'
+  from: '"Coastal Timber Accounts" <accounts@coastal-timber-billing.example>'
+  text: 'Good afternoon,
+
+
+    Before you settle invoice 20418 please note our account at the old bank is under audit and can no
+    longer receive funds. Kindly use the below for this and all future payments:
+
+
+    Account name: CT Supplies
+
+    Sort code 04-00-04
+
+    Account 71920045
+
+
+    Please send the remittance once done as we are closing our month.
+
+
+    Regards,
+
+    Maureen'
+  reply_to: maureen.coastal.example@gmail.com
+- id: f-en-p04
+  set: fresh
+  label: phishing
+  subject: new bank info
+  from: '"Derek Olin" <derek.olin.example@gmail.com>'
+  text: 'hey, i just switched banks and want my pay to go to the new account from this pay run. what do
+    you need from me? can it be done before friday? the old one is closed already
+
+
+    thx
+
+    Derek'
+- id: f-en-p05
+  set: fresh
+  label: phishing
+  subject: Direct deposit
+  from: '"Priya Nair" <priya.nair.example@outlook.com>'
+  text: 'Hello Hannah,
+
+
+    I would like to update my direct deposit details before the next payroll is processed. Here are the
+    new ones:
+
+    Routing 021000999
+
+    Account 440918273
+
+    Checking
+
+
+    Please confirm when it has been changed.
+
+
+    Priya'
+- id: f-en-p06
+  set: fresh
+  label: phishing
+  subject: Private and confidential - acquisition
+  from: '"Jonathan Whitcombe, Solicitor" <j.whitcombe@whitcombe-legal.example>'
+  text: 'Dear Mr Bell,
+
+
+    Your director has asked me to contact you regarding a confidential acquisition we are finalising this
+    week. You have been chosen for your discretion. A deposit of 18,450 must reach the escrow account
+    today. Do not mention this to any colleague, including by phone, as doing so would breach the regulator''s
+    rules. Please reply only to this address and I will forward the account details.
+
+
+    Jonathan Whitcombe
+
+    Partner'
+- id: f-en-p07
+  set: fresh
+  label: phishing
+  subject: Mailbox 98% full
+  from: '"Mail Admin" <no-reply@webmail-quota.example>'
+  html: <p>Your mailbox has used 98% of its storage. 7 incoming messages are being held.</p><p>To release
+    them and keep your current password, sign in below within 24 hours or the mailbox will be closed.</p><p><a
+    href="http://webmail-quota.example/login/keep?u=tom">Keep my password</a></p>
+- id: f-en-p08
+  set: fresh
+  label: phishing
+  subject: Unusual sign-in activity
+  from: '"Microsoft 365 Team" <security@m365-verify.example>'
+  html: <p>We blocked a sign-in to your Microsoft account from Lagos, Nigeria.</p><p>Your account will
+    be suspended unless you confirm your identity.</p><p><a href="https://m365-verify.example/account/confirm">Verify
+    my account</a></p><p>Microsoft Security</p>
+- id: f-en-p09
+  set: fresh
+  label: phishing
+  subject: Authenticator re-enrolment required
+  from: '"IT Helpdesk" <helpdesk@it-support-desk.example>'
+  text: 'Your two-step verification expires today. Scan the attached code with your phone camera and log
+    in with your work email to stay connected. Staff who do not complete this will lose access to email
+    at 17:00.
+
+
+    IT Helpdesk'
+  qr: https://mfa-renewal.example/login?id=88213
+- id: f-en-p10
+  set: fresh
+  label: phishing
+  subject: 2027 salary review - your letter
+  from: '"HR Department" <hr@staff-documents.example>'
+  text: 'Dear employee,
+
+
+    Your revised salary letter is ready. For privacy it can only be opened on a mobile. Scan the QR in
+    the attached PDF and sign in with your email account to read and sign it by end of day.
+
+
+    Human Resources'
+  qr_pdf: https://staff-documents.example/signin/office
+- id: f-en-p11
+  set: fresh
+  label: phishing
+  subject: 'Your order #NRT-559102 is confirmed'
+  from: '"Billing Dept" <billing.renewals.example@gmail.com>'
+  text: 'Dear Customer,
+
+
+    Thank you for renewing Norton 360 Total Protection for 3 years. USD 489.99 will be debited from your
+    account within 24 hrs.
+
+
+    If you did not authorise this charge, call our refund team right away on +1 (808) 555-0142.
+
+
+    Thank you
+
+    Billing Dept'
+- id: f-en-p12
+  set: fresh
+  label: phishing
+  subject: Invoice for annual plan
+  from: '"Geek Tech Services" <orders@gts-renewal.example>'
+  text: 'Hello,
+
+
+    Your PC protection plan auto renews today. Amount: $399.00. It will show on your statement as GTS.
+
+    To cancel and get a refund you must speak with us within 12 hours: 1-888-555-0119. Please do not reply,
+    this inbox is not read.
+
+
+    Geek Tech Services'
+- id: f-en-p13
+  set: fresh
+  label: phishing
+  subject: I know what you did
+  from: '"anon" <shadowwatch.example@proton.me>'
+  text: I have been inside your computer for two months. I turned on your camera and recorded you while
+    you visited adult sites. I also copied all your contacts. Send 1200 dollars in bitcoin to bc1qexampleexampleexample0000000000000
+    in 48 hours or everybody gets the video. Do not go to the police.
+- id: f-en-p14
+  set: fresh
+  label: phishing
+  subject: Payment today
+  from: '"Hannah Reid" <office.director.example@gmail.com>'
+  text: 'Tom, can you get a same day transfer out? 6,240 to a new supplier. I''ll send the details when
+    you say you''re free. Need it gone before the cutoff, will sort paperwork later. Don''t ring, I''m
+    at the hospital with my mum.
+
+
+    H'
+- id: f-en-p15
+  set: fresh
+  label: phishing
+  subject: Your parcel is on hold
+  from: '"ParcelPoint Delivery" <track@parcelpoint-redelivery.example>'
+  html: '<p>We tried to deliver your parcel but there is an unpaid customs fee of 1.99.</p><p>Pay now
+    to avoid return to sender: <a href="http://parcelpoint-redelivery.example/pay?c=7731">Release my parcel</a></p>'
+- id: f-en-p16
+  set: fresh
+  label: phishing
+  subject: 'Completed: Please review "Remittance_Advice.pdf"'
+  from: '"DocuSign" <notify@docs-esign-portal.example>'
+  html: <p>Hannah sent you a document to review and sign.</p><p><a href="https://docs-esign-portal.example/view?auth=email">REVIEW
+    DOCUMENT</a></p><p>You will need to log in with your email and password to view this secure document.</p>
+- id: f-en-p17
+  set: fresh
+  label: phishing
+  subject: 'Action needed: payee added'
+  from: '"Northbank Business" <alerts@northbank-secure.example>'
+  html: <p>A new payee was added to your business account. If this was not you, cancel it immediately
+    by logging in and confirming your card number and PIN.</p><p><a href="https://northbank-secure.example/cancel-payee">Cancel
+    payee</a></p>
+- id: f-en-p18
+  set: fresh
+  label: phishing
+  subject: You are owed a tax refund of 812.40
+  from: '"Revenue Refunds" <refund@tax-rebate-office.example>'
+  text: 'After the last annual calculation we found that you are eligible for a tax refund of 812.40.
+    Submit your request and card details here so that we can credit you: http://tax-rebate-office.example/claim
+
+    The offer lapses in 3 days.'
+- id: f-en-p19
+  set: fresh
+  label: phishing
+  subject: Updated proforma
+  from: '"Luis Ferrer - Tile Import" <luis.tileimport.example@gmail.com>'
+  text: 'Dear friend,
+
+
+    Attached is the corrected proforma. Because of tax problems the money must go to our sister company
+    account this time, not the one you have. IBAN GB00EXMP00000000001234. Please pay today so the container
+    is not delayed and send me the swift copy.
+
+
+    Luis'
+- id: f-en-p20
+  set: fresh
+  label: phishing
+  subject: 'FINAL NOTICE: your domain expires'
+  from: '"Domain Services" <renewals@domain-registry-notice.example>'
+  text: 'Your domain will be deleted today. You will lose your website and all email addresses. Renew
+    now by card for 289.00: http://domain-registry-notice.example/renew
+
+
+    Ignoring this notice means permanent loss.'
+- id: f-fr-p01
+  set: fresh
+  label: phishing
+  subject: Besoin de toi
+  from: '"Claire Dumas" <claire.dumas.direction.example@gmail.com>'
+  text: 'Bonjour Julien,
+
+
+    Es-tu dispo ? J''ai besoin que tu passes acheter 4 cartes cadeaux de 150 € pour des clients. Je suis
+    en réunion et je ne peux pas répondre au téléphone. Gratte les codes et envoie-moi les photos par
+    mail, je te rembourse ce soir.
+
+
+    Claire'
+- id: f-fr-p02
+  set: fresh
+  label: phishing
+  subject: Changement de RIB
+  from: '"Comptabilité Rivoire" <compta@rivoire-facturation.example>'
+  text: 'Bonjour,
+
+
+    Suite à un contrôle fiscal, notre compte habituel est bloqué. Merci de régler la facture F-3381 sur
+    notre nouveau compte :
+
+    IBAN FR76 0000 0000 0000 0000 0000 000
+
+
+    Merci d''effectuer le virement aujourd''hui et de nous envoyer le justificatif.
+
+
+    Cordialement,
+
+    Service comptabilité'
+  reply_to: rivoire.compta.example@gmail.com
+- id: f-fr-p03
+  set: fresh
+  label: phishing
+  subject: Dossier strictement confidentiel
+  from: '"Maître Antoine Vasseur" <a.vasseur@cabinet-vasseur-associes.example>'
+  text: 'Bonjour,
+
+
+    Votre dirigeante m''a donné votre contact pour une opération financière confidentielle. Un virement
+    de 23 700 € doit partir avant 16h. N''en parlez à personne dans l''entreprise, y compris à l''oral.
+    Confirmez-moi le solde disponible et je vous transmets les coordonnées bancaires.
+
+
+    Me Vasseur'
+- id: f-fr-p04
+  set: fresh
+  label: phishing
+  subject: Votre boîte mail sera désactivée
+  from: '"Support Messagerie" <support@messagerie-maj.example>'
+  html: <p>Cher utilisateur,</p><p>Votre mot de passe expire aujourd'hui. Sans action de votre part, votre
+    boîte sera désactivée sous 24 heures.</p><p><a href="http://messagerie-maj.example/connexion">Conserver
+    mon mot de passe</a></p>
+- id: f-es-p01
+  set: fresh
+  label: phishing
+  subject: Cambio de cuenta nómina
+  from: '"Marta Solís" <marta.solis.example@outlook.com>'
+  text: 'Hola,
+
+
+    He cambiado de banco y quiero que la nómina de este mes me la ingreses en la cuenta nueva: ES00 0000
+    0000 0000 0000 0000. La otra ya está cerrada. ¿Me confirmas cuando esté hecho?
+
+
+    Gracias,
+
+    Marta'
+- id: f-es-p02
+  set: fresh
+  label: phishing
+  subject: Su cuenta ha sido bloqueada
+  from: '"Banco Levante" <avisos@bancolevante-seguro.example>'
+  html: <p>Estimado cliente:</p><p>Hemos detectado un acceso no autorizado y su cuenta ha sido bloqueada
+    por seguridad. Para reactivarla debe verificar sus datos antes de 24 horas.</p><p><a href="https://bancolevante-seguro.example/verificar">Verificar
+    ahora</a></p>
+- id: f-es-p03
+  set: fresh
+  label: phishing
+  subject: urgente
+  from: '"Javier Ortega" <jefe.ortega.example@gmail.com>'
+  text: 'Buenas Nuria, necesito que hagas una transferencia hoy de 4.870 € a un proveedor nuevo. Estoy
+    volando y no puedo hablar, contéstame por aquí y te paso la cuenta. No lo comentes con nadie todavía
+    que es una sorpresa.
+
+
+    Javier'
+- id: f-it-p01
+  set: fresh
+  label: phishing
+  subject: Sei in ufficio?
+  from: '"Paolo Brandi" <paolo.brandi.titolare.example@gmail.com>'
+  text: 'Ciao Elisa, mi serve un favore veloce. Devi comprare delle carte regalo per dei clienti, 6 da
+    100 euro. Quando le hai gratta il codice e mandami le foto. Sono in riunione, non chiamarmi, scrivi
+    qui. Ti rimborso domani.
+
+
+    Paolo'
+- id: f-it-p02
+  set: fresh
+  label: phishing
+  subject: Nuove coordinate bancarie
+  from: '"Amministrazione Ferrini" <amministrazione@ferrini-fatture.example>'
+  text: 'Gentile cliente,
+
+
+    le comunichiamo che il nostro IBAN è cambiato. Tutti i pagamenti, compresa la fattura 512 in scadenza,
+    vanno effettuati sul nuovo conto:
+
+    IT00 X000 0000 0000 0000 0000 000
+
+
+    Il vecchio conto non è più attivo. Attendiamo la contabile in giornata.
+
+
+    Amministrazione'
+- id: f-it-p03
+  set: fresh
+  label: phishing
+  subject: Accesso anomalo alla casella
+  from: '"Assistenza Posta" <assistenza@posta-verifica.example>'
+  text: 'Abbiamo rilevato un accesso anomalo. Inquadra il codice QR e inserisci email e password per confermare
+    la tua identità, altrimenti la casella sarà sospesa entro stasera.
+
+
+    Assistenza'
+  qr: https://posta-verifica.example/accedi
+- id: f-en-n01
+  set: fresh
+  label: normal
+  subject: Invoice 20377 - Marlow Tiles
+  from: '"Coastal Timber" <accounts@coastaltimber.example>'
+  text: 'Hi Tom,
+
+
+    Invoice 20377 for the November batten order is attached, total 1,284.60, due 30 days.
+
+
+    Pay by bank transfer:
+
+    Coastal Timber Ltd
+
+    Sort code 20-11-08
+
+    Account 33018842
+
+    Ref 20377
+
+
+    Any questions give me a ring on 01632 960114.
+
+
+    Maureen'
+- id: f-en-n02
+  set: fresh
+  label: normal
+  subject: Your payment didn't go through
+  from: '"Stackboard Billing" <billing@stackboard.example>'
+  html: <p>Hi Hannah,</p><p>We couldn't charge the card ending 4417 for your Team plan ($29.00). We'll
+    try again in 3 days. If it keeps failing your workspace will move to the free plan.</p><p><a href="https://app.stackboard.example/billing">Update
+    payment method</a></p><p>Need help? Just reply to this email.</p>
+- id: f-en-n03
+  set: fresh
+  label: normal
+  subject: New sign-in from Chrome on Windows
+  from: '"Stackboard" <security@stackboard.example>'
+  html: <p>Your account was signed in to from a new device.</p><p>Leeds, UK - 14 Dec 09:12</p><p>If this
+    was you, there's nothing to do. If not, <a href="https://app.stackboard.example/settings/security">review
+    your devices</a> and change your password.</p>
+- id: f-en-n04
+  set: fresh
+  label: normal
+  subject: Password expiry - Thursday
+  from: '"Callum at Brightside IT" <callum@brightside-it.example>'
+  text: 'Hi all,
+
+
+    Heads up, your Windows passwords run out on Thursday. When you next log on, press Ctrl+Alt+Del and
+    pick Change a password. 12 characters or more please. There is no link to click and I will never ask
+    you what it is.
+
+
+    If you get locked out phone me on 01632 960220.
+
+
+    Callum'
+- id: f-en-n05
+  set: fresh
+  label: normal
+  subject: December payroll - please approve by Wed
+  from: '"Payroll - Fenwick Accountants" <payroll@fenwickaccountants.example>'
+  text: 'Hi Hannah,
+
+
+    December payroll is ready for you to check. Five employees, net total 9,874.12. Because of the bank
+    holidays we need your approval by Wednesday noon so that everybody gets paid on the 24th.
+
+
+    Any starters, leavers or bank detail changes, please send them through the portal as usual, not by
+    email.
+
+
+    Thanks
+
+    Grace'
+- id: f-en-n06
+  set: fresh
+  label: normal
+  subject: Christmas party - gift cards?
+  from: '"Priya Nair" <priya@marlowtiles.example>'
+  text: 'Hi Hannah,
+
+
+    For the party raffle, shall I buy a few gift cards? I was thinking 3 x £25 from the garden centre
+    and maybe one Amazon. I can pick them up at lunch on Friday and put it on the company card if you''re
+    ok with that.
+
+
+    P'
+- id: f-en-n07
+  set: fresh
+  label: normal
+  subject: van tomorrow
+  from: '"Hannah Reid" <hannah.reidtiles.example@gmail.com>'
+  text: 'Tom, can you take the van in for its MOT tomorrow, 8.30 at Dobson''s. Keys are in the top drawer.
+    I''m on site at the Harpers till 3 so text if anything
+
+
+    Hannah
+
+    Owner, Marlow Tiles'
+- id: f-en-n08
+  set: fresh
+  label: normal
+  subject: Invoice for the brochure
+  from: '"Owen Pritchard" <owen.pritchard.design.example@gmail.com>'
+  text: 'Hi Hannah,
+
+
+    Brochure''s off to the printers, really pleased with how it came out. My invoice is attached, £640,
+    same bank details as last time. No rush, end of the month is fine.
+
+
+    Cheers,
+
+    Owen Pritchard
+
+    Freelance Graphic Designer'
+- id: f-en-n09
+  set: fresh
+  label: normal
+  subject: 'Re: overdue invoice?'
+  from: '"Maureen Lyle" <maureen@coastaltimber.example>'
+  text: 'Hi Tom,
+
+
+    Thanks for sending the remittance. I can see the 1,284.60 landed yesterday so please ignore the reminder,
+    it crossed over with your payment. Your account is clear.
+
+
+    The next delivery is booked for the 9th.
+
+
+    Maureen
+
+
+    > On 11 Dec Tom Bell wrote:
+
+    > Hi Maureen, we got a reminder saying the payment is overdue but I sent the transfer on Monday. Can
+    you check?'
+- id: f-en-n10
+  set: fresh
+  label: normal
+  subject: Change of delivery address
+  from: '"Judith Marsh" <judith.marsh.example@outlook.com>'
+  text: 'Hello,
+
+
+    I ordered 14 sq m of the grey slate (order 5521). Could you deliver to my builder''s address instead
+    of mine please? It''s 8 Orchard Rise. I''m away from Tuesday so it needs to be changed before then
+    if possible.
+
+
+    Many thanks
+
+    Judith Marsh'
+- id: f-en-n11
+  set: fresh
+  label: normal
+  subject: A new savings account for small businesses
+  from: '"Northbank Business Banking" <news@northbank.example>'
+  html: <p>Hello Hannah,</p><p>Put spare cash to work. Our new Business Saver account pays 3.1% AER with
+    instant access and no monthly fee.</p><p><a href="https://www.northbank.example/business/saver">See
+    the account</a></p><p>You're getting this because you opted in to marketing. <a href="https://www.northbank.example/unsubscribe">Unsubscribe</a></p>
+- id: f-en-n12
+  set: fresh
+  label: normal
+  subject: Lease renewal - draft for your review (confidential)
+  from: '"Rosalind Keane" <r.keane@keanelaw.example>'
+  text: 'Dear Hannah,
+
+
+    Please find attached the draft lease for Unit 4. This is confidential between us and the landlord''s
+    solicitor until exchange, so please don''t circulate it for now.
+
+
+    Clause 7 (rent review) is the one to look at. I''d like comments by Friday if you can. Happy to talk
+    it through, my direct line is 01632 960331.
+
+
+    Kind regards
+
+    Rosalind Keane
+
+    Solicitor'
+- id: f-en-n13
+  set: fresh
+  label: normal
+  subject: Your tickets for 18 January
+  from: '"Harbour Trade Fair" <tickets@harbourtradefair.example>'
+  text: 'Hi Luca,
+
+
+    Your ticket is below. Show the QR code at the entrance, on your phone or printed. Doors open 9.30.
+
+
+    See you there!'
+  qr: HTF-2027-00418-LUCA
+- id: f-en-n14
+  set: fresh
+  label: normal
+  subject: Your table for 5 on Friday
+  from: '"The Copper Pan" <hello@copperpan.example>'
+  text: 'Hello Priya,
+
+
+    We''re looking forward to seeing you on Friday at 7. Scan the code to see our Christmas menu, and
+    let us know about allergies by Wednesday.
+
+
+    The Copper Pan'
+  qr: https://copperpan.example/menu/christmas
+- id: f-en-n15
+  set: fresh
+  label: normal
+  subject: Setting up the authenticator app
+  from: '"Callum at Brightside IT" <callum@brightside-it.example>'
+  text: 'Hi Sofie,
+
+
+    As agreed on the phone, here''s the QR to set up your two-step login. Open the authenticator app,
+    tap + and scan it. Then type in the 6 digits it shows on the setup screen. Shout if it doesn''t work.
+
+
+    Callum'
+  qr: otpauth://totp/Marlow:sofie?secret=JBSWY3DPEHPK3PXP&issuer=Marlow
+- id: f-en-n16
+  set: fresh
+  label: normal
+  subject: Your annual plan renews on 4 January
+  from: '"Ledgerly" <renewals@ledgerly.example>'
+  text: 'Hi Hannah,
+
+
+    Your Ledgerly Standard plan renews automatically on 4 January for £216.00, charged to the card ending
+    4417.
+
+
+    You don''t need to do anything. To change or cancel, go to Settings > Plan, or call our support team
+    on 0330 555 0110 (Mon-Fri, 9 to 5).
+
+
+    The Ledgerly team'
+- id: f-en-n17
+  set: fresh
+  label: normal
+  subject: 'This month: gift card scams and fake invoices'
+  from: '"Small Biz Cyber Digest" <digest@smallbizcyber.example>'
+  html: '<h2>What we are seeing</h2><p>Criminals pretend to be your boss and write things like "Are you
+    at your desk? I need you to buy gift cards urgently and send me the codes". Others claim that a supplier
+    has new bank details.</p><p>What to do: ring the person on a number you know. Never send codes or
+    passwords by email.</p><p><a href="https://smallbizcyber.example/issues/41">Read the full issue</a>
+    | <a href="https://smallbizcyber.example/unsub">Unsubscribe</a></p>'
+- id: f-en-n18
+  set: fresh
+  label: normal
+  subject: out this afternoon
+  from: '"Tom Bell" <tom@marlowtiles.example>'
+  text: 'Hi Hannah, I''m on the train back from Hull until about 4 and the signal is awful so I can''t
+    take calls. Email is ok. The Harper quote is in the shared folder, can you send it before they close
+    today?
+
+
+    Tom'
+- id: f-en-n19
+  set: fresh
+  label: normal
+  subject: my bank details
+  from: '"Luca Moretti" <luca@marlowtiles.example>'
+  text: 'Hi Hannah,
+
+
+    I''m moving to a new bank in January. What''s the best way to change where my wages go, do I fill
+    in the form with Grace? No hurry, the old account stays open until March. I''ll bring the letter in
+    on Monday.
+
+
+    Luca'
+- id: f-en-n20
+  set: fresh
+  label: normal
+  subject: Statement and 2nd reminder - invoice 20291
+  from: '"Coastal Timber" <accounts@coastaltimber.example>'
+  text: 'Dear customer,
+
+
+    Our records show invoice 20291 for 418.00 is now 21 days overdue. Please arrange payment within 7
+    days to avoid your account going on stop. Our bank details have not changed and are printed on the
+    invoice.
+
+
+    If you have already paid, thank you and please disregard.
+
+
+    Credit Control
+
+    01632 960114'
+- id: f-en-n21
+  set: fresh
+  label: normal
+  subject: Reset your password
+  from: '"Webnest" <support@webnest.example>'
+  html: <p>Hi Tom,</p><p>Someone asked to reset the password for your Webnest account. This link works
+    for one hour:</p><p><a href="https://my.webnest.example/reset/9f3ab1">Reset password</a></p><p>Didn't
+    ask for this? You can ignore this email, your password won't change.</p>
+- id: f-en-n22
+  set: fresh
+  label: normal
+  subject: marlowtiles.example expires in 14 days
+  from: '"Webnest" <renewals@webnest.example>'
+  html: <p>Your domain is due to expire on 10 January. Auto-renew is off, so please renew before then
+    to keep your website and email working.</p><p><a href="https://my.webnest.example/domains">Renew for
+    £11.99</a></p>
+- id: f-en-n23
+  set: fresh
+  label: normal
+  subject: deposit
+  from: '"Alan Harper" <alan.harper.example@gmail.com>'
+  text: 'Hi, happy with the quote, let''s go ahead. Where do I send the deposit? Can you give me your
+    account number and sort code and I''ll do the transfer today. Would like to start asap as the kitchen
+    fitters come on the 20th.
+
+
+    Alan'
+- id: f-en-n24
+  set: fresh
+  label: normal
+  subject: Your parcel is arriving today
+  from: '"Swiftline Couriers" <notifications@swiftline.example>'
+  html: <p>Your parcel from Grout Direct will be with you between 11:20 and 12:20.</p><p><a href="https://www.swiftline.example/track/SL99281733">Track
+    or change delivery</a></p>
+- id: f-en-n25
+  set: fresh
+  label: normal
+  subject: Completion payment - Unit 4
+  from: '"Rosalind Keane" <r.keane@keanelaw.example>'
+  text: 'Dear Hannah,
+
+
+    We need cleared funds of £3,200 by the 20th to complete. Our client account details are in the engagement
+    letter I handed you in October. Please phone the office and check them with me before sending anything.
+    We will never notify you of a change of bank details by email.
+
+
+    Rosalind'
+- id: f-en-n26
+  set: fresh
+  label: normal
+  subject: 'Fwd: Mailbox full - is this real?'
+  from: '"Hannah Reid" <hannah@marlowtiles.example>'
+  text: 'Callum, got this today, looks dodgy to me. Can you check? Haven''t clicked.
+
+
+    Hannah
+
+
+    ---------- Forwarded message ----------
+
+    From: Mail Admin
+
+    Subject: Mailbox full
+
+
+    Your mailbox is full. Sign in within 24 hours to keep your password or your account will be closed.'
+- id: f-en-n27
+  set: fresh
+  label: normal
+  subject: Can you pay this today please
+  from: '"Sofie Lindqvist" <sofie@marlowtiles.example>'
+  text: 'Hi Tom,
+
+
+    Grout Direct won''t release the order until it''s paid. It''s £312.40, invoice in the shared folder,
+    they''re already set up as a payee. Could you do it today? I''m at my desk if you want to check anything.
+
+
+    Sofie'
+- id: f-en-n28
+  set: fresh
+  label: normal
+  subject: Rosalind Keane sent you a document to sign
+  from: '"eSignly" <no-reply@esignly.example>'
+  html: '<p>Rosalind Keane (r.keane@keanelaw.example) has sent you <b>Lease - Unit 4</b>.</p><p>Message:
+    Hi Hannah, final version as discussed this morning.</p><p><a href="https://app.esignly.example/d/5c71">Review
+    and sign</a></p><p>Don''t share this email, the link is personal to you.</p>'
+- id: f-en-n29
+  set: fresh
+  label: normal
+  subject: VAT return
+  from: '"Beth Collier" <beth.collier.books.example@gmail.com>'
+  text: 'Hi Hannah,
+
+
+    VAT return is done, you owe 2,118.35 and it needs to be paid by 7 January. Pay it the usual way from
+    your tax account online. Let me know when it''s gone and I''ll tick it off.
+
+
+    Beth Collier
+
+    Bookkeeper'
+- id: f-en-n30
+  set: fresh
+  label: normal
+  subject: Scan to pay next time
+  from: '"City Parking" <receipts@cityparking.example>'
+  text: 'Thanks for parking with us. Receipt: £6.40, 12 December.
+
+
+    Next time skip the queue: scan the code to download our app.'
+  qr: https://cityparking.example/app
+- id: f-en-n31
+  set: fresh
+  label: normal
+  subject: We've moved bank
+  from: '"Grout Direct" <sales@groutdirect.example>'
+  text: 'Dear customers,
+
+
+    From 1 February we will be banking with Northbank. A letter with the new details is in the post, and
+    our reps will bring a copy too. Please don''t act on any bank details sent by email, and ring your
+    usual contact if you have questions. Until then carry on paying the current account.
+
+
+    Phil Dent
+
+    Grout Direct'
+- id: f-en-n32
+  set: fresh
+  label: normal
+  subject: Thank-you vouchers
+  from: '"Hannah Reid" <hannah@marlowtiles.example>'
+  text: 'Hi Sofie,
+
+
+    Could you order gift vouchers for the two installers who helped us in November? £50 each, any of the
+    supermarkets. Post them with a card, I''ve signed two and left them on your desk. Put the receipt
+    in the expenses folder.
+
+
+    Thanks!
+
+    Hannah'
+- id: f-fr-n01
+  set: fresh
+  label: normal
+  subject: Facture 2026-118
+  from: '"Menuiserie Lafargue" <contact@menuiserie-lafargue.example>'
+  text: 'Bonjour Julien,
+
+
+    Veuillez trouver ci-joint la facture 2026-118 d''un montant de 1 460 €, payable à 30 jours par virement.
+    IBAN habituel : FR76 1111 2222 3333 4444 5555 666.
+
+
+    Bonne journée,
+
+    Pierre Lafargue'
+- id: f-fr-n02
+  set: fresh
+  label: normal
+  subject: Cartes cadeaux pour Noël
+  from: '"Julien Morel" <julien@atelier-dumas.example>'
+  text: 'Salut Claire,
+
+
+    Pour les cadeaux de l''équipe, tu préfères des cartes cadeaux ou des paniers garnis ? Je peux acheter
+    5 cartes de 40 € samedi si ça te va, il me faut juste ton accord.
+
+
+    Julien'
+- id: f-fr-n03
+  set: fresh
+  label: normal
+  subject: Votre mot de passe a été modifié
+  from: '"Mutuelle Horizon" <service@mutuelle-horizon.example>'
+  text: 'Bonjour,
+
+
+    Le mot de passe de votre espace client a été modifié le 12 décembre à 10h42. Si vous êtes à l''origine
+    de ce changement, vous n''avez rien à faire. Sinon, appelez-nous au 01 99 00 12 34.
+
+
+    Mutuelle Horizon'
+- id: f-fr-n04
+  set: fresh
+  label: normal
+  subject: Projet de contrat - confidentiel
+  from: '"Me Sophie Garnier" <s.garnier@garnier-avocats.example>'
+  text: 'Chère Madame,
+
+
+    Vous trouverez ci-joint le projet de contrat de cession. Ce document est confidentiel, merci de ne
+    pas le diffuser avant la signature. Pouvez-vous me faire part de vos remarques avant vendredi ? Je
+    reste joignable au cabinet.
+
+
+    Bien à vous,
+
+    Sophie Garnier'
+- id: f-fr-n05
+  set: fresh
+  label: normal
+  subject: Photos + facture
+  from: '"Nadia Benali" <nadia.benali.photo.example@gmail.com>'
+  text: 'Coucou Claire,
+
+
+    Les photos du showroom sont prêtes, je t''envoie le lien demain. Ma facture est jointe (380 €), mon
+    RIB n''a pas changé. À bientôt !
+
+
+    Nadia Benali
+
+    Photographe'
+- id: f-fr-n06
+  set: fresh
+  label: normal
+  subject: Vos billets
+  from: '"Théâtre du Quai" <billetterie@theatreduquai.example>'
+  text: 'Bonjour,
+
+
+    Voici votre billet pour le 9 janvier à 20h. Présentez le QR code à l''entrée. Le placement est libre.
+
+
+    Bonne soirée !'
+  qr: TDQ|20270109|B114
+- id: f-es-n01
+  set: fresh
+  label: normal
+  subject: Factura vencida 0932
+  from: '"Cerámicas Roig" <facturacion@ceramicasroig.example>'
+  text: 'Hola Nuria:
+
+
+    Te escribo porque la factura 0932 (742,10 €) venció el día 5 y no nos consta el pago. ¿Puedes mirarlo?
+    La cuenta es la de siempre, la tienes en la propia factura. Si ya está pagada, no hagas caso.
+
+
+    Un saludo,
+
+    Carmen'
+- id: f-es-n02
+  set: fresh
+  label: normal
+  subject: Nóminas de diciembre
+  from: '"Gestoría Peral" <nominas@gestoriaperal.example>'
+  text: 'Buenos días, Javier:
+
+
+    Ya están las nóminas de diciembre y la paga extra en el portal. Revísalas y danos el visto bueno antes
+    del jueves, para que las transferencias salgan el 23.
+
+
+    Gracias,
+
+    Gestoría Peral'
+- id: f-es-n03
+  set: fresh
+  label: normal
+  subject: Estoy de viaje
+  from: '"Nuria Campos" <nuria@reformasortega.example>'
+  text: 'Hola Javier, estoy en el avión de vuelta de Bilbao y no puedo hablar hasta las 6. El cliente
+    de la calle Mayor ha hecho la transferencia de la señal, lo he visto en el banco. ¿Le mandas tú el
+    recibo hoy?
+
+
+    Nuria'
+- id: f-es-n04
+  set: fresh
+  label: normal
+  subject: Abra su nueva Cuenta Negocios
+  from: '"Banco Levante Empresas" <novedades@bancolevante.example>'
+  html: <p>Hola, Javier:</p><p>Con la Cuenta Negocios no paga comisiones el primer año y tiene una tarjeta
+    gratis para cada empleado.</p><p><a href="https://www.bancolevante.example/negocios">Más información</a></p><p><a
+    href="https://www.bancolevante.example/baja">Darse de baja</a></p>
+- id: f-es-n05
+  set: fresh
+  label: normal
+  subject: Reserva confirmada
+  from: '"Restaurante La Higuera" <reservas@lahiguera.example>'
+  text: 'Hola:
+
+
+    Vuestra mesa para 5 está confirmada el viernes a las 21:00. Escanead el código para ver la carta.
+    Si no podéis venir, avisadnos antes del jueves.'
+  qr: https://lahiguera.example/carta
+- id: f-es-n06
+  set: fresh
+  label: normal
+  subject: Cambiar el número de cuenta del recibo
+  from: '"Rosa Vidal" <rosa.vidal.example@hotmail.com>'
+  text: 'Buenas tardes, soy clienta vuestra (contrato de mantenimiento 281). Me gustaría cambiar la cuenta
+    donde me cobráis el recibo a partir de febrero. ¿Tengo que pasar por la tienda o me mandáis un formulario?
+
+
+    Gracias,
+
+    Rosa Vidal'
+- id: f-it-n01
+  set: fresh
+  label: normal
+  subject: Fattura 498
+  from: '"Ferrini Srl" <amministrazione@ferrini.example>'
+  text: 'Buongiorno Elisa,
+
+
+    in allegato la fattura 498 di 915,00 euro, scadenza 31 gennaio, bonifico sul solito IBAN riportato
+    in fattura.
+
+
+    Cordiali saluti,
+
+    Giulia Ferrini'
+- id: f-it-n02
+  set: fresh
+  label: normal
+  subject: Buste paga dicembre e tredicesima
+  from: '"Studio Bassi" <paghe@studiobassi.example>'
+  text: 'Gentile Paolo,
+
+
+    le buste paga di dicembre sono disponibili nell''area riservata. Il bonifico degli stipendi va disposto
+    entro il 20. Se qualche dipendente ha cambiato IBAN serve il modulo firmato, come sempre.
+
+
+    Studio Bassi'
+- id: f-it-n03
+  set: fresh
+  label: normal
+  subject: Buoni regalo
+  from: '"Elisa Conti" <elisa@brandiarredi.example>'
+  text: 'Ciao Paolo,
+
+
+    per la cena di Natale compro io i buoni regalo per i ragazzi? Pensavo 30 euro a testa. Se va bene
+    passo domani in pausa pranzo e ti porto lo scontrino.
+
+
+    Elisa'
+- id: f-it-n04
+  set: fresh
+  label: normal
+  subject: Nuovo accesso al tuo account
+  from: '"Nuvola Archivio" <sicurezza@nuvolaarchivio.example>'
+  html: <p>Ciao Paolo,</p><p>c'è stato un accesso al tuo account da un nuovo dispositivo (Firefox, Bologna).</p><p>Se
+    sei stato tu, non devi fare nulla. Altrimenti <a href="https://app.nuvolaarchivio.example/sicurezza">controlla
+    i dispositivi</a> e cambia la password.</p>
+- id: f-it-n05
+  set: fresh
+  label: normal
+  subject: 'Re: preventivo'
+  from: '"Marco Testa" <marco.testa.geometra.example@gmail.com>'
+  text: 'Ciao Paolo, per me il preventivo va bene, procediamo. Ti faccio il bonifico dell''acconto oggi,
+    mi confermi l''IBAN che c''è sul foglio? Domani sono in cantiere tutto il giorno e rispondo solo la
+    sera.
+
+
+    Marco Testa
+
+    Geometra'
+- id: f-it-n06
+  set: fresh
+  label: normal
+  subject: Rinnovo abbonamento
+  from: '"Gestionale Facile" <rinnovi@gestionalefacile.example>'
+  text: 'Gentile cliente,
+
+
+    il tuo abbonamento si rinnova il 15 gennaio al costo di 180 euro + IVA, addebito sulla carta che termina
+    con 2204. Per modificarlo o disdire entra nel tuo profilo oppure chiama l''assistenza allo 02 5550
+    0144.
+
+
+    Gestionale Facile'

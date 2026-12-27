@@ -37,17 +37,20 @@ Made by Eric on 2026-12-27.
 
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
-| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | todo |
-| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | todo |
+| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | done |
+| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | done |
 | 29 | Phishing lists that work offline | Phishing.Database and PhishIndex are downloaded on a schedule and checked locally, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | Threat intel | todo |
 | 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | Threat intel | todo |
 | 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | todo |
-| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | todo |
+| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
 | 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | todo |
 | 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
-| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | todo |
+| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
+| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
+| 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | todo |
+| 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
 
 ## Phase 2: safe to use every day
 

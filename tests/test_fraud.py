@@ -7,10 +7,12 @@
 """
 
 import asyncio
+import io
 import time
 
 import pytest
 from conftest import make_email, run, signals
+from reportlab.pdfgen.canvas import Canvas
 
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.config import Secrets, Settings
@@ -171,6 +173,45 @@ def test_quoted_scam_counts_for_half():
 )
 def test_common_tricks_do_not_hide_a_scam(kwargs):
     assert points(**kwargs) == 40
+
+
+HIDDEN = "<span style='display: none'>x</span>"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"text": SCAM.replace("gift cards", "gift\u2011cards")},  # special hyphen
+        {"text": f"When you have a moment, {SCAM}"},
+        {"text": None, "html": f"<p>{SCAM.replace('cards', 'ca' + HIDDEN + 'rds')}</p>"},
+        {"text": "Gift card balance\n\n" + "Nice weather today. " * 60 + "\n\n" + SCAM},
+        {"text": "\n".join("> " + line for line in ("Hi", SCAM, "Bye"))},  # all of it quoted
+    ],
+)
+def test_more_tricks_do_not_hide_a_scam(kwargs):
+    assert points(**kwargs) == 40
+
+
+def test_many_harmless_phrases_do_not_hide_the_real_one():
+    text = "Is this your new iban? " * 60 + "Our bank details have changed."
+    assert points(text=text) == 40
+
+
+def test_code_drawn_as_lines_in_a_pdf_with_a_harmless_code_next_to_it():
+    # a PDF with only lines has no picture to read, so it has to count as unread
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer)
+    canvas.rect(10, 10, 50, 50, fill=1)
+    canvas.save()
+    files = [("a.png", qr_png("https://example.com/")), ("b.pdf", buffer.getvalue())]
+    assert "fraud.qr_unreadable" in found(from_=COMPANY, text=LOGIN, attachments=files)
+
+
+@pytest.mark.parametrize("html", ["<br>", "<p>a</p>", "<div>"])
+def test_html_full_of_tags_does_not_freeze_the_scanner(html):
+    start = time.monotonic()
+    run(fraud, make_email(text=None, html=html * (100_000 // len(html))))
+    assert time.monotonic() - start < 10
 
 
 def test_a_harmless_qr_code_does_not_hide_an_unreadable_one():

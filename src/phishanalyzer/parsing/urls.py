@@ -6,7 +6,7 @@ import base64
 import re
 import warnings
 
-from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
+from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 
 from phishanalyzer.models import Url
 
@@ -43,22 +43,36 @@ def _soup(html: str) -> BeautifulSoup:
 
 # Tags that start a new line on screen. Text split by any other tag stays one word, so
 # `gi<b></b>ft` is read as "gift", the way the reader sees it.
-_BLOCKS = [
+_BLOCKS = {
     "address", "article", "blockquote", "br", "dd", "div", "dl", "dt", "footer", "form",
     "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "ol", "p", "pre", "section",
     "table", "td", "th", "tr", "ul",
-]  # fmt: skip
+}  # fmt: skip
+
+# Styles that make text invisible. Hidden letters can split a word to fool the phrase checks.
+_HIDDEN = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em|%)?\s*(?:;|!|$)", re.I
+)
 
 
 def html_to_text(html: str) -> str:
     """Visible text of an HTML body, whitespace-normalised per line."""
     if not html:
         return ""
-    soup = _soup(html)
-    for tag in soup.find_all(_BLOCKS):
-        tag.insert_before("\n")
-        tag.insert_after("\n")
-    text = soup.get_text("")
+    pieces: list[str] = []
+    # walk through the page with a to-do list, so the time grows evenly with the size
+    todo: list = [_soup(html)]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, Tag):
+            if node.has_attr("hidden") or _HIDDEN.search(str(node.get("style") or "")):
+                continue
+            # a line break goes before and after a block, so add one, the children, and one
+            edge = ["\n"] if node.name in _BLOCKS else []
+            todo += [*edge, *reversed(node.contents), *edge]
+        elif type(node) in (str, NavigableString):  # skips comments
+            pieces.append(str(node))
+    text = "".join(pieces)
     return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
 
 

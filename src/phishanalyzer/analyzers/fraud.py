@@ -17,6 +17,7 @@ made of the same words over and over would freeze the scanner.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from urllib.parse import urlsplit
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
@@ -74,10 +75,9 @@ _REPORTED = _any(
     r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
     r"(?:saying|claims?|claiming|says)\b",
     r"\b(?:never|won't|will not) (?:\w+ ){0,3}(?:ask|tell|notify|inform|email|accept|request)\b",
-    r"\b(?:if|when) you(?:'ve| have| want| need| change)\b",
     r"\b(?:truffatori|escrocs?|estafadores)\b",
-    r"\bsi vous (?:avez|recevez)\b", r"\bsi (?:has|ha|recibe|recibes)\b",
-    r"\bse (?:hai|ha|riceve|ricevi)\b",
+    r"\bsi vous recevez\b", r"\bsi recibes?\b",
+    r"\bse ricev[ei]\b",
 )  # fmt: skip
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
 _NOT_MINE = re.compile(
@@ -208,6 +208,7 @@ _NO_CALLS = _any(
     r"\bpeux pas (?:parler|telephoner|repondre|prendre d'appels?)\b",
     r"\bno puedo (?:hablar|llamar|atender|contestar)\b",
 )
+_CARD_EXTRA = _any(*(p.pattern for p in (_CODES, _SECRECY, _NO_CALLS, _PAY_BACK)))
 _ASKS_NUMBER = _any(
     r"\b(?:send|give|text|reply|share|drop|need)\b[^.?!\n]{0,30}\byour\b[^.?!\n]{0,20}"
     r"\b(?:cell|mobile|phone|whatsapp)\b",
@@ -256,7 +257,9 @@ _LOGIN = _any(
     r"\bacced[ai]\b", r"\b(?:sua|tua) casella\b", r"\bvotre messagerie\b", r"\bsu buzon\b",
 )  # fmt: skip
 _SCAN_CODE = _any(
-    r"\bscan\w*\b[^.?!\n]{0,40}\bcode\b", r"\bqr[- ]?code\b", r"\b(?:codice|codigo) qr\b"
+    r"\bscan\w*\b[^.?!\n]{0,40}\b(?:code|square|image|picture)\b",
+    r"\bqr[- ]?code\b",
+    r"\b(?:codice|codigo) qr\b",
 )
 # what happens if you don't obey
 _OR_ELSE = _any(
@@ -273,15 +276,29 @@ _EVERYDAY = _any(
 )
 
 
-def _find(pattern: re.Pattern[str], text: str, mine: bool = False) -> re.Match[str] | None:
+# How many letters apart two warning signs can be. In a long newsletter they don't add up.
+NEAR = 800
+
+
+def _find(
+    pattern: re.Pattern[str],
+    text: str,
+    mine: bool = False,
+    near: re.Pattern[str] | None = None,
+) -> re.Match[str] | None:
     """First match that is a real request, and not a warning or a story about scams.
 
-    With `mine`, phrases about someone else's things ("your new IBAN") are skipped too.
+    With `mine`, phrases about someone else's things ("your new IBAN") are skipped too. With
+    `near`, a match only counts when that pattern is close to it.
     """
-    for number, match in enumerate(pattern.finditer(text)):
-        # enough to decide, a longer list is only there to waste time
-        if number >= 50:
-            break
+    # find every place of the second pattern once, so repeated words stay fast to check
+    spots = [m.start() for m in near.finditer(text)] if near else []
+    for match in pattern.finditer(text):
+        # a harmless mention earlier in the message must not hide the real one
+        if near:
+            nearest = bisect_left(spots, match.start() - NEAR)
+            if nearest == len(spots) or spots[nearest] > match.end() + NEAR:
+                continue
         # look at the words before the match, but only in the same sentence
         before = re.split(r"[.!?\n]\s", text[max(0, match.start() - 90) : match.start()])[-1]
         if _REPORTED.search(before) or (mine and _NOT_MINE.search(before)):
@@ -291,8 +308,8 @@ def _find(pattern: re.Pattern[str], text: str, mine: bool = False) -> re.Match[s
 
 
 def _near(pattern: re.Pattern[str], text: str, anchor: re.Match[str]) -> re.Match[str] | None:
-    # the second warning sign has to be close, so two parts of a long newsletter don't add up
-    return pattern.search(text[max(0, anchor.start() - 800) : anchor.end() + 800])
+    # look only in the text around the first warning sign
+    return pattern.search(text[max(0, anchor.start() - NEAR) : anchor.end() + NEAR])
 
 
 def _split_quotes(text: str) -> tuple[str, str]:
@@ -300,6 +317,9 @@ def _split_quotes(text: str) -> tuple[str, str]:
     lines = text.splitlines()
     own = [line for line in lines if not line.lstrip().startswith(">")]
     everything = [line.lstrip("> ") for line in lines]
+    # the subject is always the first line, so with nothing else the whole message is "quoted"
+    if not any(line.strip() for line in own[1:]):
+        own = everything
     return _join("\n".join(own)), _join("\n".join(everything))
 
 
@@ -386,8 +406,8 @@ class FraudAnalyzer:
         """Requests for money, cards or secrecy in the words of the message."""
         findings: list[Finding] = []
 
-        bank = _find(_BANK_CHANGE, text, mine=True)
-        if bank and _near(_MONEY, text, bank):
+        bank = _find(_BANK_CHANGE, text, mine=True, near=_MONEY)
+        if bank:
             findings.append(
                 _finding(
                     "bank_change",
@@ -400,17 +420,12 @@ class FraudAnalyzer:
             )
 
         secret, no_calls = _find(_SECRECY, text), _find(_NO_CALLS, text)
-        card = _find(_CARD, text)
         # Asking for the codes, secrecy, refusing calls or a promise to pay you back turns a
         # normal request into a scam. A free webmail address needs a clear request to buy.
-        if (
-            card
-            and _near(_DIRECT_ASK, text, card)
-            and (
-                any(_near(p, text, card) for p in (_CODES, _SECRECY, _NO_CALLS, _PAY_BACK))
-                or (webmail and _find(_BUY, text))
-            )
-        ):
+        card = _find(_CARD, text, near=_CARD_EXTRA)
+        if not card and webmail and _find(_BUY, text):
+            card = _find(_CARD, text)
+        if card and _near(_DIRECT_ASK, text, card):
             findings.append(
                 _finding(
                     "gift_card",
@@ -453,8 +468,8 @@ class FraudAnalyzer:
                 )
             )
 
-        blackmail = _find(_BLACKMAIL, text)
-        if blackmail and _near(_CRYPTO, text, blackmail):
+        blackmail = _find(_BLACKMAIL, text, near=_CRYPTO)
+        if blackmail:
             findings.append(
                 _finding(
                     "blackmail",
@@ -466,8 +481,8 @@ class FraudAnalyzer:
                 )
             )
 
-        renewed = _find(_RENEWED, text)
-        if webmail and renewed and _near(_CALL_US, text, renewed):
+        renewed = _find(_RENEWED, text, near=_CALL_US) if webmail else None
+        if renewed:
             findings.append(
                 _finding(
                     "fake_renewal",
