@@ -34,6 +34,8 @@ BLANKS = set("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0")
 SENDER, LINK, FILE, MESSAGE, OTHER = "Sender", "Link", "Attachment", "Message", "Other checks"
 # In a forwarded email, the person who wrote it first
 ORIGINAL = "First sender"
+# A code made of squares that you scan with a phone
+QR = "QR code"
 FORWARD_START = "The original sender"
 
 UNCONFIRMED = "We couldn't confirm it was really sent from this address. It may be forged."
@@ -94,6 +96,58 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.vt_detections": (FILE, BAD_FILE),
     "attachments.sandbox_malicious": (FILE, "It behaved like malware when it was tested."),
     "attachments.sandbox_suspicious": (FILE, "It behaved oddly when it was tested."),
+    "fraud.role_from_webmail": (
+        SENDER,
+        "They give a job title but write from a free email address.",
+    ),
+    "fraud.bait_domain": (
+        SENDER,
+        "The address uses words like 'secure' or 'login' to look official.",
+    ),
+    "fraud.bank_change": (MESSAGE, "It says bank details changed. Call them before you pay."),
+    "fraud.gift_card": (MESSAGE, "It asks you to buy gift cards. That's a very common scam."),
+    "fraud.secret_payment": (
+        MESSAGE,
+        "It asks for money and doesn't want you to check with anyone.",
+    ),
+    "fraud.boss_opener": (MESSAGE, "It avoids phone calls or asks you to keep it secret."),
+    "fraud.blackmail": (
+        MESSAGE,
+        "It threatens you to get cryptocurrency. This is almost always a bluff.",
+    ),
+    "fraud.fake_renewal": (MESSAGE, "It's a bill you didn't expect, asking you to phone them."),
+    "fraud.account_threat_webmail": (
+        MESSAGE,
+        "It warns about your account from a free email address.",
+    ),
+    "fraud.account_ultimatum": (MESSAGE, "It threatens to close or delete something."),
+    "fraud.account_threat_link": (
+        LINK,
+        "It warns about your account and sends you to another site.",
+    ),
+    "fraud.qr_login": (QR, "The code opens a sign-in page that isn't the sender's."),
+    "fraud.qr_login_own_site": (QR, "It wants you to sign in by scanning a code. That's unusual."),
+    "fraud.qr_unreadable": (QR, "It asks you to scan a code that we couldn't read."),
+    "urls.phishing_list": (LINK, "This site is on a public list of scam sites."),
+    "reputation.sender_phishing_list": (
+        SENDER,
+        "The sender's website is on a public list of scam sites.",
+    ),
+    "attachments.malware_list": (FILE, "This exact file is on a public list of harmful files."),
+    "reputation.ip_drop_listed": (
+        SENDER,
+        "It was sent from a network known to be run by criminals.",
+    ),
+    "reputation.ip_spamtrap": (SENDER, "The server that sent it has sent junk mail before."),
+    "history.first_time_sender": (SENDER, "You haven't had email from this address before."),
+    "headers.unclear_sender": (SENDER, "The email doesn't clearly say who sent it."),
+    "content.urgency": (MESSAGE, "It rushes you to act."),
+    "urls.shortener": (LINK, "A short link hides where it really goes."),
+    "headers.suspicious_tld": (SENDER, "The address ends in a way scammers often use."),
+    "headers.missing_message_id": (SENDER, "It's missing information that normal email has."),
+    "headers.return_path_mismatch": (SENDER, "Bounced mail would go to a different company."),
+    "auth.dkim_none": (SENDER, "Nothing proves this address really sent it."),
+    "auth.dkim_unaligned": (SENDER, "Nothing proves this address really sent it."),
     "content.credential_request": (MESSAGE, "It asks you to confirm or unlock an account."),
     "content.payment_lure": (MESSAGE, "It's about money, which is what most scams are after."),
     "content.prize_lure": (MESSAGE, "It promises a prize or a gift."),
@@ -104,10 +158,29 @@ PLAIN: dict[str, tuple[str, str]] = {
 }
 
 # Findings that mean the attachment is, or contains, a program
-PROGRAMS = {"attachments.dangerous_type", "attachments.archive_dangerous"}
+PROGRAMS = {
+    "attachments.dangerous_type",
+    "attachments.archive_dangerous",
+    "attachments.malware_list",
+}
+# Findings that mean the message wants money
+MONEY = {
+    "content.payment_lure",
+    "fraud.bank_change",
+    "fraud.gift_card",
+    "fraud.secret_payment",
+    "fraud.blackmail",
+    "fraud.fake_renewal",
+}
 
 # Used when another part of the app adds a signal this file doesn't know yet
-PREFIX_PLACE = {"attachments": FILE, "urls": LINK, "headers": SENDER, "auth": SENDER}
+PREFIX_PLACE = {
+    "fraud": MESSAGE,
+    "attachments": FILE,
+    "urls": LINK,
+    "headers": SENDER,
+    "auth": SENDER,
+}
 
 
 @dataclass
@@ -206,20 +279,22 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
         return clean(evidence.get("display")), clean(found, keep_end=True)
     if place == "Replies go to":
         return "", clean(evidence.get("reply_to"), keep_end=True)
-    if place == LINK:
+    if place in (LINK, QR):
         return "", _link_value(evidence)
     if place == FILE:
-        name = clean(evidence.get("filename"), keep_end=True).rstrip(". ")
+        # The known-file check keeps its files in a list
+        found = _items(evidence.get("files"))
+        source = found[0] if found and isinstance(found[0], dict) else evidence
+        name = clean(source.get("filename"), keep_end=True).rstrip(". ")
         stem, dot, ending = name.rpartition(".")
         # Highlight the ending only when the ending itself is the problem
         if dot and ending.strip().lower() in DANGEROUS_EXTENSIONS:
             return stem, dot + ending
         return name, ""
     if place == MESSAGE:
-        phrases = evidence.get("phrases")
-        found = (
-            [clean(p) for p in phrases if isinstance(p, str)] if isinstance(phrases, list) else []
-        )
+        # Most checks keep a list of phrases, the scam checks keep just one
+        phrases = [*_items(evidence.get("phrases")), evidence.get("phrase")]
+        found = [clean(p) for p in phrases if isinstance(p, str)]
         return ", ".join(f"“{p}”" for p in found[:3]), ""
     return "", ""
 
@@ -257,6 +332,7 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
         PLAIN[s][0] if s in PLAIN else PREFIX_PLACE.get(s.split(".")[0], OTHER) for s in signals
     }
     has_file, has_link = FILE in places, LINK in places
+    has_code = QR in places
     # A program is never worth opening, whoever sent it
     until = "" if danger or signals & PROGRAMS else " until you've checked with the sender"
     if has_file and has_link:
@@ -265,7 +341,9 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
         return f"Don't open the attachment{until}", True
     if has_link:
         return f"Don't click the links{until}", False
-    if "content.payment_lure" in signals:
+    if has_code:
+        return f"Don't scan the code{until}", False
+    if signals & MONEY:
         return f"Don't pay anything{until}", False
     return ("Don't reply or do what it asks" if danger else "Check who sent this first"), False
 
