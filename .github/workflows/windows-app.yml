@@ -1,0 +1,65 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * windows-app.yml
+# * Builds the Windows installer, installs it, and checks that the app starts and works.
+
+name: Windows app
+
+# Build when the program or its packaging changes, and for the preview versions
+on:
+  push:
+    branches: [main, "preview/**"]
+  pull_request:
+    paths:
+      - packaging/**
+      - src/**
+      - pyproject.toml
+      - .github/workflows/windows-app.yml
+
+# The job only needs to read the code
+permissions:
+  contents: read
+
+# If I push again, cancel the older run
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install Python
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # Install the app and the packing tool
+      - run: pip install -e ".[dev,windows]"
+      # The normal tests also have to pass on Windows, where the app is used
+      - run: pytest -q
+      # Pack the app and Python into one folder
+      - run: pyinstaller --noconfirm packaging/windows.spec
+      # Make the installer. GitHub's machines normally have Inno Setup already.
+      - run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = python -c "import phishanalyzer; print(phishanalyzer.__version__)"
+          & $iscc "/DVersion=$version" packaging\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Install it like a user would, then try the installed app
+      - run: ./packaging/try_installer.ps1
+      # Keep the installer for two weeks, so it can be downloaded and tried
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: dist/PhishingEmailAnalyzer-Setup-*.exe
+          retention-days: 14
+          if-no-files-found: error
