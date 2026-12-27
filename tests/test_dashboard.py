@@ -481,3 +481,24 @@ def test_demo_seed_covers_every_level(settings, tmp_path):
     assert levels == set(Level)
     assert store.count_jobs(JobStatus.AWAITING_APPROVAL) >= 1
     assert store.reports()
+
+
+def test_a_moved_email_can_be_put_back_and_stays_there(env):
+    env.settings.quarantine_critical = True
+    row = deliver_and_scan(env, "bad", PHISH)
+    assert row.level == Level.CRITICAL
+    assert "INBOX" not in env.gmail.messages_by_id["bad"]["labelIds"]
+    assert "Move it back to my inbox" in env.client.get(f"/emails/{row.id}").text
+    env.client.post(f"/emails/{row.id}/restore", data={"csrf": csrf_of(env)})
+    assert "INBOX" in env.gmail.messages_by_id["bad"]["labelIds"]
+    # checking it again must not move it out a second time
+    asyncio.run(env.scanner.scan_message("bad"))
+    assert "INBOX" in env.gmail.messages_by_id["bad"]["labelIds"]
+    assert "Move it back" not in env.client.get(f"/emails/{row.id}").text
+
+
+def test_restore_needs_the_form_token(env):
+    env.settings.quarantine_critical = True
+    row = deliver_and_scan(env, "bad", PHISH)
+    env.client.post(f"/emails/{row.id}/restore", data={"csrf": "wrong"})
+    assert "INBOX" not in env.gmail.messages_by_id["bad"]["labelIds"]

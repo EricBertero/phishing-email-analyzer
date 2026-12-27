@@ -65,6 +65,10 @@ class MailProvider(Protocol):
 
     def get_raw(self, message_id: str) -> bytes: ...
 
+    def restore(self, message_id: str) -> None:
+        """Put a quarantined message back in the inbox."""
+        ...
+
     def apply_level(self, message_id: str, level: Level | None, quarantine: bool = False) -> None:
         """Label the message with its verdict (replacing any earlier verdict label).
 

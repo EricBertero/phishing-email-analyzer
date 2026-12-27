@@ -214,6 +214,8 @@ class Scanner:
             return
         level = Level(row.level) if row.level else None  # None means it couldn't be checked
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
+        # the person already moved this one back, so leave it in their inbox
+        quarantine = quarantine and not row.restored
         if self.settings.dry_run:
             log.info(
                 "dry-run: would label %s as %s",
