@@ -129,9 +129,31 @@ class Finding(BaseModel):
     unavailable: bool = False
 
 
+class Kind(StrEnum):
+    """What a bad email most likely is. It never changes the score."""
+
+    PHISHING = "phishing"  # after a login, money, card details or an opened file
+    SPAM = "spam"  # unwanted advertising
+    UNSURE = "unsure"  # it looks bad, but the signs don't say which
+
+
 class Verdict(BaseModel):
     score: int  # 0-100
     level: Level
     findings: list[Finding]
     # True when some checks were unavailable, so the email should be re-checked later.
     partial: bool = False
+
+    @property
+    def kind(self) -> Kind | None:
+        """Likely phishing or spam, or None when the email looks fine."""
+        from phishanalyzer.kinds import kind_of
+
+        return kind_of(self.findings, self.level)
+
+    @property
+    def kind_reasons(self) -> list[str]:
+        """The signals behind the kind, strongest first."""
+        from phishanalyzer.kinds import reasons_for
+
+        return reasons_for(self.findings, self.kind)

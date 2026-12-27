@@ -24,7 +24,7 @@ from phishanalyzer.cleanup import delete_everything, saved_places
 from phishanalyzer.config import Settings
 from phishanalyzer.config import load_settings as read_settings
 from phishanalyzer.intel import Intel
-from phishanalyzer.models import Level
+from phishanalyzer.models import Kind, Level
 from phishanalyzer.parsing import parse_file, parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.providers import (
@@ -75,6 +75,11 @@ _LEVEL_STYLE = {
     Level.HIGH: "red",
     Level.CRITICAL: "bold white on red",
 }
+_KIND_WORDS = {
+    Kind.PHISHING: "likely phishing",
+    Kind.SPAM: "likely spam",
+    Kind.UNSURE: "could be spam or phishing",
+}
 
 
 @app.command("scan-eml")
@@ -115,6 +120,8 @@ def scan_eml(
                 "file": str(path),
                 "subject": email.subject,
                 "from": email.from_addr,
+                # likely phishing or spam, or null when the email looks fine
+                "kind": verdict.kind,
                 **verdict.model_dump(mode="json"),
             }
             for path, email, verdict in results
@@ -134,6 +141,7 @@ def scan_eml(
         console.print(f"[dim]Subject:[/] {email.subject}")
         console.print(
             f"[dim]Verdict:[/] [{style}] {verdict.level.upper()} [/] score {verdict.score}/100"
+            + (f"  {_KIND_WORDS[verdict.kind]}" if verdict.kind else "")
             + ("  [yellow](partial: some checks unavailable)[/]" if verdict.partial else "")
         )
         table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)

@@ -225,6 +225,14 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .tech > summary { padding: 16px 0; cursor: pointer; font-weight: 500; font-size: 16px; }
 .tech > .stack > * { margin-top: 16px; }
 
+/* --- sender checks ------------------------------------------------------------------------- */
+.sender-checks p { margin: 2px 0; max-width: 70ch; }
+/* the word says the result, the color only helps */
+.check-result { display: inline-block; margin-left: 8px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 13px; font-weight: 500; }
+.check-result.ok { border-color: var(--brand); }
+.check-result.bad { border-color: var(--danger); color: var(--danger); }
+.check-result.warn { border-style: dashed; }
+
 /* --- first run setup ----------------------------------------------------------------------- */
 .setup .btn.primary:hover { text-decoration: none; }
 .promises { padding-left: 20px; margin: 20px 0 28px; }

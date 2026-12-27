@@ -37,6 +37,7 @@ from phishanalyzer.web.security import (
     csrf_ok,
     new_csrf_token,
 )
+from phishanalyzer.web.sender_checks import sender_checks
 from phishanalyzer.web.setup import MailboxSetup, save_choices
 
 log = logging.getLogger(__name__)
@@ -325,7 +326,8 @@ def create_app(services: Services) -> FastAPI:
         if row is None:
             raise HTTPException(404, "No such email")
         scored = [f for f in row.findings if f.get("points", 0) > 0 or f.get("force_critical")]
-        other = [f for f in row.findings if f not in scored]
+        # the raw sender results have their own card, so leave them out of this list
+        other = [f for f in row.findings if f not in scored and f.get("signal") != "auth.checks"]
         return page(
             request,
             "email.html",
@@ -335,6 +337,7 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
+            auth_checks=sender_checks(row.findings),
             scan_allowed=upload_mode() != "never",
             scored=scored,
             other=other,

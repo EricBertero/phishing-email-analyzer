@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from phishanalyzer.analyzers.adverts import AdvertAnalyzer
 from phishanalyzer.analyzers.antivirus import AntivirusAnalyzer
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
@@ -45,6 +46,7 @@ def offline_analyzers(
         ContentAnalyzer(),
         FraudAnalyzer(),
         LureAnalyzer(),
+        AdvertAnalyzer(),
         UrlAnalyzer(),
         LinkBrandAnalyzer(lists),
         AttachmentAnalyzer(),
@@ -99,6 +101,7 @@ def build_analyzers(
 
 __all__ = [
     "AbuseIpdbAnalyzer",
+    "AdvertAnalyzer",
     "Analyzer",
     "AttachmentAnalyzer",
     "AuthAnalyzer",

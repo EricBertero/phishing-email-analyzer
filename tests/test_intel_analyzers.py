@@ -265,6 +265,7 @@ def test_build_analyzers_only_enables_configured_services():
         "content",
         "fraud",
         "lures",
+        "adverts",
         "urls",
         "link_brands",
         "attachments",

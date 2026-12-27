@@ -21,7 +21,7 @@
   <div class="mail-main">
     <a class="subject" href="/emails/{{ item.id }}">{{ item.subject or "(no subject)" }}</a>
     <div class="sender">{% if item.sender %}<bdi>{{ item.sender }}</bdi>, {% endif %}{{ item.address }}</div>
-    <div><strong class="mail-word">{{ item.x.word }}.</strong> {% if item.x.kind != "fine" %}{{ item.reason }}{% endif %}</div>
+    <div><strong class="mail-word">{{ item.x.word }}.</strong> {% if item.x.threat %}{{ item.x.threat }}. {% endif %}{% if item.x.kind != "fine" %}{{ item.reason }}{% endif %}</div>
     <div class="small muted" title="{{ item.scanned_at | stamp }}">{{ item.scanned_at | ago }}{% if item.uploaded %} &middot; from a file you checked{% endif %}</div>
   </div>
   {% if action %}<a class="btn" href="/emails/{{ item.id }}">See what to do<span class="visually-hidden">: {{ item.subject }}</span></a>{% endif %}
