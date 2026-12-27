@@ -353,25 +353,28 @@ def create_app(services: Services) -> FastAPI:
         row = store.get_row_by_id(row_id)
         if row is None:
             raise HTTPException(404, "No such email")
-        # a second click after it worked is not an error
-        if row.restored:
-            return back(f"/emails/{row_id}", "restored")
-        if not can_restore(row):
-            return back(f"/emails/{row_id}", "no-mailbox")
         scanner = services.scanner
+        if scanner is None:
+            return back(f"/emails/{row_id}", "no-mailbox")
+        # one move at a time, so the checker can't move it out while we bring it back
         async with scanner.moving:
-            # mark it first, so it can't be moved out again even if the app closes now
-            store.mark_restored(row_id)
+            # read it again, another click may have finished while we waited
+            row = store.get_row_by_id(row_id)
+            # a second click after it worked is not an error
+            if row.restored:
+                return back(f"/emails/{row_id}", "restored")
+            if not can_restore(row):
+                return back(f"/emails/{row_id}", "no-mailbox")
             try:
                 await asyncio.to_thread(scanner.provider.restore, row.provider_id)
-            except ProviderError as exc:
-                # it didn't move, so take the mark off again
-                store.mark_restored(row_id, False)
-                if isinstance(exc, MessageGone):
-                    return back(f"/emails/{row_id}", "gone")
-                return back(
-                    f"/emails/{row_id}", "auth" if isinstance(exc, AuthRequired) else "mailbox"
-                )
+            except MessageGone:
+                return back(f"/emails/{row_id}", "gone")
+            except AuthRequired:
+                return back(f"/emails/{row_id}", "auth")
+            except ProviderError:
+                return back(f"/emails/{row_id}", "mailbox")
+            # only mark it once it really moved, so a failure keeps the button
+            store.mark_restored(row_id)
         return back(f"/emails/{row_id}", "restored")
 
     @app.post("/emails/{row_id}/rescan")
