@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -137,6 +138,22 @@ class AiSummary(BaseModel):
     max_excerpt_chars: int = Field(default=1500, ge=0, le=10_000)
 
 
+# The free plans behind these keys don't allow commercial use (see docs/THREAT_INTEL.md), so they
+# stay off in the installed app, which is the version we sell
+NON_COMMERCIAL = (
+    "urlhaus_auth_key",
+    "virustotal_api_key",
+    "hybrid_analysis_api_key",
+    "abuseipdb_api_key",
+    "spamhaus_dqs_key",
+)
+
+
+def is_installed_app() -> bool:
+    """True in the packed Windows program. PyInstaller sets this, a config file can't."""
+    return bool(getattr(sys, "frozen", False))
+
+
 class Secrets(BaseSettings):
     """API keys. All optional: a missing key disables that integration."""
 
@@ -181,15 +198,26 @@ class Settings(BaseModel):
         """Which external integrations are enabled (have a key / URL set)."""
         integrations = {
             name.removesuffix("_api_key").removesuffix("_auth_key").removesuffix("_key"): (
-                value is not None and bool(value.get_secret_value())
+                self.secret(name) is not None
             )
-            for name, value in self.secrets
+            for name, _ in self.secrets
         }
         integrations["rspamd"] = bool(self.intel.rspamd_url)
         return integrations
 
     def secret(self, name: str) -> str | None:
-        """Value of an API key from Secrets, or None when unset/empty."""
+        """Value of an API key from Secrets, or None when unset, empty or not allowed."""
+        if name in NON_COMMERCIAL and is_installed_app():
+            return None
+        return self._saved_key(name)
+
+    def ignored_keys(self) -> list[str]:
+        """Keys the user filled in that this version may not use."""
+        if not is_installed_app():
+            return []
+        return [name for name in NON_COMMERCIAL if self._saved_key(name)]
+
+    def _saved_key(self, name: str) -> str | None:
         value: SecretStr | None = getattr(self.secrets, name)
         return value.get_secret_value() or None if value is not None else None
 

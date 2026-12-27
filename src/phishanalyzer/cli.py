@@ -664,6 +664,11 @@ def doctor(config_path: ConfigOption = None) -> None:
             await intel.aclose()
 
     enabled, results = asyncio.run(main())
+    if ignored := settings.ignored_keys():
+        typer.echo(
+            "Off in the installed app, their free plans are for personal use only: "
+            + ", ".join(ignored)
+        )
     if not enabled:
         typer.echo("No threat-intel services configured. Add API keys to .env (see .env.example).")
         return

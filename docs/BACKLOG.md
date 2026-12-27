@@ -84,7 +84,7 @@ Made by Eric on 2026-12-27.
 
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
-| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | todo |
+| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | done |
 | 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | Engineering | todo |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
 | 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |

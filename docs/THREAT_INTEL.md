@@ -96,6 +96,9 @@ measured on real mail yet.
 
 ## Don't ship
 
+The services with a key below are switched off in the installed app, even if someone fills in a key.
+They still work for people who run the code themselves. The list is `NON_COMMERCIAL` in `config.py`.
+
 | Source | Why |
 |---|---|
 | [PhishIndex](https://github.com/PhishIndex/phishindex-blocklist) | It says MIT, but it copies in PhishTank and URLAbuse data. [URLAbuse becomes non-commercial on 2027-01-01](https://urlabuse.com/terms.html). I couldn't read PhishTank's terms |

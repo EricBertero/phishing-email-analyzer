@@ -154,7 +154,8 @@ downloaded to `data/lists`, refreshed when mail is checked, and compared on your
 out. Turn them off with `intel.blocklists: false`. Sources and terms are in
 [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
 
-The services below are optional and free for personal use. Add the keys you have to `.env`
+The services below are optional and free for personal use. They only work when you run the code
+yourself: the installed Windows app never uses them, because their free plans don't allow it. Add the keys you have to `.env`
 (see `.env.example`), then check everything:
 
 ```bash
