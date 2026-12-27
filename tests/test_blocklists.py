@@ -6,6 +6,7 @@
 
 import asyncio
 import hashlib
+import time
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ import respx
 from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers import build_analyzers
-from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer
+from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer, link_host
 from phishanalyzer.config import Secrets, Settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.intel.base import IntelUnavailable, MemoryCache
@@ -207,6 +208,98 @@ def test_emails_scanned_together_share_one_download(tmp_path):
     assert route.call_count == 1
 
 
+@respx.mock
+def test_list_that_never_changes_any_more_is_unavailable(tmp_path):
+    # the server still answers, but nobody updates the list
+    respx.get(URL).respond(200, text="bad.example\n")
+    clock = Clock()
+    src = source(max_unchanged_seconds=48 * HOUR)
+    load(tmp_path, clock, src)
+    for _ in range(3):
+        clock.now += 15 * HOUR
+        assert load(tmp_path, clock, src) == {"bad.example"}
+    clock.now += 15 * HOUR
+    with pytest.raises(IntelUnavailable, match="not been updated"):
+        load(tmp_path, clock, src)
+
+
+@respx.mock
+def test_list_that_lost_most_of_its_entries_does_not_replace_the_good_copy(tmp_path):
+    full = "".join(f"site{i}.example\n" for i in range(10))
+    respx.get(URL).side_effect = [
+        httpx.Response(200, text=full),
+        httpx.Response(200, text=full[:40]),
+    ]
+    clock = Clock()
+    load(tmp_path, clock)
+    clock.now += 2 * HOUR
+    assert len(load(tmp_path, clock)) == 10
+
+
+@respx.mock
+def test_server_that_refused_us_is_left_alone_after_a_restart(tmp_path):
+    # Spamhaus blocks computers that download too often
+    route = respx.get(URL).respond(429)
+    clock = Clock()
+    for _ in range(3):
+        with pytest.raises(IntelUnavailable):
+            load(tmp_path, clock)
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_failed_connection_is_tried_again_after_a_restart(tmp_path):
+    respx.get(URL).side_effect = [
+        httpx.ConnectError("no internet"),
+        httpx.Response(200, text="a.b"),
+    ]
+    clock = Clock()
+    with pytest.raises(IntelUnavailable):
+        load(tmp_path, clock)
+    assert load(tmp_path, clock) == {"a.b"}
+
+
+@respx.mock
+def test_list_still_works_when_the_folder_cannot_be_written(tmp_path):
+    respx.get(URL).respond(200, text="bad.example\n")
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder")
+    assert load(blocked) == {"bad.example"}
+
+
+@respx.mock
+@pytest.mark.parametrize("field", ['"etag": [1]', '"confirmed_at": NaN', '"changed_at": "x"'])
+def test_damaged_details_file_does_not_break_the_list(tmp_path, field):
+    respx.get(URL).respond(200, text="bad.example\n")
+    clock = Clock()
+    load(tmp_path, clock)
+    (tmp_path / "test_list.json").write_text(
+        f'{{"confirmed_at": {clock.now}, "changed_at": {clock.now}, {field}}}'
+    )
+    clock.now += 2 * HOUR
+    assert load(tmp_path, clock) == {"bad.example"}
+
+
+def test_slow_server_does_not_hold_up_the_scan(tmp_path, monkeypatch):
+    monkeypatch.setattr("phishanalyzer.intel.blocklists.FIRST_DOWNLOAD_SECONDS", 0.05)
+
+    async def drip(request):
+        await asyncio.sleep(30)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(drip)) as http:
+            with pytest.raises(IntelUnavailable):
+                await Blocklists(http, tmp_path, [source()], clock=Clock()).entries("test_list")
+
+    asyncio.run(asyncio.wait_for(go(), timeout=5))
+
+
+def test_parse_networks_survives_hostile_lines():
+    # a range covering most of the internet would flag every sender
+    text = "[" * 200_000 + '\n{"cidr":"0.0.0.0/0"}\n{"cidr":"::/0"}\n{"cidr":"203.0.113.0/24"}\n'
+    assert [str(n) for n in parse_networks(text)] == ["203.0.113.0/24"]
+
+
 # --- Scoring the matches --------------------------------------------------------------------
 
 
@@ -235,6 +328,43 @@ def check(email, **lists):
 def test_link_on_a_subdomain_of_a_listed_domain_is_flagged():
     email = make_email(text="Pay at https://login.bad.test/x")
     assert signals(check(email, domains="bad.test")) == {"urls.phishing_list"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://b%61d.test/",
+        "https://bad\u3002test/",
+        "https://\uff42\uff41\uff44.test/",
+        "https://ba\u00add.test/",
+        "https://bad.test\\@good.example/",
+        "https://user@BAD.test.:443/",
+    ],
+)
+def test_link_written_in_a_tricky_way_is_still_matched(url):
+    # browsers open bad.test for every one of these
+    email = make_email(html=f'<a href="{url}">x</a>')
+    assert "urls.phishing_list" in signals(check(email, domains="bad.test"))
+
+
+def test_link_with_too_few_slashes_still_has_a_host():
+    assert link_host("https:/bad.test/") == "bad.test"
+
+
+def test_international_domains_match_their_listed_form():
+    email = make_email(
+        html='<a href="https://b\u0131tpanda.test/">x</a>',
+        headers=[("Reply-To", "a@b\u00fccher.test")],
+    )
+    found = check(email, domains="xn--btpanda-rfb.test\nxn--bcher-kva.test")
+    assert signals(found) == {"urls.phishing_list", "reputation.sender_phishing_list"}
+
+
+def test_endless_host_name_does_not_freeze_the_scan():
+    email = make_email(html=f'<a href="https://{"a." * 200_000}bad.test/">x</a>')
+    start = time.monotonic()
+    check(email, domains="bad.test")
+    assert time.monotonic() - start < 2
 
 
 def test_link_match_alone_scores_suspicious_but_never_forces_critical(settings):
@@ -271,6 +401,13 @@ def test_known_malware_attachment_is_flagged():
 def test_sender_ip_inside_a_criminal_network_is_flagged():
     # 52.10.20.30 is the sending server in make_email
     found = check(make_email(), networks='{"cidr":"52.10.20.0/24","sblid":"SBL1"}')
+    assert signals(found) == {"reputation.ip_drop_listed"}
+
+
+def test_ipv4_address_written_as_ipv6_is_matched():
+    email = make_email()
+    email.sender_ip = "::ffff:52.10.20.30"
+    found = check(email, networks='{"cidr":"52.10.20.0/24"}')
     assert signals(found) == {"reputation.ip_drop_listed"}
 
 

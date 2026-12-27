@@ -67,7 +67,7 @@ so run `phish doctor` with it turned on first.
 - A list match adds points. It doesn't force Critical by itself, because lists have mistakes.
 - A listed domain also covers its subdomains, never the domain above it or a shared ending such
   as `web.app`.
-- If a list is too old or fails to download, mark the verdict partial. A new download that looks
-  far too short is thrown away and the old copy stays.
-- Ship each list's license text and credit with the app. The credits are in `SOURCES` in
-  `intel/blocklists.py`.
+- If a list is too old, stops being updated or has no copy, mark the verdict partial. A new
+  download with less than half the entries is thrown away and the old copy stays.
+- Before the first sale, ship each list's license text and credit with the app. Today only the
+  credits are there, in `SOURCES` in `intel/blocklists.py`.

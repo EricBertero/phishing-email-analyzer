@@ -11,6 +11,8 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import logging
+import math
 import os
 import re
 import time
@@ -27,6 +29,13 @@ HOUR = 3600
 DAY = 24 * HOUR
 # wait this long before trying again after a failed download
 RETRY_SECONDS = 15 * 60
+# most time one download may take, shorter when there is a saved copy to use instead
+FIRST_DOWNLOAD_SECONDS = 60
+REFRESH_SECONDS = 20
+# the widest network we accept, a wider one would flag a big part of the internet
+MIN_PREFIX = {4: 8, 6: 16}
+
+log = logging.getLogger(__name__)
 
 SHA256 = re.compile(r"[0-9a-f]{64}")
 EMPTY_FILE = hashlib.sha256(b"").hexdigest()
@@ -64,9 +73,10 @@ def parse_networks(text: str) -> list[Any]:
         try:
             # the last line of the file is metadata and has no cidr
             cidr = json.loads(line).get("cidr")
-            if cidr:
-                networks.append(ipaddress.ip_network(cidr))
-        except (ValueError, AttributeError):
+            network = ipaddress.ip_network(cidr) if cidr else None
+            if network and network.prefixlen >= MIN_PREFIX[network.version]:
+                networks.append(network)
+        except (ValueError, AttributeError, RecursionError):
             # skip a broken line, min_entries catches a file that is all broken
             continue
     return networks
@@ -85,6 +95,8 @@ class ListSource:
     refresh_seconds: float
     # a copy older than this is not trusted any more
     max_age_seconds: float
+    # a list that stays exactly the same for this long is probably abandoned
+    max_unchanged_seconds: float = 90 * DAY
     terms: str = ""
     credit: str = ""
     max_bytes: int = 50_000_000
@@ -99,6 +111,7 @@ SOURCES = [
         min_entries=5_000,
         refresh_seconds=HOUR,
         max_age_seconds=3 * DAY,
+        max_unchanged_seconds=7 * DAY,
         terms="https://cert.pl/en/warning-list/",
         credit="Warning List, CERT Polska",
     ),
@@ -110,6 +123,7 @@ SOURCES = [
         min_entries=5_000,
         refresh_seconds=DAY,
         max_age_seconds=30 * DAY,
+        max_unchanged_seconds=180 * DAY,
         terms="https://github.com/MicroHealthLLC/threat-signatures/blob/main/dist/NOTICE.md",
         credit="Copyright (c) ESET spol. s r.o. (BSD-2-Clause); Cisco Talos (CC0-1.0); "
         "collected by MicroHealth, LLC",
@@ -145,6 +159,9 @@ class _Loaded:
     entries: Collection[Any] | None = None
     # last time the server confirmed this copy is current
     confirmed_at: float = 0.0
+    # last time the content was different from the copy before it
+    changed_at: float = 0.0
+    digest: str | None = None
     # do not contact the server before this time
     next_try: float = 0.0
     # headers that let the server answer "nothing changed"
@@ -181,23 +198,38 @@ class Blocklists:
                 state = self._state[name] = await asyncio.to_thread(self._read, source)
             if self._clock() >= state.next_try:
                 await self._refresh(source, state)
-            age = self._clock() - state.confirmed_at
-            if state.entries is None or age > source.max_age_seconds:
+            if not self._recent(source, state):
                 raise IntelUnavailable(f"{name}: no recent copy ({state.error})")
+            if self._clock() - state.changed_at > source.max_unchanged_seconds:
+                raise IntelUnavailable(f"{name}: the list has not been updated for too long")
             return state.entries
+
+    def _recent(self, source: ListSource, state: _Loaded) -> bool:
+        """True if we have a copy that is new enough to trust."""
+        age = self._clock() - state.confirmed_at
+        return state.entries is not None and age <= source.max_age_seconds
 
     async def _refresh(self, source: ListSource, state: _Loaded) -> None:
         """Get a new version. A failure keeps the copy we already have."""
+        limit = REFRESH_SECONDS if self._recent(source, state) else FIRST_DOWNLOAD_SECONDS
         try:
-            await self._download(source, state)
-        except (httpx.HTTPError, IntelUnavailable, OSError) as exc:
+            async with asyncio.timeout(limit):
+                body = await self._download(source, state)
+        except Exception as exc:
+            # whatever is wrong with this list, the other checks must go on
             state.error = str(exc) or type(exc).__name__
             state.next_try = self._clock() + RETRY_SECONDS
+            log.warning("Threat list %s was not refreshed: %s", source.name, state.error)
+            # the server did answer, so remember to leave it alone even after a restart
+            if isinstance(exc, IntelUnavailable):
+                await asyncio.to_thread(self._save, source, state, None, state.next_try)
             return
         state.confirmed_at = self._clock()
         state.next_try = state.confirmed_at + source.refresh_seconds
+        await asyncio.to_thread(self._save, source, state, body)
 
-    async def _download(self, source: ListSource, state: _Loaded) -> None:
+    async def _download(self, source: ListSource, state: _Loaded) -> bytes | None:
+        """The new file, or None if the server says nothing changed."""
         headers = {}
         # only ask "did it change" when we have a copy to fall back on
         if state.entries is not None:
@@ -207,9 +239,7 @@ class Blocklists:
                 headers["If-Modified-Since"] = state.last_modified
         async with self.http.stream("GET", source.url, headers=headers) as response:
             if response.status_code == 304 and state.entries is not None:
-                # nothing changed, so only write down that we checked
-                await asyncio.to_thread(self._write_meta, source, state)
-                return
+                return None
             if response.status_code != 200:
                 raise IntelUnavailable(f"HTTP {response.status_code}")
             body = bytearray()
@@ -220,10 +250,16 @@ class Blocklists:
                     raise IntelUnavailable("download too large")
         # reading a big list takes a moment, so do it outside the main loop
         entries = await asyncio.to_thread(self._parse, source, bytes(body))
+        # half the list gone at once is a cut off file, not a real update
+        if self._recent(source, state) and len(entries) < len(state.entries) / 2:
+            raise IntelUnavailable(f"shrank from {len(state.entries)} to {len(entries)} entries")
+        digest = hashlib.sha256(body).hexdigest()
+        if digest != state.digest:
+            state.digest, state.changed_at = digest, self._clock()
         state.entries = entries
         state.etag = response.headers.get("ETag")
         state.last_modified = response.headers.get("Last-Modified")
-        await asyncio.to_thread(self._write, source, state, bytes(body))
+        return bytes(body)
 
     def _parse(self, source: ListSource, body: bytes) -> Collection[Any]:
         entries = source.parse(body.decode("utf-8", errors="replace"))
@@ -239,39 +275,54 @@ class Blocklists:
 
     def _read(self, source: ListSource) -> _Loaded:
         body_path, meta_path = self._paths(source)
+        state = _Loaded()
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            confirmed = float(meta["confirmed_at"])
-            state = _Loaded(
-                entries=self._parse(source, body_path.read_bytes()),
-                confirmed_at=confirmed,
-                next_try=confirmed + source.refresh_seconds,
-                etag=meta.get("etag"),
-                last_modified=meta.get("last_modified"),
-            )
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IntelUnavailable):
+            if not isinstance(meta, dict):
+                return state
+        except (OSError, ValueError, RecursionError):
             # no copy yet or a damaged one: start over with a download
-            return _Loaded()
-        # a time in the future means the computer clock was wrong, so check again now
-        if confirmed > self._clock():
-            state.confirmed_at = state.next_try = 0.0
+            return state
+        # the server refused us before the app was restarted, so keep waiting
+        state.next_try = min(_past_time(meta, "retry_after"), self._clock() + RETRY_SECONDS)
+        try:
+            body = body_path.read_bytes()
+            state.entries = self._parse(source, body)
+        except (OSError, IntelUnavailable):
+            return state
+        state.digest = hashlib.sha256(body).hexdigest()
+        # a time in the future means the clock was wrong or the file is damaged, so check again
+        confirmed = _past_time(meta, "confirmed_at", self._clock())
+        state.confirmed_at = confirmed
+        state.changed_at = _past_time(meta, "changed_at", self._clock()) or confirmed
+        state.next_try = max(state.next_try, confirmed + source.refresh_seconds)
+        state.etag = _text(meta, "etag")
+        state.last_modified = _text(meta, "last_modified")
         return state
 
-    def _write(self, source: ListSource, state: _Loaded, body: bytes) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self._replace(self._paths(source)[0], body)
-        self._write_meta(source, state)
-
-    def _write_meta(self, source: ListSource, state: _Loaded) -> None:
+    def _save(
+        self, source: ListSource, state: _Loaded, body: bytes | None, retry_after: float = 0.0
+    ) -> None:
+        """Save the details, and the list too if there is a new one."""
         meta = {
             "url": source.url,
             "terms": source.terms,
             "credit": source.credit,
-            "confirmed_at": self._clock(),
+            "confirmed_at": state.confirmed_at,
+            "changed_at": state.changed_at,
+            "retry_after": retry_after,
             "etag": state.etag,
             "last_modified": state.last_modified,
         }
-        self._replace(self._paths(source)[1], json.dumps(meta, indent=2).encode())
+        body_path, meta_path = self._paths(source)
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            if body is not None:
+                self._replace(body_path, body)
+            self._replace(meta_path, json.dumps(meta, indent=2).encode())
+        except OSError as exc:
+            # the copy in memory still works until the app closes
+            log.warning("Could not save threat list %s: %s", source.name, exc)
 
     @staticmethod
     def _replace(path: Path, data: bytes) -> None:
@@ -279,3 +330,16 @@ class Blocklists:
         temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         temp.write_bytes(data)
         temp.replace(path)
+
+
+def _past_time(meta: dict[str, Any], key: str, now: float = math.inf) -> float:
+    """A saved time, or 0 if it is missing, damaged or later than now."""
+    value = meta.get(key)
+    if not isinstance(value, int | float) or not math.isfinite(value) or value > now:
+        return 0.0
+    return float(value)
+
+
+def _text(meta: dict[str, Any], key: str) -> str | None:
+    value = meta.get(key)
+    return value if isinstance(value, str) else None

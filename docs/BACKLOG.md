@@ -49,7 +49,7 @@ Made by Eric on 2026-12-27.
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | todo |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory and without uploading it. The EICAR test file is flagged. | Threat intel | todo |
-| 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded on a schedule and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
+| 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
 
 ## Phase 2: safe to use every day
 
