@@ -68,6 +68,29 @@ def wait_for(setup, state):
     raise AssertionError(f"still {setup.state}")
 
 
+@pytest.mark.parametrize("restarted", [False, True])
+def test_emails_of_an_earlier_account_disappear_at_the_sign_in(make, settings, restarted):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    store = services.store
+    email = make_email(subject="Salary talks")
+    email.provider_id = "m1"
+    row = store.save_result(
+        "outlook:boss@example.com", email, Verdict(score=0, level=Level.CLEAN, findings=[])
+    )
+    store.set_current_mailbox("outlook:boss@example.com")
+    if restarted:
+        # they closed the app between the two steps
+        setup.resume(FakeProvider())
+        client = TestClient(create_app(services), base_url="http://127.0.0.1:8000")
+    else:
+        assert client.get(f"/emails/{row.id}").status_code == 200
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
+        wait_for(setup, "signed_in")
+    assert client.get(f"/emails/{row.id}").status_code == 404
+    assert "Salary" not in client.get("/emails").text
+
+
 def test_first_run_opens_the_setup_screen(make):
     _, _, client = make(lambda s, interactive: FakeProvider())
     home = client.get("/", follow_redirects=False)
@@ -219,26 +242,3 @@ def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
     monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(1))
     assert CliRunner().invoke(cli.app, ["run"]).exit_code == 0
     assert waited == [1] and served == [1]
-
-
-@pytest.mark.parametrize("restarted", [False, True])
-def test_emails_of_an_earlier_account_disappear_at_the_sign_in(make, settings, restarted):
-    settings.paths.gmail_credentials.write_text("{}")
-    setup, services, client = make(lambda s, interactive: FakeProvider())
-    store = services.store
-    email = make_email(subject="Salary talks")
-    email.provider_id = "m1"
-    row = store.save_result(
-        "outlook:boss@example.com", email, Verdict(score=0, level=Level.CLEAN, findings=[])
-    )
-    store.set_current_mailbox("outlook:boss@example.com")
-    if restarted:
-        # they closed the app between the two steps
-        setup.resume(FakeProvider())
-        client = TestClient(create_app(services), base_url="http://127.0.0.1:8000")
-    else:
-        assert client.get(f"/emails/{row.id}").status_code == 200
-        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
-        wait_for(setup, "signed_in")
-    assert client.get(f"/emails/{row.id}").status_code == 404
-    assert "Salary" not in client.get("/emails").text
