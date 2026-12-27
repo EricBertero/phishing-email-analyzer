@@ -22,6 +22,9 @@ from phishanalyzer.intel.blocklists import Blocklists
 from phishanalyzer.intel.psbl import PsblClient
 from phishanalyzer.models import Email, Finding, Severity
 
+# this moved to domains.py, and other checks still import it from here under its old name
+link_host = hostname_of_url
+
 
 def listed_parent(host: str, domains) -> str | None:
     """The list entry that covers this host: the host itself or a domain above it."""
