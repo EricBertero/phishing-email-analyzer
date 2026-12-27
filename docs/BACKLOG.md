@@ -1,6 +1,7 @@
 # Backlog
 
-Ordered by priority. Work from the top. `PROCESS.md` says how items get picked.
+Ordered by priority. Each owner works from the top of their own items. `PROCESS.md` says how
+items get picked, and `TEAM.md` says who the owners are.
 
 Status is `todo`, `done`, `needs Eric` or `parked`. IDs never change, so they aren't always in
 order.
@@ -30,60 +31,62 @@ Made by Eric on 2026-12-27.
 | D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, so an installed app may avoid it. Google has to confirm that. |
 | D2 | New project, the hackathon code is only a starting point | Item 32 removes what's left of the old code. |
 | D3 | Free, reputable threat intel | Sources are picked in [THREAT_INTEL.md](THREAT_INTEL.md). Items 29 to 31 build it. |
-| D4 | Private repo | CodeQL needs a paid plan on private repos, so it only runs while the repo is public. Bandit and pip-audit still run. |
+| D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. If it goes private, CodeQL skips itself. |
 
 ## Phase 1: detection you can trust
 
-| ID | Item | Done when | Status |
-|---|---|---|---|
-| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | todo |
-| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | todo |
-| 29 | Phishing lists that work offline | Phishing.Database and PhishIndex are downloaded on a schedule and checked locally, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | todo |
-| 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | todo |
-| 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | todo |
-| 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | todo |
-| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | todo |
-| 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | todo |
-| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | todo |
-| 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | todo |
-| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | todo |
+| ID | Item | Done when | Owner | Status |
+|---|---|---|---|---|
+| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | todo |
+| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | todo |
+| 29 | Phishing lists that work offline | Phishing.Database and PhishIndex are downloaded on a schedule and checked locally, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | Threat intel | todo |
+| 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | Threat intel | todo |
+| 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
+| 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | todo |
+| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | todo |
+| 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | todo |
+| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
+| 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
+| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
-| ID | Item | Done when | Status |
-|---|---|---|---|
-| 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | todo |
-| 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | todo |
-| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | todo |
-| 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | todo |
-| 12 | Separate data per mailbox | Results and the Gmail position are stored per account. Today they're stored per provider, so switching Gmail accounts reuses the old account's position. | todo |
-| 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | todo |
-| 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | todo |
-| 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | todo |
-| 16 | Fixed library versions | A lock file makes every install and release use the same versions. | todo |
-| 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | needs Eric |
+| ID | Item | Done when | Owner | Status |
+|---|---|---|---|---|
+| 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | Engineering | todo |
+| 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
+| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
+| 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | todo |
+| 12 | Separate data per mailbox | Results and the Gmail position are stored per account. Today they're stored per provider, so switching Gmail accounts reuses the old account's position. | Engineering | todo |
+| 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | todo |
+| 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | todo |
+| 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
+| 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
+| 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |
 
 ## Phase 3: ready to sell
 
-| ID | Item | Done when | Status |
-|---|---|---|---|
-| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | todo |
-| 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | todo |
-| 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | todo |
-| 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | todo |
-| 18 | Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. Needs item 12. | todo |
-| 20 | Alerts | The user gets a message when a Critical email arrives. | todo |
-| 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | needs Eric |
-| 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | needs Eric |
-| 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | needs Eric |
+| ID | Item | Done when | Owner | Status |
+|---|---|---|---|---|
+| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | todo |
+| 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | Engineering | todo |
+| 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
+| 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
+| 18 | Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. Needs item 12. | Engineering | todo |
+| 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |
+| 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | Engineering | needs Eric |
+| 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
+| 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
+| 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
+| 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | todo |
 
 ## Parked: only for a hosted version
 
-| ID | Item | Done when | Status |
-|---|---|---|---|
-| 21 | Accounts and login | Sign-in with two-factor, and each customer sees only their own data. | parked |
-| 22 | Server database and job queue | Many mailboxes scan at once on PostgreSQL. | parked |
-| 23 | Business admin view | An admin sees all company mailboxes and sets the rules. Needs item 21. | parked |
-| 24 | Deployment, backups and monitoring | A merge deploys to staging, and Eric approves production. | parked |
-| 25 | Billing | Customers can subscribe, change plan and cancel. | parked |
-| 28 | Google security assessment | Passed and scheduled yearly. | parked |
+| ID | Item | Done when | Owner | Status |
+|---|---|---|---|---|
+| 21 | Accounts and login | Sign-in with two-factor, and each customer sees only their own data. | Engineering | parked |
+| 22 | Server database and job queue | Many mailboxes scan at once on PostgreSQL. | Engineering | parked |
+| 23 | Business admin view | An admin sees all company mailboxes and sets the rules. Needs item 21. | Engineering | parked |
+| 24 | Deployment, backups and monitoring | A merge deploys to staging, and Eric approves production. | Engineering | parked |
+| 25 | Billing | Customers can subscribe, change plan and cancel. | Engineering | parked |
+| 28 | Google security assessment | Passed and scheduled yearly. | Engineering | parked |

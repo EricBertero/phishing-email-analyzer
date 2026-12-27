@@ -1,22 +1,26 @@
 # How this gets built
 
-Claude does the building. Eric approves every merge. Nothing reaches `main` or gets released
-without that approval.
+Agents do the building and Eric approves every merge. Nothing reaches `main` or gets released
+without that approval. [TEAM.md](TEAM.md) says who owns what.
 
 ## One work session
 
-1. Look for an open pull request from an earlier session. If there is one, fix its failing
-   checks and review comments, then stop. Only one backlog pull request is open at a time.
-2. Otherwise take the first item in `BACKLOG.md` with status `todo`. Skip `needs Eric`,
-   `parked` and any item that depends on unfinished work.
-3. Write a failing test for the item's "done when" line, then build until it passes.
+1. Look for your own open pull request. If there is one, fix its failing checks and review
+   comments, then stop. Each lead has at most one open.
+2. Otherwise take the first item in `BACKLOG.md` with your name on it and status `todo`. Skip
+   any item that depends on unfinished work.
+3. Start a branch from the latest `main`. Write a failing test for the item's "done when"
+   line, then build until it passes.
 4. Run the tests and ruff locally. For a dashboard change, open the page and look at it.
-5. Review the diff for bugs and for the rules in `CLAUDE.md`.
-6. In the same pull request, set the item to `done` and add anything new you found to the
-   backlog.
-7. Open the pull request. Say what changed, how it was checked, and what Eric should look at.
+5. If the change touches code, dependencies or workflows, have `security-reviewer` check it.
+   If it changes behavior, have `qa-tester` check it too. Fix what they find.
+6. In the same pull request, set the item to `done`. Edit only your own rows in the backlog,
+   and add new items at the end of their phase with the next free ID.
+7. Open the pull request. Say what changed, how it was checked, what the reviewers found, and
+   what Eric should look at.
 
-If nothing is available, say what's blocking the backlog and stop. Don't invent work.
+If `main` changed under you, merge it into your branch. If nothing is available, say what's
+blocking you and stop. Don't invent work.
 
 ## Checks on every pull request
 

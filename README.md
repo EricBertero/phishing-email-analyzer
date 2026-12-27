@@ -270,7 +270,8 @@ ruff check . && ruff format --check .
 
 What the product is for: [docs/PRODUCT.md](docs/PRODUCT.md). What's next:
 [docs/BACKLOG.md](docs/BACKLOG.md). How changes get built, checked and released:
-[docs/PROCESS.md](docs/PROCESS.md).
+[docs/PROCESS.md](docs/PROCESS.md). Who does what:
+[docs/TEAM.md](docs/TEAM.md).
 
 ## Credits
 

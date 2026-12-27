@@ -1,6 +1,7 @@
 # Working on this repo
 
 Read `docs/PROCESS.md` before starting work and `docs/BACKLOG.md` to see what's next.
+`docs/TEAM.md` says who owns which files. The agents are in `.claude/agents/`.
 
 ## Commands
 
