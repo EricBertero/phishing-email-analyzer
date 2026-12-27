@@ -14,6 +14,8 @@ outside services, listed below, and those do receive parts of an email.
 
 ## Access to your mailbox
 
+### Gmail
+
 You sign in with Google and allow the app to read your mail and change its labels. Google
 words this permission to also include sending mail. The app has no feature that sends or
 deletes mail. You can remove its access at any time at
@@ -23,6 +25,13 @@ The app's use of information received from Google APIs follows the
 [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
 including the Limited Use requirements.
 
+### Outlook and Microsoft 365
+
+You sign in with Microsoft and allow the app to read and change your mail. This permission
+doesn't allow sending. The app sets categories and, if you turn on quarantine, moves Critical
+mail to a "Phish Quarantine" folder. It has no feature that deletes mail. Remove its access in
+your Microsoft account's app permissions, or ask your company's administrator.
+
 ## What is saved on your computer
 
 | Saved | What's in it |
@@ -31,14 +40,14 @@ including the Limited Use requirements.
 | Reports, for Critical emails | The above, plus who the email was sent to, its links, attachment names and fingerprints, and its delivery details. An AI summary if you turned that on |
 | Lookup cache | Links, domains, IP addresses and attachment fingerprints that were checked, with the answers |
 | Sandbox queue | Attachment name, size and fingerprint, and the result |
-| Sign-in token and keys | What the app needs to reach your mailbox and any services you set up |
+| Sign-in token and keys | What the app needs to reach your mailbox and any services you set up. The Outlook token is encrypted on Windows, and readable only by your user elsewhere |
 
 The full message and its attachments are not saved. A file you upload to the dashboard is not
 kept, but its results are.
 
 The app also prints each scanned email's sender address and subject in its window.
 
-These files are not encrypted by the app. Anyone who can use your computer account may be able
+Apart from the Outlook token on Windows, these files are not encrypted by the app. Anyone who can use your computer account may be able
 to read them, and the dashboard has no password. It only accepts connections from your own
 computer.
 
@@ -71,8 +80,8 @@ Each service has its own privacy policy and terms, and may keep what it receives
 
 Results and reports stay until you delete them. The app doesn't delete old data by itself yet.
 To remove everything, close the app and delete its `data` and `reports` folders, the sign-in
-token file and your `.env` file, then remove the app's access in your Google account. Labels
-already added to your mail stay until you remove them in your mailbox.
+token file and your `.env` file, then remove the app's access in your Google or Microsoft
+account. Labels and categories already added to your mail stay until you remove them in your mailbox.
 
 ## Other people's information
 
@@ -92,4 +101,5 @@ payments or licences, this policy will be updated before that happens.
   Google's Limited Use rules, and what consent screen is needed.
 - No data processing agreement is drafted, because we receive no customer data. Confirm that
   is right.
-- Outlook support is not covered yet. Add Microsoft sign-in and permissions when it ships.
+- Check what Microsoft requires of an app that asks for access to mail.
+- Outlook support has never run on a real mailbox. Recheck this policy after it has.
