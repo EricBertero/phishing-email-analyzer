@@ -96,14 +96,19 @@ def test_corrupt_zip_does_not_crash():
     assert "attachments.type_mismatch" not in scan("broken.zip", b"PK\x03\x04garbage")
 
 
-def bare_part(content_type: str, data: bytes) -> Email:
+ISO = b"\x00" * 0x8001 + b"CD001" + b"\x00" * 100
+LNK = b"L\x00\x00\x00\x01\x14\x02\x00" + b"\x00" * 60
+
+
+def bare_part(content_type: str, data: bytes, headers: str = "") -> Email:
     """An email with one part that has no file name and isn't marked as an attachment."""
     body = base64.encodebytes(data).decode()
     raw = (
         "From: a@example.com\r\nMIME-Version: 1.0\r\n"
         'Content-Type: multipart/mixed; boundary="b"\r\n\r\n'
         "--b\r\nContent-Type: text/plain\r\n\r\nsee the file\r\n"
-        f"--b\r\nContent-Type: {content_type}\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        f"--b\r\nContent-Type: {content_type}\r\nContent-Transfer-Encoding: base64\r\n"
+        f"{headers}\r\n"
         f"{body}\r\n--b--\r\n"
     )
     return parse_message(raw.encode())
@@ -120,7 +125,13 @@ def bare_part(content_type: str, data: bytes) -> Email:
         # nothing in a script's content gives it away, but its type does
         ("text/javascript", b"alert(1)", "attachments.dangerous_type"),
         ("application/hta", b"<script>", "attachments.dangerous_type"),
-        ("image/svg+xml", b"<svg/>", "attachments.html"),
+        ("text/x-powershell", b"Get-Item", "attachments.dangerous_type"),
+        ("application/x-bat", b"echo hi", "attachments.dangerous_type"),
+        ("application/x-vbscript", b"MsgBox 1", "attachments.dangerous_type"),
+        ("text/plain", PE, "attachments.dangerous_type"),
+        ("application/x-cd-image", ISO, "attachments.dangerous_type"),
+        ("application/octet-stream", ISO, "attachments.dangerous_type"),
+        ("application/octet-stream", LNK, "attachments.dangerous_type"),
     ],
 )
 def test_files_without_a_name_are_checked(content_type, data, signal):
@@ -151,3 +162,47 @@ def test_type_counts_when_the_name_has_no_ending():
     raw = raw.replace(b"application/octet-stream", b"application/javascript")
     hits = signals(run(AttachmentAnalyzer(), parse_message(raw)))
     assert "attachments.dangerous_type" in hits
+
+
+@pytest.mark.parametrize(
+    ("svg", "bad"),
+    [
+        (b'<svg><use xlink:href="#logo"/></svg>', False),
+        (b"<svg><script>x</script></svg>", True),
+        (b'<svg><a href="https://evil.example">x</a></svg>', True),
+    ],
+)
+def test_a_drawing_shown_in_the_message(svg, bad):
+    email = bare_part("image/svg+xml", svg, "Content-ID: <logo>\r\n")
+    assert ("attachments.html" in signals(run(AttachmentAnalyzer(), email))) is bad
+
+
+def test_a_text_that_starts_like_a_program_stays_a_text():
+    email = bare_part("text/plain", b"MZ Bakery sends you its new menu")
+    assert email.attachments == [] and "MZ Bakery" in email.text_body
+
+
+def test_a_number_in_the_name_is_not_an_ending():
+    raw = build_eml(attachments=[("Inv no.4471", b"alert(1)")])
+    raw = raw.replace(b"application/octet-stream", b"text/javascript")
+    hits = signals(run(AttachmentAnalyzer(), parse_message(raw)))
+    assert "attachments.dangerous_type" in hits
+
+
+@pytest.mark.parametrize("kind", ["multipart/alternative", 'multipart/mixed; boundary="AAA"'])
+def test_a_message_with_broken_parts_is_read_as_text(kind):
+    raw = f"From: a@example.com\r\nContent-Type: {kind}\r\n\r\n--BBB\r\n\r\nmy secret\r\n"
+    email = parse_message(raw.encode())
+    assert email.attachments == [] and "my secret" in email.text_body
+
+
+@pytest.mark.parametrize(("first", "bad"), [("text/html", True), ("text/plain", False)])
+def test_a_second_web_page_with_a_script_counts_as_a_file(first, bad):
+    # Outlook shows it as a file to open, but the only web page is just the message
+    raw = (
+        'From: a@example.com\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n'
+        f"--b\r\nContent-Type: {first}\r\n\r\nhello\r\n"
+        "--b\r\nContent-Type: text/html\r\n\r\n<script>location='x'</script>\r\n--b--\r\n"
+    )
+    hits = signals(run(AttachmentAnalyzer(), parse_message(raw.encode())))
+    assert ("attachments.html" in hits) is bad

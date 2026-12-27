@@ -46,7 +46,7 @@ def _is_attachment(part: EmailMessage, data: bytes) -> bool:
     if part.get_content_disposition() == "attachment" or part.get_filename():
         return True
     # mail programs also show a file when the email forgot to give it a name
-    return is_unnamed_file(part.get_content_type(), data)
+    return is_unnamed_file(part.get_content_type(), data, part.get("Content-ID"))
 
 
 def _addr(value: str | None) -> str | None:
@@ -96,21 +96,27 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):
             pictures.append(payload)
-        if _is_attachment(part, payload):
-            data = payload
+        kind = part.get_content_type()
+        named = part.get_content_disposition() == "attachment" or bool(part.get_filename())
+        # Outlook shows a second web page as a file to open, and there its scripts run
+        second_page = kind == "text/html" and html_parts and b"<script" in payload.lower()
+        if _is_attachment(part, payload) or second_page:
             email.attachments.append(
                 Attachment(
                     filename=part.get_filename(),
-                    content_type=part.get_content_type(),
-                    size=len(data),
-                    sha256=hashlib.sha256(data).hexdigest(),
-                    data=data,
+                    content_type=kind,
+                    size=len(payload),
+                    sha256=hashlib.sha256(payload).hexdigest(),
+                    data=payload,
                 )
             )
-        elif part.get_content_type() == "text/plain":
-            text_parts.append(_decode_text(part))
-        elif part.get_content_type() == "text/html":
+        if named:
+            continue
+        # A part can be both, so a fake file mark in front of a text doesn't hide the text
+        if kind == "text/html":
             html_parts.append(_decode_text(part))
+        elif kind == "text/plain" or kind.startswith("multipart/"):  # damaged, but still words
+            text_parts.append(_decode_text(part))
     email.text_body = "\n".join(text_parts)
     email.html_body = "\n".join(html_parts)
     email.urls = extract_urls(email.text_body, email.html_body)
