@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
+from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer
 from phishanalyzer.analyzers.content import ContentAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
@@ -51,6 +52,10 @@ def build_analyzers(
     analyzers = offline_analyzers()
     if intel is None:
         return analyzers
+    if intel.blocklists:
+        analyzers.append(BlocklistAnalyzer(intel.blocklists))
+    if intel.psbl:
+        analyzers.append(PsblAnalyzer(intel.psbl))
     if intel.urlhaus:
         analyzers.append(UrlhausAnalyzer(intel.urlhaus, settings))
     if intel.spamhaus:
@@ -73,9 +78,11 @@ __all__ = [
     "Analyzer",
     "AttachmentAnalyzer",
     "AuthAnalyzer",
+    "BlocklistAnalyzer",
     "ContentAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
+    "PsblAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",
     "SpamHeaderAnalyzer",

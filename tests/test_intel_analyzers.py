@@ -267,7 +267,10 @@ def test_build_analyzers_only_enables_configured_services():
         "urls",
         "attachments",
     }
-    keyed = Settings(secrets=Secrets(_env_file=None, urlhaus_auth_key="u", virustotal_api_key="v"))
+    keyed = Settings(
+        intel={"blocklists": False},
+        secrets=Secrets(_env_file=None, urlhaus_auth_key="u", virustotal_api_key="v"),
+    )
 
     async def names():
         intel = Intel(keyed)
