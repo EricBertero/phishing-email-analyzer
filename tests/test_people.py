@@ -8,11 +8,13 @@
 import asyncio
 
 import pytest
-from conftest import GOOD_RECEIVED, make_email, run, signals
+from conftest import GOOD_RECEIVED, build_eml, make_email, run, signals
 from pydantic import ValidationError
+from typer.testing import CliRunner
 
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.analyzers.people import PeopleAnalyzer
+from phishanalyzer.cli import app
 from phishanalyzer.config import Person, Secrets, Settings
 from phishanalyzer.models import Level
 from phishanalyzer.pipeline import analyze_email
@@ -88,10 +90,65 @@ def test_a_forwarded_scam_is_found_too():
     assert found("Hannah Cole <hannah@example.com>", text=text) == {"people.name_used"}
 
 
+def uses(name: str, sender: str) -> bool:
+    check = PeopleAnalyzer([Person(name=name, emails=["w@example.com"])])
+    return bool(signals(run(check, make_email(from_=sender))))
+
+
+@pytest.mark.parametrize(
+    ("name", "sender"),
+    [
+        ("Hannah Cole", "CEO <hannah.cole@example.net>"),
+        ("Hannah Cole", "cole.hannah22@example.net"),
+        ("Hannah Cole", "HannahCole <a@example.net>"),
+        ("Hannah Cole", "H a n n a h C o l e <a@example.net>"),
+        ("Hannah Cole", "Hannah C0le <a@example.net>"),
+        ("Dr. John Smith", "John Smith <a@example.net>"),
+        ("J\u00fcrgen Gro\u00df", "Juergen Gross <a@example.net>"),
+        ("J\u00fcrgen Gro\u00df", "Jurgen Gross <a@example.net>"),
+        ("S\u00f8ren \u0141ukasz", "Soren Lukasz <a@example.net>"),
+        ("Mary-Jane O'Brien", "Maryjane OBrien <a@example.net>"),
+        ("\u738b\u4f1f", "\u738b \u4f1f <a@example.net>"),
+        ("\u041e\u043b\u0435\u0433 \u041f\u043e\u043f\u043e\u0432",
+         "\u041e\u043b\u0435\u0433 \u041f\u043e\u043f\u043e\u0432 <a@example.net>"),
+    ],
+)  # fmt: skip
+def test_other_ways_to_write_a_name_are_found(name, sender):
+    assert uses(name, sender)
+
+
+@pytest.mark.parametrize(
+    ("name", "sender"),
+    [
+        ("\u738b \u4f1f", "Bob Reed <bob@example.org>"),
+        ("\u674e Wang", "Bob Wang <bob@example.org>"),
+        ("\u041e\u043b\u0435\u0433 \u041f\u043e\u043f\u043e\u0432",
+         "\u041e\u043b\u0435\u0433 \u0421\u043c\u0438\u0440\u043d\u043e\u0432 <a@example.net>"),
+        ("Ann Lee", "joann.leeds@example.net"),
+        ("Ann Lee", "joannlee@example.net"),
+        ("Wei Li", "wei.liang@example.net"),
+    ],
+)  # fmt: skip
+def test_people_with_other_names_are_left_alone(name, sender):
+    assert not uses(name, sender)
+
+
+def test_a_mistake_in_the_list_gives_a_short_message(tmp_path):
+    config = tmp_path / "config.yaml"
+    config.write_text("people:\n  - name: Hannah\n    emails: [a@example.com]\n")
+    mail = tmp_path / "a.eml"
+    mail.write_bytes(build_eml())
+    result = CliRunner().invoke(app, ["scan-eml", str(mail), "--offline", "-c", str(config)])
+    assert result.exit_code == 2
+    assert "first and last name" in result.output
+    assert "Traceback" not in result.output
+
+
 @pytest.mark.parametrize(
     "person",
     [
         {"name": "Hannah", "emails": ["a@example.com"]},
+        {"name": "!! ??", "emails": ["a@example.com"]},
         {"name": "Hannah Cole", "emails": []},
         {"name": "Hannah Cole", "emails": ["not an address"]},
     ],

@@ -165,7 +165,10 @@ class Person(BaseModel):
     @model_validator(mode="after")
     def _usable(self) -> Person:
         # one first name would match far too many people
-        if len(self.name.split()) < 2:
+        letters = [w for w in self.name.split() if any(c.isalpha() for c in w)]
+        # Chinese, Japanese and Korean names are often written without a space
+        no_space = len(letters) == 1 and len(letters[0]) > 1 and letters[0][0] >= "\u3040"
+        if len(letters) < 2 and not no_space:
             raise ValueError("people: give the first and last name")
         # something before the @, a dot after it, and no spaces
         parts = [e.split("@") for e in self.emails]
