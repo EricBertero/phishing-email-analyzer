@@ -61,7 +61,11 @@ _BAIT = {
 # If one of these comes right before a phrase, the sender is warning about scams or telling
 # what somebody else did, and is not asking for anything.
 _REPORTED = any_of(
-    r"\b(?:scammers?|fraudsters?|criminals?|impostors?|thieves|hackers?|phishers?)\b",
+    # the scammer has to do something, so "to keep hackers out, enter your PIN" still counts
+    r"\b(?:scammers?|attackers?|fraudsters?|criminals?|impostors?|thieves|hackers?|phishers?)"
+    r"(?: \w+){0,3} (?:ask|asks|asking|tell|tells|want|wants|write|writes|say|says|send|sends|claim"
+    r"|claims|pretend|pretends|try|tries|use|uses|may|might|will|can|could|often|pose|trick|make"
+    r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
     r"\bif (?:you|anyone|someone|somebody) (?:ever )?(?:receives?|gets?|sees?|asks?|says?)\b",
     r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
@@ -70,15 +74,16 @@ _REPORTED = any_of(
     r"\b(?:truffatori|escrocs?|estafadores)\b",
     r"\bsi vous recevez\b", r"\bsi recibes?\b",
     r"\bse ricev[ei]\b", r"\b(?:betruger|kriminelle)\b", r"\bfalls sie\b[^.?!\n]{0,30}\berhalten\b",
-    r"\bthey (?:\w+ )?(?:push|ask|want|tell|pressure|trick|urge|threaten|claim|pretend)\b",
-    r"\b(?:scams?|phishing|fake|bogus|arnaques?|estafas?|truff[ae]|betrugs?\w{0,8})\b",
+    r"\bthey (?:\w+ )?(?:push|pressure|trick|urge) you to\b",
 )  # fmt: skip
 # "gift card scams" is a topic, not a request
 _ABOUT = re.compile(r"\s{0,2}(?:scams?|frauds?|phishing)\b")
 # Words in front of a quote, when somebody describes what a scam looks like
 _SPEECH = any_of(
-    r"\b(?:like|such as|says?|saying|said|writes?|asks?|asking|reads?|claims?|claiming|titled)\b",
-    r"\b(?:comme|disant|como|dice|dicen|come|tipo|dicono|wie|etwa)\b",
+    r"\b(?:another|one|emails?|messages?)\b[^.?!\n]{0,60}\b(?:says?|reads?|asks? (?:them|you|staff"
+    r"|people) to)\W*$",
+    r"\b(?:things|messages?|emails?|texts?|lines|phrases|something|subjects?) (?:like|such as)\W*$",
+    r"\b(?:des messages comme|mensajes como|messaggi come|nachrichten wie)\W*$",
 )
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
 _NOT_MINE = re.compile(
@@ -345,12 +350,13 @@ def _is_example(text: str, start: int) -> bool:
     """True inside a quote that shows what a scam looks like, as security newsletters do."""
     # look back a short way, in the same paragraph
     part = text[max(0, start - 300) : start].rsplit("\n\n", 1)[-1]
+    # an even number of marks means that every quote was already closed
+    straight = part.rfind('"') if part.count('"') % 2 else -1
     curly = part.rfind("\u201c")
-    if curly > part.rfind("\u201d"):
-        opening = curly
-    elif part.count('"') % 2:
-        opening = part.rfind('"')
-    else:
+    opening = max(straight, curly if curly > part.rfind("\u201d") else -1)
+    # only an open quote counts, and it has to end soon, or one mark could hide a whole email
+    after = text[start : start + 300].split("\n\n", 1)[0]
+    if opening < 0 or not re.search('["\u201d]', after):
         return False
     lead = part[max(0, opening - 60) : opening]
     return bool(_REPORTED.search(lead) or _SPEECH.search(lead))
@@ -411,7 +417,7 @@ class FraudAnalyzer:
         # A reply can quote a scam somebody asked about. Still, a scammer could put > in front
         # of the whole message, so words that are only in the quote count for half.
         found = {f.signal for f in findings}
-        for finding in self._requests(everything, webmail):
+        for finding in self._requests(everything, webmail) if everything != own else []:
             if finding.signal not in found:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."
@@ -648,14 +654,27 @@ class FraudAnalyzer:
 
 
 def make_finding(signal: str, points: int, severity: Severity, message: str, **evidence) -> Finding:
-    # small helper so every signal of this file starts with fraud.
+    # small helper so every scam signal starts with fraud. and saves only a few words
     return Finding(
         signal=f"fraud.{signal}",
         points=points,
         severity=severity,
         message=message,
-        evidence=evidence,
+        evidence={k: short_phrase(v) if isinstance(v, str) else v for k, v in evidence.items()},
     )
+
+
+def short_phrase(text: str) -> str:
+    """The first and last words of a long phrase, without long numbers.
+
+    The words in between can be private, and message text must not be saved.
+    """
+    # a phone, card or account number
+    text = re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text)
+    words = text.split()
+    if len(text) > 40:
+        text = " ".join(words[:2])[:30] + " ... " + " ".join(words[-2:])[-25:]
+    return text
 
 
 def _hosts(urls: list[str]) -> list[str]:

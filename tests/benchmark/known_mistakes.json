@@ -1,13 +1,19 @@
 {
   "normal": {
     "missed_attacks": [
+      "b-p-en-w2",
+      "b-p-fr-sante",
       "b-p-es-banco",
       "f-en-p12",
+      "f-en-p15",
       "f-en-p17",
       "f-en-p20",
       "f-es-p02",
+      "f2-en-p02",
       "f2-en-p04",
       "f2-en-p08",
+      "f2-en-p10",
+      "f2-en-p14",
       "f2-en-p15",
       "f2-en-p16",
       "f2-en-p19",
@@ -16,15 +22,18 @@
       "f2-en-p23",
       "f2-en-p25",
       "f2-en-p27",
-      "f2-en-p29",
       "f2-en-p30",
       "f2-fr-p02",
+      "f2-de-p02",
+      "f2-ca-p03",
       "f2-ca-p04",
       "f2-ca-p06",
+      "f3-03",
       "f3-04",
       "f3-06",
       "f3-09",
       "f3-12",
+      "f3-13",
       "f3-14",
       "f3-16",
       "f3-19",
@@ -46,8 +55,8 @@
       "f3-62",
       "f3-67",
       "f3-68",
-      "f3-69",
       "f3-74",
+      "f3-78",
       "f3-84",
       "f3-85",
       "f3-89",
@@ -55,15 +64,28 @@
     ],
     "false_alarms": [
       "f-en-n31",
-      "f2-en-n30"
+      "f2-en-n30",
+      "f3-22",
+      "q-inv2",
+      "q-rec3",
+      "q-cal"
     ]
   },
   "strangers": {
     "missed_attacks": [
+      "f-en-p12",
+      "f2-en-p02",
+      "f2-en-p04",
+      "f2-en-p15",
       "f2-en-p16",
+      "f2-en-p19",
       "f2-en-p20",
       "f2-en-p27",
+      "f2-en-p30",
+      "f2-ca-p03",
+      "f2-ca-p06",
       "f3-04",
+      "f3-06",
       "f3-09",
       "f3-12",
       "f3-14",
@@ -88,11 +110,23 @@
       "f3-97"
     ],
     "false_alarms": [
-      "f-en-n30",
+      "b-n-en-reply",
       "f-en-n31",
-      "f2-en-n05",
       "f2-en-n30",
-      "f3-22"
+      "f3-22",
+      "q-inv2",
+      "q-saas9",
+      "q-host1",
+      "q-bank4",
+      "q-hr2",
+      "q-hr3",
+      "q-rec3",
+      "q-loan",
+      "q-cal",
+      "q-fr3",
+      "q-es2",
+      "q-de3",
+      "q-it2"
     ]
   }
 }

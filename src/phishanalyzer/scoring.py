@@ -23,6 +23,7 @@ FIRST_TIME_POINTS = 10
 RISKY_FROM_STRANGERS = (
     "fraud.",
     "attachments.",
+    "people.",
     "content.credential_request",
     "content.payment_lure",
 )

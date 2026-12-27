@@ -275,7 +275,7 @@ def levenshtein(a: str, b: str) -> int:
 # The first group exists in many countries (yahoo.fr, gmx.at), so only the name is listed.
 _WEBMAIL_NAMES = {"aol", "gmail", "gmx", "googlemail", "hotmail", "outlook", "yahoo", "ymail"}
 _WEBMAIL_DOMAINS = {
-    "126.com", "163.com", "bluewin.ch", "btinternet.com", "comcast.net", "fastmail.com",
+    "126.com", "163.com", "bell.net", "bluewin.ch", "btinternet.com", "comcast.net", "fastmail.com",
     "fastmail.fm", "free.fr", "hey.com", "hushmail.com", "icloud.com", "laposte.net",
     "libero.it", "live.ca", "live.co.uk", "live.com", "live.fr", "live.it", "live.nl", "mac.com",
     "mail.com", "mail.ru", "me.com", "msn.com", "naver.com", "orange.fr", "outlook.com",

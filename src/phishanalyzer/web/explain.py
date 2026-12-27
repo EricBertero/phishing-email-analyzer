@@ -111,6 +111,10 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "They give a job title but write from a free email address.",
     ),
+    "people.name_used": (
+        SENDER,
+        "They use the name of somebody you know, but not that person's address.",
+    ),
     "fraud.bait_domain": (
         SENDER,
         "The address uses words like 'secure' or 'login' to look official.",
@@ -126,31 +130,57 @@ PLAIN: dict[str, tuple[str, str]] = {
         MESSAGE,
         "It threatens you and asks for cryptocurrency. This is almost always a bluff.",
     ),
-    "fraud.fake_renewal": (MESSAGE, "It's a bill you didn't expect, asking you to phone them."),
+    "fraud.fake_renewal": (
+        MESSAGE,
+        "It's a bill from a free email address, asking you to phone them.",
+    ),
     "fraud.account_threat_webmail": (
         MESSAGE,
         "It warns about your account from a free email address.",
     ),
-    "fraud.small_fee": (MESSAGE, "It wants a small fee paid through a link, to get your card."),
+    "fraud.small_fee": (
+        MESSAGE,
+        "It wants a small fee paid through a link. Check on the company's own site.",
+    ),
     "fraud.refund_lure": (MESSAGE, "It offers you money back if you follow a link."),
     "fraud.loss_threat": (MESSAGE, "It says you'll lose something soon unless you follow a link."),
     "fraud.file_behind_login": (
         MESSAGE,
         "It says a file is waiting, but you have to sign in first.",
     ),
-    "fraud.copyright_threat": (MESSAGE, "It accuses you of something and wants you to open proof."),
+    "fraud.copyright_threat": (
+        LINK,
+        "It says you used someone's work and wants you to open the proof.",
+    ),
     "fraud.asks_card_details": (MESSAGE, "It asks for card details, a PIN or a personal number."),
     "fraud.asks_password": (MESSAGE, "It asks for your password."),
     "fraud.mail_login": (MESSAGE, "It wants your email or work login on another site."),
-    "fraud.advance_fee": (MESSAGE, "A stranger offers you a lot of money. That's a common scam."),
+    "fraud.advance_fee": (
+        MESSAGE,
+        "It offers you a lot of money and asks for your details.",
+    ),
     "fraud.job_scam": (MESSAGE, "It offers easy pay and moves you to a chat app."),
     "fraud.easy_money": (MESSAGE, "It promises a loan or a profit that sounds too easy."),
-    "fraud.overpayment": (MESSAGE, "They pay too much and want you to send some of it on."),
+    "fraud.overpayment": (
+        MESSAGE,
+        "They may pay too much and want you to send some of it on.",
+    ),
     "fraud.gift_card_payment": (MESSAGE, "It wants to be paid in gift cards. That's a scam."),
     "fraud.staff_records": (MESSAGE, "It asks for the pay or personal records of all staff."),
-    "fraud.false_registry": (MESSAGE, "It looks like a fake bill for a name or domain."),
-    "fraud.claims_institution": (SENDER, "They claim to be a bank or public office."),
+    "fraud.false_registry": (
+        MESSAGE,
+        "It's about registering a name or domain. Many of these are fake bills.",
+    ),
+    "fraud.claims_institution": (
+        SENDER,
+        "They say they're a bank or public office, but we don't know the address.",
+    ),
     "fraud.brand_link": (SENDER, "They use a known company's name and want you to click."),
+    "fraud.invented_domain": (
+        SENDER,
+        "The web address is made of everyday words, not a company name.",
+    ),
+    "fraud.cancel_by_phone": (MESSAGE, "It's a charge you can only cancel by phoning them."),
     "fraud.qr_request": (QR, "It wants you to scan a code to pay or confirm something."),
     "fraud.account_ultimatum": (MESSAGE, "It threatens to close or delete something."),
     "fraud.account_threat_link": (
@@ -217,8 +247,6 @@ MONEY = {
 # Signs that it's a scam for sure enough that asking the sender would be a mistake,
 # because the sender is the scammer and will just say yes
 KNOWN_SCAMS = {
-    "fraud.advance_fee",
-    "fraud.overpayment",
     "fraud.gift_card_payment",
     "fraud.blackmail",
     "fraud.fake_renewal",
