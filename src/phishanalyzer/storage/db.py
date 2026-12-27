@@ -370,7 +370,11 @@ class Store:
                 f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
-        _upgrade(self.engine)
+        try:
+            _upgrade(self.engine)
+        except BaseException:
+            self.engine.dispose()  # Windows can't delete the file while it's still open
+            raise
 
     def claim_unowned(self, name: str, mailbox: str) -> None:
         """Give rows saved under a bare provider name ("gmail") to one mailbox.
