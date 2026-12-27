@@ -1,0 +1,309 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * outlook.py
+# * Reads, labels and quarantines mail in Outlook and Microsoft 365 through Microsoft Graph.
+
+from __future__ import annotations
+
+import logging
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import httpx
+import msal
+import requests
+from msal_extensions import (
+    FilePersistence,
+    FilePersistenceWithDataProtection,
+    PersistedTokenCache,
+)
+
+from phishanalyzer.config import Settings
+from phishanalyzer.models import Level
+from phishanalyzer.providers.base import (
+    AuthRequired,
+    CursorExpired,
+    MessageGone,
+    ProviderError,
+    mailbox_key,
+)
+
+log = logging.getLogger(__name__)
+
+GRAPH = "https://graph.microsoft.com/v1.0"
+INBOX = f"{GRAPH}/me/mailFolders/inbox"
+# "common" lets both company accounts and personal Outlook.com accounts sign in
+AUTHORITY = "https://login.microsoftonline.com/common"
+# Read mail, set categories and move messages. It can't send mail.
+SCOPES = ["Mail.ReadWrite"]
+# Ids normally change when a message moves to another folder. This header asks for ids that stay.
+PREFER = 'IdType="ImmutableId", odata.maxpagesize=500'
+# These answers mean "try again soon"
+RETRY_STATUSES = {429, 502, 503, 504}
+MAX_TRIES = 3
+# Never wait longer than this between tries. The scanner has its own longer pauses.
+MAX_WAIT_SECONDS = 10.0
+
+NOT_SIGNED_IN = "Outlook is not authorised. Run `phish auth` first."
+NO_CLIENT_ID = (
+    "outlook.client_id is not set. Register an app in the Microsoft Entra admin center and copy "
+    "its Application (client) ID into config.yaml. The README has the steps."
+)
+
+
+def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
+    """Microsoft's sign-in helper, with the saved sign-in loaded from disk."""
+    token_path.parent.mkdir(parents=True, exist_ok=True)
+    # On Windows the file is encrypted for the signed-in user. Elsewhere only the owner can read it.
+    store = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
+    cache = PersistedTokenCache(store(str(token_path)))
+    return msal.PublicClientApplication(client_id, authority=AUTHORITY, token_cache=cache)
+
+
+class OutlookSession:
+    """Hands out a valid access token and knows which account is signed in."""
+
+    def __init__(self, app: msal.PublicClientApplication):
+        self._app = app
+
+    def account(self) -> str:
+        # Reads the local file only, so this works without internet
+        accounts = self._app.get_accounts()
+        if not accounts:
+            raise AuthRequired(NOT_SIGNED_IN)
+        return accounts[0]["username"]
+
+    def token(self) -> str:
+        accounts = self._app.get_accounts()
+        if not accounts:
+            raise AuthRequired(NOT_SIGNED_IN)
+        try:
+            # Uses the saved token, or gets a new one if it ran out
+            result = self._app.acquire_token_silent_with_error(SCOPES, account=accounts[0])
+        except (requests.RequestException, OSError) as exc:
+            raise ProviderError(f"Network error signing in to Microsoft: {exc}") from exc
+        if result and "access_token" in result:
+            return result["access_token"]
+        error = (result or {}).get("error")
+        # Microsoft having a bad moment is not a reason to ask the user to sign in again
+        if error in ("temporarily_unavailable", "server_error"):
+            raise ProviderError(f"Microsoft sign-in is unavailable: {error}")
+        raise AuthRequired("Outlook access expired or was revoked. Run `phish auth`.")
+
+    def sign_in(self) -> None:
+        """Open the browser and let the user sign in."""
+        # Remember who was signed in, to forget them if somebody else signs in now
+        before = self._app.get_accounts()
+        try:
+            result = self._app.acquire_token_interactive(SCOPES, prompt="select_account")
+        except (requests.RequestException, OSError) as exc:
+            raise AuthRequired(f"Could not sign in to Microsoft: {exc}") from exc
+        if "access_token" not in result:
+            detail = result.get("error_description") or result.get("error") or "unknown error"
+            raise AuthRequired(
+                f"Microsoft did not allow the sign-in: {detail}\nIf it says approval is needed, "
+                "a Microsoft 365 admin of the company has to approve the app once."
+            )
+        claims = result.get("id_token_claims") or {}
+        signed_in = (claims.get("preferred_username") or "").lower()
+        # Keep one account only, otherwise the app could keep watching the old mailbox
+        for account in before:
+            if signed_in and account["username"].lower() != signed_in:
+                self._app.remove_account(account)
+
+
+class OutlookProvider:
+    name = "outlook"
+
+    def __init__(
+        self,
+        session: OutlookSession,
+        http: httpx.Client | None = None,
+        label_prefix: str = "Phish",
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self._session = session
+        self._http = http or httpx.Client(timeout=30, follow_redirects=False)
+        self._label_prefix = label_prefix
+        self._sleep = sleep
+        # Looked up once and then remembered
+        self._inbox_id: str | None = None
+        self._quarantine_id: str | None = None
+
+    @classmethod
+    def from_settings(cls, settings: Settings, interactive: bool = False) -> OutlookProvider:
+        if not settings.outlook.client_id:
+            raise AuthRequired(NO_CLIENT_ID)
+        session = OutlookSession(
+            build_app(settings.outlook.client_id, settings.paths.outlook_token)
+        )
+        if interactive:
+            session.sign_in()
+        session.account()  # stops here with a clear message if nobody signed in
+        return cls(session, label_prefix=settings.label_prefix)
+
+    # --- talking to Microsoft Graph -------------------------------------------------------
+    def _request(
+        self,
+        method: str,
+        url: str,
+        gone: type[ProviderError] = ProviderError,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        # Page links come from saved data and from answers, so check where the token is going
+        if urlsplit(url).scheme != "https" or urlsplit(url).hostname != "graph.microsoft.com":
+            raise ProviderError("Refusing to send the Outlook token to another server")
+        for attempt in range(1, MAX_TRIES + 1):
+            headers = {"Authorization": f"Bearer {self._session.token()}", "Prefer": PREFER}
+            try:
+                response = self._http.request(method, url, headers=headers, **kwargs)
+            except httpx.HTTPError as exc:
+                raise ProviderError(f"Network error talking to Outlook: {exc!r}") from exc
+            if response.status_code not in RETRY_STATUSES or attempt == MAX_TRIES:
+                break
+            # Wait as long as Microsoft asks, or 1, 2 seconds if it doesn't say
+            try:
+                wait = float(response.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = float(attempt)
+            if wait > MAX_WAIT_SECONDS:
+                break
+            self._sleep(max(wait, 0.0))
+
+        status = response.status_code
+        if status < 300:
+            return response
+        if status == 401:
+            raise AuthRequired("Outlook rejected the sign-in. Run `phish auth`.")
+        if status in (404, 410):
+            raise gone(f"Outlook answered {status}")
+        # A saved position Microsoft can't use anymore comes back as a 400 too
+        if status == 400 and gone is CursorExpired:
+            raise CursorExpired("Outlook no longer accepts the saved position")
+        raise ProviderError(f"Microsoft Graph error {status}: {_error_code(response)}")
+
+    def _json(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return self._request(method, url, **kwargs).json()
+        except ValueError as exc:
+            raise ProviderError("Outlook sent an answer that isn't valid JSON") from exc
+
+    @staticmethod
+    def _message_url(message_id: str) -> str:
+        # Ids can contain characters like "/" and "=", so escape all of them
+        return f"{GRAPH}/me/messages/{quote(message_id, safe='')}"
+
+    # --- reading --------------------------------------------------------------------------
+    def account(self) -> str:
+        return self._session.account()
+
+    def mailbox(self) -> str:
+        return mailbox_key(self.name, self.account())
+
+    def current_cursor(self) -> str:
+        """A bookmark for "now". Microsoft only gives one after listing the whole inbox."""
+        # Only the ids are downloaded, 500 at a time. A date filter would be faster, but then
+        # Microsoft stops reporting after 5,000 messages.
+        url = f"{INBOX}/messages/delta?changeType=created&$select=id"
+        return self._follow(url)[1]
+
+    def recent_message_ids(self, limit: int) -> list[str]:
+        ids: list[str] = []
+        url: str | None = f"{INBOX}/messages"
+        params: dict[str, Any] | None = {
+            "$select": "id,isDraft",
+            "$orderby": "receivedDateTime desc",
+            "$top": max(1, min(limit, 500)),
+        }
+        while url and len(ids) < limit:
+            page = self._json("GET", url, params=params)
+            ids += [m["id"] for m in page.get("value", []) if not m.get("isDraft")]
+            # The next link already has the search options in it
+            url, params = page.get("@odata.nextLink"), None
+        return list(reversed(ids[:limit]))  # Outlook sends the newest first
+
+    def changes_since(self, cursor: str) -> tuple[list[str], str]:
+        return self._follow(cursor, gone=CursorExpired)
+
+    def _follow(self, url: str, gone: type[ProviderError] = ProviderError) -> tuple[list[str], str]:
+        """Read every page of changes. Returns the new message ids and the next bookmark."""
+        ids: dict[str, None] = {}  # a dict keeps the order and drops doubles
+        while True:
+            page = self._json("GET", url, gone=gone)
+            for message in page.get("value", []):
+                # "@removed" means it was deleted or moved out of the inbox
+                if "@removed" not in message:
+                    ids[message["id"]] = None
+            if "@odata.nextLink" in page:
+                url = page["@odata.nextLink"]
+            elif "@odata.deltaLink" in page:
+                return list(ids), page["@odata.deltaLink"]
+            else:
+                raise ProviderError("Outlook's list of changes ended without a bookmark")
+
+    def get_raw(self, message_id: str) -> bytes:
+        # "$value" gives the original email with all its headers
+        return self._request(
+            "GET", f"{self._message_url(message_id)}/$value", gone=MessageGone
+        ).content
+
+    # --- changing -------------------------------------------------------------------------
+    def label_name(self, level: Level) -> str:
+        return f"{self._label_prefix}/{level.value.title()}"
+
+    def apply_level(self, message_id: str, level: Level, quarantine: bool = False) -> None:
+        url = self._message_url(message_id)
+        message = self._json(
+            "GET", url, params={"$select": "categories,parentFolderId"}, gone=MessageGone
+        )
+        # Take off an older verdict but keep the user's own categories
+        ours = {self.label_name(lvl).lower() for lvl in Level}
+        old = message.get("categories") or []
+        new = [c for c in old if c.lower() not in ours] + [self.label_name(level)]
+        if new != old:
+            self._request("PATCH", url, json={"categories": new}, gone=MessageGone)
+        # Only move it out of the inbox. If the user already moved it, leave it there.
+        if quarantine and message.get("parentFolderId") == self._inbox():
+            self._request(
+                "POST",
+                f"{url}/move",
+                json={"destinationId": self._quarantine_folder()},
+                gone=MessageGone,
+            )
+
+    def _inbox(self) -> str:
+        if self._inbox_id is None:
+            self._inbox_id = self._json("GET", INBOX, params={"$select": "id"})["id"]
+        return self._inbox_id
+
+    def _quarantine_folder(self) -> str:
+        """Id of the quarantine folder, created the first time it's needed.
+
+        Not Junk Email, because Outlook deletes old mail from there and a wrong verdict
+        would then lose a real email.
+        """
+        if self._quarantine_id is None:
+            name = f"{self._label_prefix} Quarantine"
+            folders = f"{GRAPH}/me/mailFolders"
+            # A quote inside a Graph filter is written as two quotes
+            found = self._json(
+                "GET",
+                folders,
+                params={"$filter": f"displayName eq '{name.replace(chr(39), chr(39) * 2)}'"},
+            ).get("value", [])
+            folder = found[0] if found else self._json("POST", folders, json={"displayName": name})
+            self._quarantine_id = folder["id"]
+        return self._quarantine_id
+
+
+def _error_code(response: httpx.Response) -> str:
+    """Microsoft's short error name, without the rest of the answer."""
+    try:
+        return str(response.json()["error"]["code"])[:100]
+    except (ValueError, KeyError, TypeError):
+        return "unknown"

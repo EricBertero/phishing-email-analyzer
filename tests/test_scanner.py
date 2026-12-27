@@ -64,12 +64,12 @@ def test_restart_does_not_rescan(settings, gmail, store):
 
 def test_fetch_failure_keeps_cursor_so_mail_is_not_lost(scanner, gmail, store):
     poll(scanner)
-    cursor = store.get_cursor("gmail")
+    cursor = store.get_cursor("gmail:me@gmail.com")
     gmail.deliver("m1", PHISH)
     gmail.fail_next["messages.get"] = 503
     failed = poll(scanner)
     assert failed.failed == 1 and not failed.cursor_advanced
-    assert store.get_cursor("gmail") == cursor
+    assert store.get_cursor("gmail:me@gmail.com") == cursor
     retry = poll(scanner)
     assert retry.scanned == 1 and retry.cursor_advanced
 

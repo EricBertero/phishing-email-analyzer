@@ -112,7 +112,7 @@
         <tr><td>Scanned</td><td>{{ row.scanned_at | stamp }}</td></tr>
         {% if row.sent_at %}<tr><td>Sent</td><td>{{ row.sent_at | stamp }}</td></tr>{% endif %}
         {% if row.sender_ip %}<tr><td>Sending server</td><td class="mono">{{ row.sender_ip }}</td></tr>{% endif %}
-        <tr><td>Source</td><td>{{ "Uploaded file" if row.provider == "upload" else row.provider | capitalize }}</td></tr>
+        <tr><td>Source</td><td>{{ "Uploaded file" if row.provider == "upload" else row.provider.split(":")[0] | capitalize }}</td></tr>
         {% if row.provider != "upload" %}<tr><td>Labelled in mailbox</td><td>{{ "Yes" if row.labeled else "Not yet" }}</td></tr>{% endif %}
         {% if row.rechecks %}<tr><td>Re-checks</td><td>{{ row.rechecks }}</td></tr>{% endif %}
         {% if row.message_id %}<tr><td>Message-ID</td><td class="mono">{{ row.message_id }}</td></tr>{% endif %}

@@ -60,7 +60,7 @@ class SandboxWorker:
 
     @property
     def _name(self) -> str:
-        return self.provider.name
+        return self.scanner.mailbox
 
     def has_work(self) -> bool:
         """Cheap check so an idle worker doesn't wake the mailbox or the API."""

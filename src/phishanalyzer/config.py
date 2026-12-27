@@ -21,6 +21,11 @@ class SandboxUpload(StrEnum):
     ALWAYS = "always"
 
 
+class MailboxKind(StrEnum):
+    GMAIL = "gmail"
+    OUTLOOK = "outlook"
+
+
 class Thresholds(BaseModel):
     low: int = 20
     suspicious: int = 40
@@ -55,6 +60,12 @@ class Paths(BaseModel):
     reports: Path = Path("reports")
     gmail_credentials: Path = Path("credentials.json")
     gmail_token: Path = Path("token.json")
+    outlook_token: Path = Path("outlook_token.bin")
+
+
+class Outlook(BaseModel):
+    # Application (client) ID of the app registered with Microsoft. Not a secret.
+    client_id: str | None = None
 
 
 class Dashboard(BaseModel):
@@ -134,6 +145,7 @@ class Secrets(BaseSettings):
 
 
 class Settings(BaseModel):
+    mailbox: MailboxKind = MailboxKind.GMAIL
     poll_interval_seconds: int = Field(default=60, ge=10)
     backfill_count: int = Field(default=25, ge=0)
     dry_run: bool = False
@@ -144,6 +156,7 @@ class Settings(BaseModel):
     vt_malicious_threshold: int = Field(default=3, ge=1)
     weights: dict[str, int] = Field(default_factory=dict)
     paths: Paths = Field(default_factory=Paths)
+    outlook: Outlook = Field(default_factory=Outlook)
     dashboard: Dashboard = Field(default_factory=Dashboard)
     intel: Intel = Field(default_factory=Intel)
     sandbox: Sandbox = Field(default_factory=Sandbox)

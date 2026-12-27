@@ -1,4 +1,4 @@
-"""Interface between the scanner and a mailbox (Gmail today; Outlook/IMAP later)."""
+"""Interface between the scanner and a mailbox (Gmail or Outlook)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,11 @@ class MessageGone(ProviderError):
     """The message was deleted before it could be fetched."""
 
 
+def mailbox_key(name: str, account: str) -> str:
+    """One key per account, so two accounts never share results or a cursor."""
+    return f"{name}:{account.strip().lower()}"
+
+
 class MailProvider(Protocol):
     """Synchronous mailbox operations; the scanner runs them in a worker thread.
 
@@ -32,6 +37,10 @@ class MailProvider(Protocol):
     name: str
 
     def account(self) -> str: ...
+
+    def mailbox(self) -> str:
+        """Key for everything stored about this mailbox, e.g. "gmail:me@example.com"."""
+        ...
 
     def current_cursor(self) -> str: ...
 

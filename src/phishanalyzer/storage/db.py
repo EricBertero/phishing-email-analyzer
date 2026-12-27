@@ -214,6 +214,21 @@ class Store:
         SQLModel.metadata.create_all(self.engine)
         _add_missing_columns(self.engine)
 
+    def claim_unowned(self, name: str, mailbox: str) -> None:
+        """Give rows saved under a bare provider name ("gmail") to one mailbox.
+
+        Older versions stored them that way. A row the mailbox already has is left alone.
+        """
+        with self.engine.begin() as conn:
+            for table in (ScannedEmail, SandboxJob, Report, PollState):
+                conn.execute(
+                    text(
+                        f"UPDATE OR IGNORE {table.__tablename__} "
+                        "SET provider = :mailbox WHERE provider = :name"
+                    ),
+                    {"mailbox": mailbox, "name": name},
+                )
+
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)
 
