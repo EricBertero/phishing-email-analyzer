@@ -77,6 +77,48 @@ def test_failed_upgrade_leaves_the_old_database_alone(old_db, monkeypatch):
     assert Store(old_db).recent()[0].subject == "Lunch"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "findings = NULL",
+        "findings = '{bad'",
+        "findings = '[1]'",
+        "level = 'WAT'",
+        "scanned_at = 'x'",
+    ],
+)
+def test_damaged_result_does_not_stop_the_upgrade(old_db, change):
+    with closing(sqlite3.connect(old_db)) as conn, conn:
+        conn.execute(
+            "INSERT INTO scanned_emails SELECT 2, provider, 'm2', message_id, subject, "
+            "'bob@other.example', from_display, sender_ip, sent_at, scanned_at, score, level, "
+            "partial, findings, labeled, error"
+            + (", 0" if len(shape(old_db)["scanned_emails"][0]) > 16 else "")
+            + " FROM scanned_emails"
+        )
+        conn.execute(f"UPDATE scanned_emails SET {change} WHERE id = 2")
+    store = Store(old_db)
+    assert store.knows_sender("gmail", "ann@example.com")
+    assert not store.knows_sender("gmail", "bob@other.example")
+
+
+def test_newer_app_can_upgrade_while_we_wait(old_db, monkeypatch):
+    real = storage._missing_parts
+
+    def slow(conn):
+        # Another program finishes its upgrade between our two looks
+        with closing(sqlite3.connect(old_db)) as other, other:
+            other.execute(f"PRAGMA user_version = {storage.SCHEMA_VERSION + 1}")
+        return real(conn)
+
+    Store(old_db).engine.dispose()
+    with closing(sqlite3.connect(old_db)) as conn, conn:
+        conn.execute("DROP INDEX ix_scanned_emails_level")
+    monkeypatch.setattr(storage, "_missing_parts", slow)
+    with pytest.raises(storage.NewerDatabase):
+        Store(old_db)
+
+
 def test_database_from_a_newer_version_is_not_touched(tmp_path):
     path = tmp_path / "newer.db"
     Store(path).engine.dispose()

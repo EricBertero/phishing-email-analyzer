@@ -6,6 +6,7 @@ Datetimes are timezone-aware UTC.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -32,6 +33,8 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Finding, Level, Verdict
+
+log = logging.getLogger(__name__)
 
 
 def utcnow() -> datetime:
@@ -271,19 +274,21 @@ def _upgrade(engine) -> None:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
 
         def version() -> int:
-            return conn.exec_driver_sql("PRAGMA user_version").scalar()
+            number = conn.exec_driver_sql("PRAGMA user_version").scalar()
+            if number > SCHEMA_VERSION:
+                raise NewerDatabase(
+                    "Your saved results come from a newer version of this app. "
+                    "Install the newest version to open them."
+                )
+            return number
 
-        if version() > SCHEMA_VERSION:
-            raise NewerDatabase(
-                "Your saved results come from a newer version of this app. "
-                "Install the newest version to open them."
-            )
         if version() == SCHEMA_VERSION and not (
             set(tables) - set(inspect(conn).get_table_names()) or _missing_parts(conn)
         ):
             return  # nothing to do, so don't wait for another program that is saving something
         conn.exec_driver_sql("BEGIN IMMEDIATE")
         try:
+            version()  # a newer app could have upgraded it while we waited
             # Old enough to have results, but no list of known senders yet
             fill = not inspect(conn).has_table(Sighting.__tablename__)
             SQLModel.metadata.create_all(conn)
@@ -300,8 +305,21 @@ def _upgrade(engine) -> None:
 
 def _fill_sightings(conn) -> None:
     """Fill the sender history once from emails scanned before it existed."""
-    old = conn.execute(select(ScannedEmail.__table__)).all()
-    if found := [s.model_dump() for row in old if (s := _sighting(row))]:
+    emails = select(ScannedEmail.__table__)
+    damaged = (ValueError, LookupError, TypeError, AttributeError)
+    try:
+        found = [_sighting(row) for row in conn.execute(emails).all()]
+    except damaged:
+        # At least one row is damaged, so go one by one and leave those out. One forgotten
+        # sender is better than an app that never starts.
+        found = []
+        for number in conn.execute(select(ScannedEmail.id)).scalars().all():
+            try:
+                found.append(_sighting(conn.execute(emails.where(ScannedEmail.id == number)).one()))
+            except damaged:
+                log.warning("Skipped a damaged result while upgrading the database")
+    found = [sighting.model_dump() for sighting in found if sighting]
+    if found:
         conn.execute(insert(Sighting.__table__), found)
 
 
