@@ -23,6 +23,8 @@ import yaml
 import zxingcpp
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
+from sqlalchemy import update
+from sqlmodel import Session
 
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.analyzers.history import MIN_EMAILS
@@ -31,7 +33,7 @@ from phishanalyzer.models import Email, Level, Verdict
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.storage import Store
-from phishanalyzer.storage.db import utcnow
+from phishanalyzer.storage.db import Sighting, utcnow
 
 # this folder holds the emails and the list of known mistakes
 HERE = Path(__file__).parent
@@ -131,9 +133,11 @@ def busy_mailbox() -> Store:
     store = Store(":memory:")
     for number in range(MIN_EMAILS):
         old = Email(provider_id=str(number), from_addr=f"someone@old{number}.example")
-        row = store.save_result("gmail", old, Verdict(score=0, level=Level.CLEAN, findings=[]))
-        row.scanned_at = utcnow() - timedelta(days=30)
-        store._upsert(row)
+        store.save_result("gmail", old, Verdict(score=0, level=Level.CLEAN, findings=[]))
+    # pretend they all came in a month ago
+    with Session(store.engine) as session:
+        session.exec(update(Sighting).values(first_seen=utcnow() - timedelta(days=30)))
+        session.commit()
     return store
 
 

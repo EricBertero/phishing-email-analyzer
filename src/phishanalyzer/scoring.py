@@ -18,7 +18,7 @@ COMBINATIONS: list[tuple[frozenset[str], str, str]] = [
 
 # A stranger who asks for money, a login or sends a risky file gets extra points. These
 # are the starts of the signal names that count as such a request.
-FIRST_TIME = "history.first_time_sender"
+STRANGERS = {"history.first_time_sender", "headers.unclear_sender"}
 FIRST_TIME_POINTS = 10
 RISKY_FROM_STRANGERS = (
     "fraud.",
@@ -32,15 +32,15 @@ def _first_time_request(findings: list[Finding], settings: Settings) -> list[Fin
     """Extra points when a first-time sender asks for something risky."""
     present = {f.signal for f in findings if f.points > 0 and not f.unavailable}
     risky = sorted(s for s in present if s.startswith(RISKY_FROM_STRANGERS))
-    if FIRST_TIME not in present or not risky:
+    if not STRANGERS & present or not risky:
         return []
     return [
         Finding(
             signal="combo.first_time_request",
             points=settings.weights.get("combo.first_time_request", FIRST_TIME_POINTS),
             severity=Severity.MEDIUM,
-            message="Someone who never wrote to you before is asking for money, account details "
-            "or sending a risky file.",
+            message="A sender this mailbox doesn't know is asking for money or account details, or "
+            "sent a risky file.",
             evidence={"signals": risky},
         )
     ]

@@ -98,6 +98,10 @@ PLAIN: dict[str, tuple[str, str]] = {
     "content.payment_lure": (MESSAGE, "It's about money, which is what most scams are after."),
     "content.prize_lure": (MESSAGE, "It promises a prize or a gift."),
     "content.html_form": (MESSAGE, "It asks you to type details straight into the email."),
+    "combo.first_time_request": (
+        SENDER,
+        "This mailbox doesn't know the sender yet, and they want something risky from you.",
+    ),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
@@ -107,7 +111,13 @@ PLAIN: dict[str, tuple[str, str]] = {
 PROGRAMS = {"attachments.dangerous_type", "attachments.archive_dangerous"}
 
 # Used when another part of the app adds a signal this file doesn't know yet
-PREFIX_PLACE = {"attachments": FILE, "urls": LINK, "headers": SENDER, "auth": SENDER}
+PREFIX_PLACE = {
+    "attachments": FILE,
+    "urls": LINK,
+    "headers": SENDER,
+    "auth": SENDER,
+    "history": SENDER,
+}
 
 
 @dataclass

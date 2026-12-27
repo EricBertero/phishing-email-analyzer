@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from phishanalyzer.analyzers.fraud import WEBMAIL
-from phishanalyzer.domains import domain_of_address, registrable_domain
+from phishanalyzer.domains import sender_domain
 from phishanalyzer.models import Email, Finding, Severity
 
 if TYPE_CHECKING:
@@ -30,28 +29,19 @@ class FirstTimeSenderAnalyzer:
         self.provider = provider
 
     async def analyze(self, email: Email) -> list[Finding]:
-        # nothing to compare without an address
-        domain = registrable_domain(domain_of_address(email.from_addr))
-        if not email.from_addr or not domain:
+        # a broken address gets its own warning in the header checks
+        if not sender_domain(email.from_addr):
             return []
         if not self.store.has_history(self.provider, MIN_EMAILS, MIN_DAYS):
             return []
-        # Anyone can use a free webmail domain, so there the whole address has to match. For
-        # a company, anybody at the same company counts as known.
-        known = self.store.knows_sender(
-            self.provider,
-            address=email.from_addr,
-            domain=None if domain in WEBMAIL else domain,
-            before=email.provider_id,
-        )
-        if known:
+        if self.store.knows_sender(self.provider, email.from_addr, email.provider_id):
             return []
         return [
             Finding(
                 signal="history.first_time_sender",
                 points=5,
                 severity=Severity.LOW,
-                message=f"This is the first email from {email.from_addr}.",
+                message=f"This mailbox doesn't know {email.from_addr} yet.",
                 evidence={"address": email.from_addr},
             )
         ]

@@ -10,23 +10,42 @@ from datetime import timedelta
 
 import pytest
 from conftest import make_email, run, signals
+from sqlalchemy import text
+from sqlmodel import Session, select
 
 from phishanalyzer.analyzers import build_analyzers
+from phishanalyzer.analyzers.headers import HeaderAnalyzer
 from phishanalyzer.analyzers.history import MIN_DAYS, MIN_EMAILS, FirstTimeSenderAnalyzer
 from phishanalyzer.models import Finding, Level, Severity, Verdict
+from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.scoring import score_findings
 from phishanalyzer.storage import Store
-from phishanalyzer.storage.db import utcnow
+from phishanalyzer.storage.db import Sighting, utcnow
+
+PASS = Finding(signal="auth.dmarc_pass", points=0, severity=Severity.INFO, message="ok")
+FAIL = Finding(signal="auth.dmarc_fail", points=0, severity=Severity.HIGH, message="bad")
 
 
-def save(store, number, sender, level=Level.CLEAN, provider="gmail", days_ago=30):
+def finding(signal, points=15):
+    return Finding(signal=signal, points=points, severity=Severity.LOW, message=signal)
+
+
+def save(store, name, sender, level=Level.CLEAN, provider="gmail", days_ago=30, auth=PASS):
     # put one older email in the database
     email = make_email(from_=sender)
-    email.provider_id = f"old-{number}"
-    row = store.save_result(provider, email, Verdict(score=0, level=level, findings=[]))
-    row.scanned_at = utcnow() - timedelta(days=days_ago)
-    store._upsert(row)
+    email.provider_id = f"old-{name}"
+    store.save_result(provider, email, Verdict(score=0, level=level, findings=[auth]))
+    move(store, email.provider_id, days_ago)
+
+
+def move(store, provider_id, days_ago):
+    # pretend an email came in some days ago
+    with Session(store.engine) as s:
+        for sighting in s.exec(select(Sighting).where(Sighting.provider_id == provider_id)):
+            sighting.first_seen = utcnow() - timedelta(days=days_ago)
+            s.add(sighting)
+        s.commit()
 
 
 @pytest.fixture
@@ -84,12 +103,72 @@ def test_mailboxes_do_not_share_history(store):
     assert first_time(store, "Shop <a@shop.example>")
 
 
-def test_checking_the_same_email_again_gives_the_same_answer(store):
-    save(store, "same", "Shop <a@shop.example>")
+def check(store, provider_id, sender) -> bool:
+    # check an email that is already in the database
+    email = make_email(from_=sender)
+    email.provider_id = provider_id
+    found = run(FirstTimeSenderAnalyzer(store, "gmail"), email)
+    return "history.first_time_sender" in signals(found)
+
+
+def test_checking_an_email_again_gives_the_same_answer(store):
+    # a harmless email, the scam an hour later, and another harmless one after that
+    sender = "Scam <a@scam.example>"
+    save(store, "before", sender, days_ago=5.04)
+    save(store, "scam", sender, days_ago=5)
+    save(store, "after", sender, days_ago=2)
+    assert check(store, "old-scam", sender)
+    # the last one really has an older email to compare with
+    assert not check(store, "old-after", sender)
+
+
+def test_saving_again_keeps_the_first_date(store):
+    save(store, "shop", "Shop <a@shop.example>")
     email = make_email(from_="Shop <a@shop.example>")
-    email.provider_id = "old-same"
-    findings = run(FirstTimeSenderAnalyzer(store, "gmail"), email)
-    assert "history.first_time_sender" in signals(findings)
+    email.provider_id = "old-shop"
+    store.save_result("gmail", email, Verdict(score=0, level=Level.CLEAN, findings=[PASS]))
+    assert not first_time(store, "Shop <a@shop.example>")
+
+
+def test_mail_that_could_be_forged_does_not_vouch_for_the_company(store):
+    save(store, "none", "Shop <a@shop.example>", auth=finding("auth.dmarc_none"))
+    # the same address is known, other people at the company are not
+    assert not first_time(store, "Shop <a@shop.example>")
+    assert first_time(store, "Boss <boss@shop.example>")
+    save(store, "fail", "Bank <a@bank.example>", auth=FAIL)
+    assert first_time(store, "Bank <a@bank.example>")
+
+
+def test_history_is_filled_from_an_older_database(tmp_path):
+    path = tmp_path / "old.db"
+    old = Store(path)
+    save(old, "shop", "Shop <a@shop.example>")
+    with old.engine.begin() as connection:
+        connection.execute(text("DROP TABLE sender_sightings"))
+    with Session(Store(path).engine) as s:
+        assert [x.address for x in s.exec(select(Sighting))] == ["a@shop.example"]
+
+
+@pytest.mark.parametrize(
+    "sender", ["Boss", "a@[192.0.2.1]", "a@com", "a@one.example, b@two.example", ""]
+)
+def test_unclear_sender_gets_its_own_warning(sender):
+    raw = f"From: {sender}\r\nSubject: x\r\n\r\nhi".encode()
+    assert "headers.unclear_sender" in signals(run(HeaderAnalyzer(), parse_message(raw)))
+
+
+def test_two_from_lines():
+    raw = b"From: a@one.example\r\nFrom: b@two.example\r\n\r\nhi"
+    assert "headers.unclear_sender" in signals(run(HeaderAnalyzer(), parse_message(raw)))
+    assert "headers.unclear_sender" not in signals(run(HeaderAnalyzer(), make_email()))
+
+
+def test_very_long_address_does_not_break_the_check(store):
+    email = make_email()
+    email.from_addr = "a@" + "b" * 60_000 + ".example"
+    email.provider_id = "long"
+    assert run(FirstTimeSenderAnalyzer(store, "gmail"), email) == []
+    store.save_result("gmail", email, Verdict(score=0, level=Level.CLEAN, findings=[]))
 
 
 def test_quiet_until_the_mailbox_is_known():
@@ -99,10 +178,6 @@ def test_quiet_until_the_mailbox_is_known():
     for n in range(MIN_EMAILS):
         save(busy, n, f"P <p@d{n}.example>", days_ago=MIN_DAYS - 1)
     assert not first_time(busy, "New <a@new.example>")
-
-
-def finding(signal, points=15):
-    return Finding(signal=signal, points=points, severity=Severity.LOW, message=signal)
 
 
 @pytest.mark.parametrize(

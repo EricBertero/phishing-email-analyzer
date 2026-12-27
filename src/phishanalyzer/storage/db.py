@@ -15,6 +15,7 @@ from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
+from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Level, Verdict
 
 
@@ -52,6 +53,25 @@ class ScannedEmail(SQLModel, table=True):
     error: str | None = None
     # Times a partial verdict (some intel lookups unavailable) has been re-analysed.
     rechecks: int = 0
+
+
+class Sighting(SQLModel, table=True):
+    """Who sent an email and when it was first seen. Used to tell strangers from known senders.
+
+    `first_seen` never changes, so checking an email again later gives the same answer.
+    """
+
+    __tablename__ = "sender_sightings"
+
+    provider: str = Field(primary_key=True)
+    provider_id: str = Field(primary_key=True)
+    address: str = Field(index=True)
+    # The company domain, or empty when a match on the domain would prove nothing: free
+    # webmail, or mail that didn't pass DMARC and could be forged
+    domain: str = Field(default="", index=True)
+    first_seen: datetime = Field(index=True)
+    # False when the email looked bad, so a scammer doesn't become a known sender
+    fine: bool = False
 
 
 class PollState(SQLModel, table=True):
@@ -195,6 +215,24 @@ def _add_missing_columns(engine) -> None:
                 )
 
 
+def _sighting(row: ScannedEmail) -> Sighting | None:
+    """The sender history entry for one scanned email, or None without a usable address."""
+    domain = sender_domain(row.from_addr)
+    if not domain or row.level is None or not row.provider_id:
+        return None
+    signals = {f.get("signal") for f in row.findings}
+    proven = "auth.dmarc_pass" in signals and not is_webmail(row.from_addr)
+    return Sighting(
+        provider=row.provider,
+        provider_id=row.provider_id,
+        address=row.from_addr.lower(),
+        domain=domain if proven else "",
+        first_seen=row.scanned_at,
+        # a forged email must not make the real sender's name trusted
+        fine=Level(row.level).rank <= Level.LOW.rank and "auth.dmarc_fail" not in signals,
+    )
+
+
 class Store:
     def __init__(self, db_path: Path | str):
         if str(db_path) == ":memory:":
@@ -211,8 +249,11 @@ class Store:
                 f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
+        upgrade = not inspect(self.engine).has_table(Sighting.__tablename__)
         SQLModel.metadata.create_all(self.engine)
         _add_missing_columns(self.engine)
+        if upgrade:
+            self._fill_sightings()
 
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)
@@ -253,7 +294,9 @@ class Store:
             findings=[f.model_dump(mode="json") for f in verdict.findings],
             rechecks=rechecks,
         )
-        return self._upsert(row)
+        saved = self._upsert(row)
+        self._remember_sender(saved)
+        return saved
 
     def save_error(self, provider: str, provider_id: str, error: str) -> ScannedEmail:
         return self._upsert(ScannedEmail(provider=provider, provider_id=provider_id, error=error))
@@ -314,40 +357,58 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first()
 
     # --- sender history ------------------------------------------------------------------
+    def _fill_sightings(self) -> None:
+        """Fill the sender history once from emails scanned before it existed."""
+        with Session(self.engine) as s:
+            for row in s.exec(select(ScannedEmail).where(ScannedEmail.level != None)):  # noqa: E711
+                if sighting := _sighting(row):
+                    s.add(sighting)
+            s.commit()
+
+    def _remember_sender(self, row: ScannedEmail) -> None:
+        """Note who sent this email. A second check updates the verdict but not the date."""
+        new = _sighting(row)
+        if new is None:
+            return
+        with Session(self.engine) as s:
+            old = s.get(Sighting, (row.provider, row.provider_id))
+            if old:
+                old.domain, old.fine = new.domain, new.fine
+            s.add(old or new)
+            s.commit()
+
     def has_history(self, provider: str, min_emails: int, min_days: int) -> bool:
         """True when this mailbox was watched long enough to know who normally writes."""
         old = utcnow() - timedelta(days=min_days)
+        dates = (
+            select(Sighting.first_seen)
+            .where(Sighting.provider == provider)
+            .order_by(Sighting.first_seen)
+        )
         with Session(self.engine) as s:
-            count, first = s.exec(
-                select(func.count(), func.min(ScannedEmail.scanned_at))
-                .where(ScannedEmail.provider == provider)
-                .where(ScannedEmail.level != None)  # noqa: E711 (SQL expression)
-            ).one()
-        return count >= min_emails and _to_utc(first) <= old
+            first = s.exec(dates.limit(1)).first()
+            enough = s.exec(dates.offset(min_emails - 1).limit(1)).first()
+        return first is not None and enough is not None and _to_utc(first) <= old
 
-    def knows_sender(
-        self, provider: str, address: str, domain: str | None = None, before: str | None = None
-    ) -> bool:
-        """True when this address, or anyone at `domain`, sent an earlier email that looked fine.
+    def knows_sender(self, provider: str, address: str, provider_id: str | None = None) -> bool:
+        """True when this address or its company sent an earlier email that looked fine.
 
-        `before` is the email being checked, so an email never makes its own sender known.
-        Mail from the last day doesn't count, because a scammer can send a harmless email first.
+        Only emails from at least a day before this one count, because a scammer can send a
+        harmless email first and the real one right after.
         """
-        sender = func.lower(ScannedEmail.from_addr)
-        same = sender == address.lower()
-        if domain:
-            # endswith with autoescape, because % and _ are wildcards in a database search
-            same = or_(
-                sender.endswith(f"@{domain.lower()}", autoescape=True),
-                sender.endswith(f".{domain.lower()}", autoescape=True),
-            )
+        address = address.lower()
+        same = Sighting.address == address
+        if not is_webmail(address):
+            same = or_(same, Sighting.domain == sender_domain(address))
         with Session(self.engine) as s:
+            # when this email is checked again, compare with the day it first came in
+            this = s.get(Sighting, (provider, provider_id or ""))
+            arrived = _to_utc(this.first_seen) if this else utcnow()
             query = (
-                select(ScannedEmail.id)
-                .where(ScannedEmail.provider == provider)
-                .where(ScannedEmail.level.in_([Level.CLEAN, Level.LOW]))
-                .where(ScannedEmail.scanned_at <= utcnow() - timedelta(days=1))
-                .where(ScannedEmail.provider_id != (before or ""))
+                select(Sighting.provider_id)
+                .where(Sighting.provider == provider)
+                .where(Sighting.fine == True)  # noqa: E712 (SQL expression)
+                .where(Sighting.first_seen <= arrived - timedelta(days=1))
                 .where(same)
                 .limit(1)
             )
