@@ -16,8 +16,8 @@ yet.*
 
 ## Who it's for
 
-It's for people who run a small business or a personal inbox on Gmail and have no IT team to
-ask "is this real?"
+It's for tiny businesses, around five people, with no IT team to ask "is this real?" It works
+for a personal Gmail inbox too. Each person installs it on their own computer.
 
 Today you need to be comfortable with a command line to install it. We're working on a normal
 installer.
@@ -55,7 +55,7 @@ moved out of your inbox too. They stay in All Mail and nothing is deleted.
   boss asking for gift cards and a supplier with "new bank details" were both rated Clean.
 - It doesn't read QR codes, and its wording checks don't cover languages other than English
   and Italian.
-- It works with Gmail only, not Outlook or Microsoft 365.
+- It works with Gmail only. Outlook support is planned.
 - It checks mail only while your computer is on and the app is running. An email can sit in
   your inbox for a minute or so before it gets its label.
 - It will make mistakes in both directions. Clean means we found no strong warning signs. It
