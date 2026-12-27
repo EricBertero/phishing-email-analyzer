@@ -41,9 +41,13 @@ FREE_HOSTS = (
 )  # fmt: skip
 
 
+# Names on those hosts that look like the host's own, for the links in the mail it sends
+OWN_NAMES = (".m.teachable.com", ".em.teachable.com")
+
+
 def on_free_host(host: str) -> bool:
     """True for shop.weebly.com, but not for weebly.com itself."""
-    return host.endswith(tuple(f".{free}" for free in FREE_HOSTS))
+    return host.endswith(tuple(f".{h}" for h in FREE_HOSTS)) and not host.endswith(OWN_NAMES)
 
 
 def shown(host: str, listed: str) -> str:

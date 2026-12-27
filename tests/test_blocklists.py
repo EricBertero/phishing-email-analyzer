@@ -564,6 +564,12 @@ def test_other_sites_on_free_hosting_are_not_flagged(url):
     assert second(url, **FREE_HOSTING) == []
 
 
+def test_the_hosts_own_mail_links_are_not_a_customer():
+    # Teachable sends its course emails with links through these
+    lists = {"second": "email.m.teachable.com", "popular": "https://www.teachable.com,1000\n"}
+    assert second("https://email.m.teachable.com/c/1", **lists) == []
+
+
 def test_company_subdomain_of_a_popular_site_is_still_skipped():
     lists = {"second": "help.big.test", "popular": "https://www.big.test,1000\n"}
     assert second("https://help.big.test/", **lists) == []
