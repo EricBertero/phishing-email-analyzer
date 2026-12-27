@@ -2,6 +2,7 @@
 name: qa-tester
 description: Tries to break a finished change and checks it against the backlog item before Eric sees it. Use on every pull request that changes behavior. Doesn't fix code.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 color: cyan
 ---
 

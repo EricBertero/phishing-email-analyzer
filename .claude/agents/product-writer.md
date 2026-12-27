@@ -1,6 +1,7 @@
 ---
 name: product-writer
 description: Writes and checks the product's information, such as setup guides, help pages, website text and drafts of the privacy policy. Use for README, docs for customers and positioning.
+model: sonnet
 color: green
 ---
 

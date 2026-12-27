@@ -1,6 +1,7 @@
 ---
 name: detection-engineer
 description: Builds and tunes the checks and scoring that decide if an email is phishing. Use for src/phishanalyzer/analyzers, parsing, scoring and the detection benchmark.
+model: opus
 color: orange
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: app-engineer
 description: Builds the app around the checks, meaning mailbox connections, storage, installer, updates, CI and releases. Use for providers, storage, scanner, cli and .github.
+model: opus
 color: blue
 ---
 
