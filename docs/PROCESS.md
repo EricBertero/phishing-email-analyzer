@@ -5,12 +5,13 @@ without that approval. [TEAM.md](TEAM.md) says who owns what.
 
 ## One work session
 
-1. Look for your own open pull request. If there is one, fix its failing checks and review
-   comments, then stop. Each lead has at most one open.
-2. Otherwise take the first item in `BACKLOG.md` with your name on it and status `todo`. Skip
-   any item that depends on unfinished work.
-3. Start a branch from the latest `main`. Write a failing test for the item's "done when"
-   line, then build until it passes.
+1. Look at your own open pull requests, oldest first. Fix failing checks, conflicts and review
+   comments before anything new. With three open, stop there.
+2. Take the first item in `BACKLOG.md` with your name on it and status `todo`. Skip
+   any item that depends on work that isn't finished.
+3. Start a branch from the latest `main`, or from your newest open pull request if you have
+   one (see Stacks). Write a failing test for the item's "done when" line, then build until it
+   passes.
 4. Run the tests and ruff locally. For a dashboard change, open the page and look at it.
 5. If the change touches code, dependencies or workflows, have `security-reviewer` check it.
    If it changes behavior, have `qa-tester` check it too. Fix what they find.
@@ -21,6 +22,26 @@ without that approval. [TEAM.md](TEAM.md) says who owns what.
 
 If `main` changed under you, merge it into your branch. If nothing is available, say what's
 blocking you and stop. Don't invent work.
+
+## Stacks
+
+Work goes on overnight and Eric merges in the morning, so a lead can build on their own
+finished work before it's merged. That's a stack: each pull request targets the branch of the
+one below it.
+
+- At most three open pull requests per lead. Only stack on a finished one with green checks.
+- Write "Stacked on #12, merge that first" at the top of the description.
+- To correct an earlier pull request, fix it on its own branch. Then merge that branch into
+  the next one, and so on up the stack. Don't copy the fix, rebase or force-push.
+- After the one below is merged, check that the next one targets `main`. If it still targets
+  the old branch, change its base to `main`, because merging it into an old branch wouldn't
+  reach `main`. Then merge `main` into it so the checks run again.
+- If an earlier pull request is closed without merging, stop and ask Eric what to do with the
+  ones above it.
+
+Merge from the bottom up with "Create a merge commit". Squashing makes the next pull request
+conflict with changes it already has. Delete each branch after merging, and GitHub moves the
+next pull request to `main` by itself.
 
 ## Checks on every pull request
 
