@@ -14,8 +14,9 @@ import respx
 from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers import build_analyzers
-from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer, link_host
+from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer
 from phishanalyzer.config import Secrets, Settings
+from phishanalyzer.domains import hostname_of_url
 from phishanalyzer.intel import Intel
 from phishanalyzer.intel.base import IntelUnavailable, MemoryCache
 from phishanalyzer.intel.blocklists import (
@@ -348,7 +349,7 @@ def test_link_written_in_a_tricky_way_is_still_matched(url):
 
 
 def test_link_with_too_few_slashes_still_has_a_host():
-    assert link_host("https:/bad.test/") == "bad.test"
+    assert hostname_of_url("https:/bad.test/") == "bad.test"
 
 
 def test_international_domains_match_their_listed_form():

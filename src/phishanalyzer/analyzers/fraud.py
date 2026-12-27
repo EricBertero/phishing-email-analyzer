@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
-from urllib.parse import urlsplit
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
@@ -29,6 +28,7 @@ from phishanalyzer.domains import (
     is_webmail,
     registrable_domain,
     same_org,
+    split_url,
 )
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.qr import can_hold_qr
@@ -498,7 +498,7 @@ class FraudAnalyzer:
         if domain in CLICK_TRACKERS:
             return not trackers
         # google.com/url sends you on to any other site
-        if domain == "google.com" and urlsplit(url).path == "/url":
+        if domain == "google.com" and re.match(r"/url(?:[?#]|$)", split_url(url)[1]):
             return True
         return domain not in self.brand_domains
 
