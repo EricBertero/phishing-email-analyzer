@@ -19,6 +19,7 @@ from rich.table import Table
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import build_analyzers
+from phishanalyzer.cleanup import delete_everything, saved_places
 from phishanalyzer.config import Settings, load_settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.models import Level
@@ -610,6 +611,40 @@ def recent(
             (row.subject or row.error or "")[:70],
         )
     Console().print(table if rows else "No scanned emails yet. Run `phish run` first.")
+
+
+@app.command()
+def delete_data(
+    config_path: ConfigOption = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask first")] = False,
+) -> None:
+    """Delete every saved result, report and sign-in from this computer."""
+    settings = load_settings(config_path)
+    places = saved_places(settings)
+    if not places:
+        # Probably started in the wrong folder, so don't say that anything was deleted
+        typer.echo(f"Found no saved data. Looked for {settings.paths.db.resolve()}")
+        raise typer.Exit(1)
+    typer.echo("This deletes all results, reports and saved sign-ins in:")
+    for place in places:
+        typer.echo(f"  {place}")
+    typer.echo(
+        "Your emails and their labels stay. So do config.yaml and your API keys.\n"
+        "Close `phish run` and `phish serve` first, or they will save data again."
+    )
+    if not yes:
+        typer.confirm("Delete it all?", abort=True)
+    reports, problems = delete_everything(settings)
+    if problems:
+        typer.secho("Some things could not be deleted:", fg="red", err=True)
+        for problem in problems:
+            typer.echo(f"  {problem}", err=True)
+        typer.echo("Close other programs that use them and run this again.", err=True)
+        raise typer.Exit(1)
+    typer.echo(
+        f"Deleted all results, {reports} reports and the saved sign-ins. The app can still be "
+        "listed in your Google or Microsoft account, and you can remove its access there."
+    )
 
 
 @app.command()

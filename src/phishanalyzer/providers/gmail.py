@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from phishanalyzer.providers.base import (
     mailbox_key,
     verdict_label,
 )
+from phishanalyzer.providers.token_file import private_file, read_private
 
 log = logging.getLogger(__name__)
 
@@ -46,9 +48,12 @@ LABEL_COLORS = {
 def load_credentials(credentials_path: Path, token_path: Path, interactive: bool) -> Credentials:
     """Load the saved OAuth token, refreshing it or (if interactive) running the browser flow."""
     creds: Credentials | None = None
-    if token_path.exists():
-        creds = Credentials.from_authorized_user_file(str(token_path))
-        if not creds.has_scopes(SCOPES):
+    if saved := read_private(token_path):
+        try:
+            creds = Credentials.from_authorized_user_info(json.loads(saved))
+        except (ValueError, AttributeError):  # not JSON, or parts are missing
+            log.warning("The saved Gmail sign-in is damaged")
+        if creds and not creds.has_scopes(SCOPES):
             creds = None  # token from an older version with different scopes
     if creds and creds.valid:
         return creds
@@ -60,7 +65,7 @@ def load_credentials(credentials_path: Path, token_path: Path, interactive: bool
         except TransportError as exc:
             raise ProviderError(f"Network error signing in to Gmail: {exc}") from exc
         else:
-            token_path.write_text(creds.to_json(), encoding="utf-8")
+            private_file(token_path).save(creds.to_json())
             return creds
 
     if not interactive:
@@ -73,8 +78,7 @@ def load_credentials(credentials_path: Path, token_path: Path, interactive: bool
         )
     flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True)
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    token_path.write_text(creds.to_json(), encoding="utf-8")
+    private_file(token_path).save(creds.to_json())
     return creds
 
 

@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Email, Verdict
 from phishanalyzer.reporting.ai_summary import Summarizer, SummaryResult
 from phishanalyzer.reporting.render import (
@@ -60,11 +61,13 @@ class Reporter:
         directory: Path | None = None,
     ) -> Report:
         provider_id = provider_id or email.provider_id or email.message_id or "message"
-        result = (
-            await self.summarizer.summarize(email, verdict)
-            if self.summarizer
-            else SummaryResult(None, "disabled")
-        )
+        result = SummaryResult(None, "disabled")
+        if self.summarizer:
+            try:
+                result = await self.summarizer.summarize(email, verdict)
+            except Exception as exc:  # the summary is an extra, the report must still be written
+                log.error("AI summary failed for %s: %s", provider_id, describe_error(exc))
+                result = SummaryResult(None, "failed: unexpected error")
         ai_note = None if result.summary else _describe(result.status)
         html = render_html(
             build_context(email, verdict, provider, provider_id, result.summary, ai_note)

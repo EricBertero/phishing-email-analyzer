@@ -177,6 +177,11 @@ class Summarizer:
             return self._disable(f"credentials rejected ({type(exc).__name__})")
         except anthropic.CredentialsError:
             return self._disable("no Anthropic credentials (set ANTHROPIC_API_KEY)")
+        except TypeError as exc:
+            # Without any key the library raises this instead of a CredentialsError
+            if "authentication" not in str(exc):
+                raise
+            return self._disable("no Anthropic credentials (set ANTHROPIC_API_KEY)")
         except anthropic.NotFoundError:
             return self._disable(f"model {model!r} not found")
         except anthropic.BadRequestError as exc:

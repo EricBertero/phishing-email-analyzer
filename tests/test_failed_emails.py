@@ -311,7 +311,7 @@ def test_gmail_sign_in_without_internet_is_a_network_problem(tmp_path, monkeypat
     token = tmp_path / "token.json"
     token.write_text("{}")
     monkeypatch.setattr(
-        gmail_module.Credentials, "from_authorized_user_file", lambda path: Expired()
+        gmail_module.Credentials, "from_authorized_user_info", lambda info: Expired()
     )
     with pytest.raises(ProviderError, match="Network") as caught:
         gmail_module.load_credentials(tmp_path / "none.json", token, interactive=False)

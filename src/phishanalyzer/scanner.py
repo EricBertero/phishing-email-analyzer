@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
+from phishanalyzer.cleanup import delete_old
 from phishanalyzer.config import Settings
 from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
@@ -31,6 +33,7 @@ log = logging.getLogger(__name__)
 MAX_BACKOFF_SECONDS = 15 * 60
 # After this many polls without getting an email, record it as not checked and move on
 MAX_FETCH_TRIES = 3
+CLEANUP_EVERY_SECONDS = 24 * 60 * 60
 
 
 @dataclass
@@ -61,6 +64,7 @@ class Scanner:
         self.analyzers = analyzers if analyzers is not None else offline_analyzers()
         self.reporter = reporter
         self._fetch_failures: dict[str, int] = {}  # message id -> failed tries so far
+        self._last_cleanup: float | None = None
 
     async def _call(self, fn, *args):
         # Provider SDKs are synchronous; keep the event loop responsive.
@@ -74,6 +78,7 @@ class Scanner:
         and skips what's done.
         """
         name = self.mailbox
+        await self._clean_up()
         await self.retry_labels()
         cursor = self.store.get_cursor(name)
         if cursor is None:
@@ -123,6 +128,17 @@ class Scanner:
             result.cursor_advanced = True
         result.rechecked = await self.recheck_partial()
         return result
+
+    async def _clean_up(self) -> None:
+        """Once a day, delete results and reports that are too old."""
+        now = time.monotonic()
+        if self._last_cleanup is not None and now - self._last_cleanup < CLEANUP_EVERY_SECONDS:
+            return
+        self._last_cleanup = now
+        try:
+            await asyncio.to_thread(delete_old, self.settings, self.store)
+        except Exception:  # e.g. a report is open in another program. Scanning goes on.
+            log.exception("Could not delete old results and reports")
 
     async def recheck_partial(self) -> int:
         """Re-analyse verdicts whose intel lookups were unavailable (quota, outage), and

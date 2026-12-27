@@ -362,6 +362,29 @@ def test_pdf_failure_keeps_html(report_settings, monkeypatch):
     assert report.ai_status == "disabled"
 
 
+def test_report_is_written_without_an_ai_key(report_settings, monkeypatch, tmp_path):
+    # No key anywhere, which is how the app starts out
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    report_settings.ai_summary.enabled = True
+    report_settings.secrets = Secrets(_env_file=None)
+    reporter = Reporter(report_settings, None, Summarizer(report_settings))
+    report = asyncio.run(reporter.report("gmail", make_email(), CRITICAL_VERDICT, "m1"))
+    assert Path(report.html_path).exists()
+    assert "no Anthropic credentials" in report.ai_status
+
+
+def test_summary_crash_keeps_the_report(report_settings):
+    class Broken:
+        async def summarize(self, email, verdict):
+            raise RuntimeError("bug")
+
+    reporter = Reporter(report_settings, None, Broken())
+    report = asyncio.run(reporter.report("gmail", make_email(), CRITICAL_VERDICT, "m1"))
+    assert Path(report.html_path).exists() and report.ai_status.startswith("failed")
+
+
 def test_scanner_writes_report_for_critical_mail(report_settings):
     gmail, store = FakeGmail(), Store(":memory:")
     reporter = Reporter(report_settings, store, CountingSummarizer())
