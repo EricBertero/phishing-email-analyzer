@@ -8,7 +8,7 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 NAME = "Phishing Email Analyzer"
@@ -21,6 +21,10 @@ icon = Path(workpath) / "app.ico"
 icon.parent.mkdir(parents=True, exist_ok=True)
 icon_image(256).save(icon, sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
 
+# The licence of the tray icon library (LGPL) lets users swap in their own version, so its files
+# are copied next to the program instead of packed inside it
+tray = collect_data_files("pystray", include_py_files=True) if sys.platform == "win32" else []
+
 analysis = Analysis(
     [str(ROOT / "src" / "phishanalyzer" / "desktop.py")],
     pathex=[str(ROOT / "src")],
@@ -30,6 +34,9 @@ analysis = Analysis(
         *collect_data_files("tldextract"),
         *collect_data_files("xhtml2pdf"),
         *collect_data_files("reportlab"),
+        # The licence texts of every library we ship
+        *copy_metadata("phishanalyzer", recursive=True),
+        *tray,
     ],
     # Parts that are only imported while running, so PyInstaller can't see them
     hiddenimports=[
@@ -46,6 +53,8 @@ analysis.datas = [
     for item in analysis.datas
     if "discovery_cache" not in item[0] or Path(item[0]).name == "gmail.v1.json"
 ]
+
+analysis.pure = [item for item in analysis.pure if item[0].split(".")[0] != "pystray"]
 
 program = EXE(
     PYZ(analysis.pure),

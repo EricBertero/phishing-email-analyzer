@@ -126,7 +126,6 @@ def test_private_links_stay_out_of_the_log(home, monkeypatch):
     assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
 
 
-
 def test_full_log_file_is_replaced(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "MAX_LOG_BYTES", 10)
     with desktop.LogFile(tmp_path) as file:
