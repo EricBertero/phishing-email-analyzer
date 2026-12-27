@@ -83,7 +83,9 @@ class Scanner:
         await self._clean_up()
         await self.retry_labels()
         cursor = self.store.get_cursor(name)
+        only_recent = False  # True if we list the newest emails instead of all the changes
         if cursor is None:
+            only_recent = True
             # Take the cursor *before* listing, so mail arriving meanwhile isn't missed.
             new_cursor = await self._call(self.provider.current_cursor)
             ids = await self._call(self.provider.recent_message_ids, self.settings.backfill_count)
@@ -93,6 +95,7 @@ class Scanner:
                 ids, new_cursor = await self._call(self.provider.changes_since, cursor)
             except CursorExpired:
                 log.warning("Change history expired; resyncing recent messages")
+                only_recent = True
                 new_cursor = await self._call(self.provider.current_cursor)
                 ids = await self._call(
                     self.provider.recent_message_ids, self.settings.backfill_count
@@ -102,7 +105,8 @@ class Scanner:
         # Saved, so `phish run --once` and a restart go on counting
         tries_before = self.store.failed_tries(name)
         tries_now: dict[str, int] = {}
-        for message_id in ids:
+        # Emails that failed before may not be in the list anymore, so add them
+        for message_id in dict.fromkeys([*ids, *tries_before]):
             if self.store.is_scanned(name, message_id):
                 result.skipped += 1
                 continue
@@ -127,7 +131,10 @@ class Scanner:
 
         if tries_now != tries_before:
             self.store.save_failed_tries(name, tries_now)
-        if result.failed == 0:
+        # After listing only the newest emails, always save the position. Otherwise the next
+        # poll lists the newest ones again and misses what arrived in between. The emails that
+        # failed are in tries_now, so they are not lost.
+        if result.failed == 0 or only_recent:
             self.store.set_cursor(name, new_cursor)
             result.cursor_advanced = True
         result.rechecked = await self.recheck_partial()

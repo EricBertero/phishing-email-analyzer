@@ -146,6 +146,33 @@ def test_giving_up_also_works_when_every_check_is_a_new_start(settings, gmail, t
     assert run_once().failed == 1
 
 
+def test_failure_in_the_first_check_does_not_skip_newer_emails(settings, gmail, store):
+    settings.backfill_count = 2
+    gmail.deliver("old", MAIL)
+    gmail.deliver("bad", MAIL)
+    gmail.broken.add("bad")
+    scanner = Scanner(settings, GmailProvider(gmail), store)
+    assert poll(scanner).failed == 1
+    # more new emails than the first check looks at
+    for number in range(4):
+        gmail.deliver(f"new{number}", MAIL)
+    gmail.broken.clear()
+    assert poll(scanner).scanned == 5
+    seen = {row.provider_id for row in store.recent()}
+    assert seen == {"old", "bad", "new0", "new1", "new2", "new3"}
+
+
+def test_email_is_tried_again_after_a_week_without_the_app(scanner, gmail, store):
+    gmail.deliver("bad", MAIL)
+    gmail.broken.add("bad")
+    for _ in range(MAX_FETCH_TRIES):
+        poll(scanner)
+    gmail.broken.clear()
+    wait(store, 7 * 24 * 60)
+    assert poll(scanner).rechecked == 1
+    assert "Phish/Clean" in gmail.label_names_of("bad")
+
+
 def test_damaged_count_starts_again(scanner, gmail, store):
     for damaged in ("{bad", "[1]", '{"bad": "x"}', '{"bad": null}'):
         with Session(store.engine) as s:
