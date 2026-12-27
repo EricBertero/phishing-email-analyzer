@@ -107,6 +107,9 @@ class Intel(BaseModel):
     rspamd_url: str | None = None
     # Download free threat lists and compare emails with them on this computer.
     blocklists: bool = True
+    # Also keep a list of domains registered in the last week, about 60 MB on disk.
+    # Needs blocklists to be on.
+    new_domains: bool = True
     # Ask PSBL over DNS about the sending IP. Off by default because it sends the IP out.
     psbl: bool = False
     # Ask domain registries how old the sender's and link domains are. Off by default because
