@@ -547,6 +547,28 @@ def test_listed_address_without_a_path_covers_every_page_on_that_host():
     assert signals(found) == {"urls.second_phishing_list"}
 
 
+FREE_HOSTING = {
+    "second": "paypal-login.weebly.com\ndocs.gitbook.io\nweebly.com",
+    "popular": "https://www.weebly.com,1000\nhttps://docs.gitbook.io,1000\n",
+}
+
+
+def test_listed_site_on_free_hosting_is_flagged_even_though_the_host_is_popular():
+    found = second("https://paypal-login.weebly.com/x", **FREE_HOSTING)
+    assert signals(found) == {"urls.second_phishing_list"}
+
+
+@pytest.mark.parametrize("url", ["https://bakery.weebly.com/", "https://docs.gitbook.io/start"])
+def test_other_sites_on_free_hosting_are_not_flagged(url):
+    # the host itself is listed by mistake, and its popular help pages are too
+    assert second(url, **FREE_HOSTING) == []
+
+
+def test_company_subdomain_of_a_popular_site_is_still_skipped():
+    lists = {"second": "help.big.test", "popular": "https://www.big.test,1000\n"}
+    assert second("https://help.big.test/", **lists) == []
+
+
 def test_second_list_does_not_judge_the_sender():
     # many entries are small companies whose website was hacked, their own mail is fine
     email = make_email(from_="info@bad.test")
