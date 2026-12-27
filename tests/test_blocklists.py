@@ -5,6 +5,7 @@
 # * Tests the downloaded threat lists and the checks that use them
 
 import asyncio
+import gzip
 import hashlib
 import time
 
@@ -22,9 +23,11 @@ from phishanalyzer.intel.blocklists import (
     SOURCES,
     Blocklists,
     ListSource,
+    PopularSites,
     parse_domains,
     parse_hashes,
     parse_networks,
+    parse_pages,
 )
 from phishanalyzer.intel.doctor import run_checks
 from phishanalyzer.intel.psbl import PsblClient
@@ -87,6 +90,18 @@ def test_parse_hashes_drops_the_empty_file():
 def test_parse_networks_skips_the_metadata_line():
     text = '{"cidr":"203.0.113.0/24","sblid":"SBL1","rir":"arin"}\n{"type":"metadata","size":1}\n'
     assert [str(n) for n in parse_networks(text)] == ["203.0.113.0/24"]
+
+
+def test_parse_pages_keeps_the_host_in_lower_case_and_the_path_as_written():
+    text = "# note\nhttps://Bad.Example/Login/?a=B#top\nhttp://bad.test/\nnot a link\n"
+    assert parse_pages(text) == {"bad.example/Login/?a=B", "bad.test"}
+
+
+def test_popular_sites_cover_the_whole_domain_but_not_similar_names():
+    sites = PopularSites("origin,rank\nhttps://www.big.example,1000\nhttps://other.test,5000\n")
+    assert len(sites) == 2
+    assert sites.covers("big.example") and sites.covers("other.test")
+    assert not sites.covers("ig.example") and not sites.covers("other.tes")
 
 
 # --- Downloading and keeping a copy ---------------------------------------------------------
@@ -300,14 +315,46 @@ def test_parse_networks_survives_hostile_lines():
     assert [str(n) for n in parse_networks(text)] == ["203.0.113.0/24"]
 
 
+@respx.mock
+def test_compressed_list_is_read_and_works_again_from_the_saved_copy(tmp_path):
+    route = respx.get(URL).respond(200, content=gzip.compress(b"bad.example\n"))
+    clock = Clock()
+    src = source(gzipped=True)
+    assert load(tmp_path, clock, src) == {"bad.example"}
+    assert load(tmp_path, clock, src) == {"bad.example"}
+    assert route.call_count == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "body",
+    [
+        # cut off, not compressed at all, and a small file that unpacks to a huge one
+        gzip.compress(b"bad.example\n" * 50)[:-6],
+        b"bad.example\n",
+        gzip.compress(b"bad.example\n" * 5000),
+    ],
+)
+def test_broken_or_huge_compressed_list_is_unavailable(tmp_path, body):
+    respx.get(URL).respond(200, content=body)
+    with pytest.raises(IntelUnavailable):
+        load(tmp_path, src=source(gzipped=True, max_unpacked_bytes=1000))
+
+
 # --- Scoring the matches --------------------------------------------------------------------
 
 
 class FakeLists:
     """Lists with fixed content. A list set to an error acts as unavailable."""
 
-    def __init__(self, domains="", hashes="", networks="", broken=()):
+    def __init__(
+        self, domains="", hashes="", networks="", second="", pages="", popular="", broken=()
+    ):
+        self.asked = []
         self.content = {
+            "phishing_db": parse_domains(second),
+            "phishing_db_pages": parse_pages(pages),
+            "popular_sites": PopularSites(popular),
             "cert_pl": parse_domains(domains),
             "malware_hashes": parse_hashes(hashes),
             "spamhaus_drop": parse_networks(networks),
@@ -316,6 +363,7 @@ class FakeLists:
         self.broken = broken
 
     async def entries(self, name):
+        self.asked.append(name)
         if name in self.broken:
             raise IntelUnavailable(f"{name}: down")
         return self.content[name]
@@ -455,6 +503,85 @@ def test_psbl_answer_outside_loopback_is_not_a_listing():
     # some internet providers answer every unknown name with their own web page
     analyzer, _ = psbl({"30.20.10.52.psbl.surriel.com": ["198.51.100.7"]})
     (finding,) = run(analyzer, make_email())
+    assert finding.unavailable
+
+
+# --- The second phishing list ---------------------------------------------------------------
+
+
+def second(url, **lists):
+    return check(make_email(text=f"See {url} now"), **lists)
+
+
+def test_second_list_adds_fewer_points_than_the_first(settings):
+    (weak,) = second("https://login.bad.test/x", second="bad.test")
+    (strong,) = second("https://login.bad.test/x", domains="bad.test")
+    assert weak.signal == "urls.second_phishing_list"
+    assert settings.thresholds.low <= weak.points < strong.points
+    assert not weak.force_critical
+
+
+def test_a_site_on_both_lists_counts_once():
+    found = second("https://bad.test/x", domains="bad.test", second="bad.test")
+    assert signals(found) == {"urls.phishing_list"}
+
+
+@pytest.mark.parametrize("listed", ["sites.google.com", "google.com", "http://sites.google.com/"])
+def test_normal_google_sites_link_is_not_flagged(listed):
+    lists = {"pages": listed} if "/" in listed else {"second": listed}
+    popular = "https://sites.google.com,1000\nhttps://www.google.com,1000\n"
+    assert second("https://sites.google.com/view/team", popular=popular, **lists) == []
+
+
+def test_exact_listed_page_on_a_popular_site_is_flagged_and_its_neighbours_are_not():
+    lists = {"pages": "https://pages.test/Fake-01", "popular": "https://pages.test,1000\n"}
+    assert signals(second("https://pages.test/Fake-01/#x", **lists)) == {
+        "urls.second_phishing_list"
+    }
+    assert second("https://pages.test/recipes", **lists) == []
+
+
+def test_listed_address_without_a_path_covers_every_page_on_that_host():
+    found = second("http://192.0.2.7/login", pages="http://192.0.2.7")
+    assert signals(found) == {"urls.second_phishing_list"}
+
+
+def test_second_list_does_not_judge_the_sender():
+    # many entries are small companies whose website was hacked, their own mail is fine
+    email = make_email(from_="info@bad.test")
+    assert check(email, second="bad.test") == []
+
+
+def test_popular_list_is_only_needed_when_something_matches():
+    lists = FakeLists(second="bad.test", broken=("popular_sites",))
+    email = make_email(text="https://good.test/")
+    assert run(BlocklistAnalyzer(lists), email) == []
+    assert "popular_sites" not in lists.asked
+
+
+def test_match_without_the_popular_list_is_partial_not_flagged():
+    (finding,) = second("https://bad.test/", second="bad.test", broken=("popular_sites",))
+    assert finding.unavailable
+
+
+def test_broken_second_list_keeps_the_first_one_working():
+    found = second("https://bad.test/", domains="bad.test", broken=("phishing_db",))
+    assert signals(found) >= {"urls.phishing_list"}
+    assert any(f.unavailable for f in found)
+
+
+def test_broken_first_list_keeps_the_second_one_working():
+    found = second("https://bad.test/", second="bad.test", broken=("cert_pl",))
+    assert "urls.second_phishing_list" in signals(found)
+    assert any(f.unavailable for f in found)
+
+
+def test_email_full_of_popular_matches_is_partial():
+    # each question to the popular list takes a moment, so there is a limit per email
+    hosts = [f"site{i}.test" for i in range(200)]
+    email = make_email(text=" ".join(f"https://{h}/" for h in hosts))
+    popular = "".join(f"https://{h},1000\n" for h in hosts)
+    (finding,) = check(email, second="\n".join(hosts), popular=popular)
     assert finding.unavailable
 
 

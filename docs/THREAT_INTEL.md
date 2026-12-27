@@ -11,8 +11,25 @@ out. All of them are on by default (`intel.blocklists`).
 | Source | Covers | Terms | Measured |
 |---|---|---|---|
 | [CERT Polska Warning List](https://cert.pl/en/warning-list/) | Phishing and scam sites | "may be used by any user for any purpose, including commercial purposes" | 129,646 domains. None of the 100,000 popular sites I compared are on it. Run by Poland's national security team, aimed at sites that target Polish users, but it lists scams in other languages too |
+| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Phishing sites and pages, links only. Weaker than CERT Polska (25 points instead of 50) | MIT. It takes reports from volunteers and I couldn't find out where all the older entries come from, so ask the project in writing before the first sale | 393,281 domains and 60,560 pages, and only 16 domains are also on CERT Polska |
+| [Chrome's most visited sites](https://developer.chrome.com/docs/crux/methodology) | Not a threat list. Stops popular sites from being flagged by Phishing.Database | CC BY 4.0, needs credit. Downloaded from [a public copy](https://github.com/zakird/crux-top-lists) | 1,000,000 sites, updated monthly |
 | [Threat Signatures](https://github.com/MicroHealthLLC/threat-signatures) hash list | Malware files | ESET's hashes are BSD-2-Clause and Cisco Talos's are CC0, per its [notice](https://github.com/MicroHealthLLC/threat-signatures/blob/main/dist/NOTICE.md) | 13,288 file hashes. That's small, so most new malware won't match |
 | [Spamhaus DROP](https://www.spamhaus.org/drop/) | Networks run by criminals, for the sending IP | "available at no cost, regardless of size or business type", with credit. The [terms](https://www.spamhaus.org/drop/terms/) don't allow the Spamhaus name in marketing | 1,769 IPv4 and 91 IPv6 ranges. Ask Spamhaus in writing before the first sale |
+
+### How Phishing.Database is filtered
+
+It lists popular sites and shared ones by mistake, so a match on a domain only counts if neither
+that domain nor anything below it is among Chrome's million most visited sites. A listed page with
+its full address counts anywhere, so a fake page on `telegra.ph` is flagged and the page next to
+it isn't.
+
+Measured on 2026-12-27 against 100,000 popular sites: 40 matched before the filter and 26 after,
+such as `getpocket.com` and `angelfire.com`. Those 26 get 25 points, which is Low by itself.
+The filter also drops 19,081 of the 393,281 domains, mostly pages on `weebly.com`,
+`godaddysites.com` and `gitbook.io`, so those are often missed.
+
+Senders aren't compared with this list. Many entries are small companies whose website was hacked,
+and their own mail is fine.
 
 One more is built but off by default (`intel.psbl`), because it sends the sending IP out over
 DNS: [PSBL](https://psbl.org/howto/), which lists servers that recently mailed a spam trap.
@@ -63,12 +80,7 @@ measured on real mail yet.
 
 ## Next
 
-1. [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) as a second, weaker
-   list (MIT). It has 393,281 domains and shares only 16 with CERT Polska, so it adds a lot. It
-   also lists 40 of the 100,000 popular sites, such as `bit.ly`, `getpocket.com` and
-   `mercadolibre.com.ar`, plus `sites.google.com`. Those have to be filtered out first. It moved to
-   `phish.co.za`, which allows about 6 downloads a minute. Backlog item 29.
-2. Get domain age allowed by default (see above), because it's the strongest single sign measured
+1. Get domain age allowed by default (see above), because it's the strongest single sign measured
    so far.
 
 ## Possible later

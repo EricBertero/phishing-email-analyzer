@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import re
 import unicodedata
@@ -20,12 +21,14 @@ from phishanalyzer.domains import (
     registrable_domain,
 )
 from phishanalyzer.intel.base import IntelUnavailable
-from phishanalyzer.intel.blocklists import Blocklists
+from phishanalyzer.intel.blocklists import Blocklists, page_key
 from phishanalyzer.intel.psbl import PsblClient
 from phishanalyzer.models import Email, Finding, Severity
 
 # no real host name is longer than this
 MAX_HOST = 253
+# most sites per email we look up in the popular list, each one takes a moment
+MAX_POPULAR = 25
 
 
 def browser_host(host: str) -> str | None:
@@ -84,7 +87,7 @@ class BlocklistAnalyzer:
         findings: list[Finding] = []
         errors: list[IntelUnavailable] = []
         # each check needs its own list, so one broken list doesn't stop the others
-        for check in (self._domains, self._attachments, self._sender_ip):
+        for check in (self._domains, self._second_list, self._attachments, self._sender_ip):
             try:
                 findings += await check(email)
             except IntelUnavailable as exc:
@@ -132,6 +135,57 @@ class BlocklistAnalyzer:
                 )
             )
         return findings
+
+    async def _second_list(self, email: Email) -> list[Finding]:
+        """Phishing.Database, which adds less because it has more mistakes. Links only: many
+        entries are small companies whose website was hacked, and their own mail is fine."""
+        links = dict.fromkeys(
+            (h, page_key(h, u.url)) for u in email.urls if (h := link_host(u.url))
+        )
+        if not links:
+            return []
+        domains = await self.lists.entries("phishing_db")
+        pages = await self.lists.entries("phishing_db_pages")
+        try:
+            first_list = await self.lists.entries("cert_pl")
+        except IntelUnavailable:
+            # the check above already reports this
+            first_list = ()
+
+        sites: dict[str, str] = {}
+        for host, page in links:
+            # a link on both lists counts once
+            if listed_parent(host, first_list):
+                continue
+            # this exact page is listed, so it doesn't matter how popular the site is
+            if page != host and page in pages:
+                return [self._second_finding(host, "page")]
+            # an entry without a path means the whole host
+            if listed_parent(host, domains) or host in pages:
+                sites.setdefault(registrable_domain(host) or host, host)
+        if not sites:
+            return []
+
+        popular = await self.lists.entries("popular_sites")
+        for site, host in list(sites.items())[:MAX_POPULAR]:
+            # reading the whole popular list is slow, so do it outside the main loop
+            if not await asyncio.to_thread(popular.covers, site):
+                return [self._second_finding(host, "site")]
+        if len(sites) > MAX_POPULAR:
+            raise IntelUnavailable("phishing_db: too many listed sites in one email")
+        return []
+
+    @staticmethod
+    def _second_finding(host: str, match: str) -> Finding:
+        what = "A link goes to a page on" if match == "page" else "A link goes to"
+        return Finding(
+            signal="urls.second_phishing_list",
+            points=25,
+            severity=Severity.MEDIUM,
+            message=f"{what} {host}, which the volunteers of Phishing.Database reported "
+            "as phishing.",
+            evidence={"hosts": [{"host": host, "match": match}]},
+        )
 
     async def _attachments(self, email: Email) -> list[Finding]:
         if not email.attachments:
