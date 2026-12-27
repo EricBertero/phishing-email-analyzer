@@ -430,6 +430,12 @@ class Store:
         return SqlIntelCache(self.engine)
 
     # --- cursor -------------------------------------------------------------------------
+    def last_mailbox(self) -> str | None:
+        """The mailbox that was checked most recently, or None before the first one."""
+        with Session(self.engine) as s:
+            newest = PollState.updated_at.desc()  # type: ignore[attr-defined]
+            return s.exec(select(PollState.provider).order_by(newest).limit(1)).first()
+
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider)

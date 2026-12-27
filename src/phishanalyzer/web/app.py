@@ -29,7 +29,6 @@ from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
-from phishanalyzer.storage import JobStatus, Store
 from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
@@ -93,8 +92,6 @@ class Services:
     setup: MailboxSetup | None = None
     # True only while something is really checking new mail
     watching: bool = False
-    # The mailbox whose emails are shown. Filled in from the scanner.
-    mailbox: str | None = None
 
     def __post_init__(self) -> None:
         self.csrf_token = self.csrf_token or new_csrf_token()
@@ -188,11 +185,9 @@ def create_app(services: Services) -> FastAPI:
     def shown_mailbox() -> str | None:
         """Only this mailbox's emails are shown, so changing the account doesn't mix them.
 
-        It's kept when the sign-in ends. None before any mailbox is connected.
+        Without a sign-in it's the last one that was checked. None before the first one.
         """
-        if services.scanner is not None:
-            services.mailbox = services.scanner.mailbox
-        return services.mailbox
+        return services.scanner.mailbox if services.scanner else store.last_mailbox()
 
     def is_shown(provider: str) -> bool:
         return shown_mailbox() in (None, provider) or provider == "upload"
