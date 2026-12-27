@@ -1,4 +1,7 @@
-"""Social-engineering language in the subject and body (English and Italian)."""
+"""Social-engineering language in the subject and body (English, Italian, French, Spanish).
+
+Patterns are written without accents, because the text is cleaned up first.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +9,7 @@ import re
 from dataclasses import dataclass
 
 from phishanalyzer.models import Email, Finding, Severity
-from phishanalyzer.parsing.urls import html_to_text
+from phishanalyzer.parsing.text import message_text
 
 
 @dataclass(frozen=True)
@@ -29,7 +32,8 @@ CATEGORIES = (
         (
             r"verify your (?:account|identity|email|information|details)",
             r"confirm your (?:account|identity|password|details|information)",
-            r"(?:account|mailbox) (?:has been |was |is |will be )?"
+            # "my account" is somebody talking about their own problem, not a threat
+            r"(?<!my )(?:account|mailbox) (?:has been |was |is |will be )?"
             r"(?:suspended|locked|limited|disabled|restricted|deactivated|closed)",
             r"unusual (?:sign[- ]?in|login|activity)",
             r"password (?:expires|will expire|has expired|expired)",
@@ -41,6 +45,19 @@ CATEGORIES = (
             r"(?:sospes[oa]|bloccat[oa]|limitat[oa]|disattivat[oa])",
             r"aggiorna(?:re)? (?:i tuoi |i )?dati",
             r"accesso (?:insolito|sospetto|non autorizzato)",
+            # French
+            r"(?:votre|vos) (?:comptes?|boites? mail|carte) (?:a ete |est |sera |va etre )"
+            r"(?:temporairement )?(?:suspendue?|bloquee?|desactivee?|limitee?|fermee?)",
+            r"(?:verifie[rz]|confirme[rz]) (?:votre (?:compte|identite|mot de passe)"
+            r"|vos (?:informations|donnees|identifiants))",
+            r"activite (?:inhabituelle|suspecte)",
+            r"mot de passe (?:expire|a expire|va expirer|expirera)",
+            # Spanish
+            r"(?:su|tu) (?:cuenta|buzon|tarjeta) (?:ha sido |esta |sera )"
+            r"(?:temporalmente )?(?:suspendid[oa]|bloquead[oa]|desactivad[oa]|limitad[oa])",
+            r"(?:verifi(?:que|ca|car)|confirm(?:e|a|ar)) (?:su|tu|sus|tus) "
+            r"(?:cuenta|identidad|datos|contrasena)",
+            r"actividad (?:inusual|sospechosa)",
         ),
     ),
     Category(
@@ -64,6 +81,12 @@ CATEGORIES = (
             r"ultima possibilit[àa]",
             r"scade (?:oggi|a breve|presto)",
             r"ultimo avviso",
+            r"(?:dans les|sous) (?:24|48|72) (?:h\b|heures)",
+            r"dernier (?:avertissement|rappel)",
+            r"\bimmediatement\b",
+            r"en (?:un plazo de |las proximas )(?:24|48|72) horas",
+            r"\binmediatamente\b",
+            r"ultimo aviso\b",
         ),
     ),
     Category(
@@ -101,6 +124,12 @@ CATEGORIES = (
             r"pagamento (?:non riuscito|rifiutato|in sospeso)",
             r"fattura (?:in sospeso|scaduta|non pagata)",
             r"rimborso (?:disponibile|in attesa)",
+            r"paiement (?:refuse|echoue)",
+            r"cartes? cadeaux?",
+            r"remboursement (?:disponible|en attente)",
+            r"pago (?:rechazado|fallido)",
+            r"tarjetas? (?:de )?regalo",
+            r"reembolso (?:disponible|pendiente)",
         ),
     ),
 )
@@ -108,11 +137,15 @@ CATEGORIES = (
 _COMPILED = [(c, re.compile("|".join(f"(?:{p})" for p in c.patterns), re.I)) for c in CATEGORIES]
 
 
+# Shared with the fraud check, which looks at who is asking.
+CREDENTIAL_REQUEST = next(r for c, r in _COMPILED if c.signal == "content.credential_request")
+
+
 class ContentAnalyzer:
     name = "content"
 
     async def analyze(self, email: Email) -> list[Finding]:
-        text = "\n".join([email.subject, email.text_body or html_to_text(email.html_body)])
+        text = message_text(email)
         findings: list[Finding] = []
         for category, regex in _COMPILED:
             matches = sorted({m.group(0).lower() for m in regex.finditer(text)})

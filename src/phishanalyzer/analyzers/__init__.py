@@ -6,6 +6,7 @@ from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
 from phishanalyzer.analyzers.content import ContentAnalyzer
+from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
@@ -30,6 +31,7 @@ def offline_analyzers() -> list[Analyzer]:
         HeaderAnalyzer(),
         SpamHeaderAnalyzer(),
         ContentAnalyzer(),
+        FraudAnalyzer(),
         UrlAnalyzer(),
         AttachmentAnalyzer(),
     ]
@@ -72,6 +74,7 @@ __all__ = [
     "AttachmentAnalyzer",
     "AuthAnalyzer",
     "ContentAnalyzer",
+    "FraudAnalyzer",
     "HeaderAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",

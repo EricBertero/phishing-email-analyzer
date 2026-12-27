@@ -79,3 +79,26 @@ def test_spam_headers_positive(hdrs):
 )
 def test_spam_headers_negative(hdrs):
     assert signals(run(spam, make_email(headers=hdrs))) == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "signal"),
+    [
+        ("Votre compte a été suspendu.", "content.credential_request"),
+        ("Su cuenta ha sido bloqueada.", "content.credential_request"),
+        ("Répondez dans les 24 heures.", "content.urgency"),
+        ("Responda en un plazo de 24 horas.", "content.urgency"),
+        ("Your acc\u200bount has been suspended.", "content.credential_request"),
+    ],
+)
+def test_french_spanish_and_hidden_characters(text, signal):
+    assert signal in signals(run(content, make_email(text=text)))
+
+
+def test_harmless_text_part_does_not_hide_the_html_part():
+    email = make_email(text="See you soon.", html="<p>Your account has been suspended.</p>")
+    assert "content.credential_request" in signals(run(content, email))
+
+
+def test_someone_talking_about_their_own_account():
+    assert signals(run(content, make_email(text="My account has been suspended, help!"))) == set()

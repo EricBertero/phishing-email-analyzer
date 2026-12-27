@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import warnings
 
@@ -64,6 +65,19 @@ def urls_from_html(html: str) -> list[Url]:
     # URLs written out as text (not wrapped in <a>) are still clickable in many clients.
     found.extend(urls_from_text(soup.get_text(" ")))
     return found
+
+
+def images_in_html(html: str) -> list[bytes]:
+    """Images written straight into the HTML as `data:image/...;base64,...`."""
+    images = []
+    for img in _soup(html).find_all("img", src=True) if "data:image" in html.lower() else []:
+        head, _, body = img["src"].partition(",")
+        if head.lower().startswith("data:image") and "base64" in head.lower():
+            try:
+                images.append(base64.b64decode(body))
+            except ValueError:  # damaged base64
+                continue
+    return images
 
 
 def extract_urls(text: str, html: str) -> list[Url]:

@@ -35,7 +35,7 @@ _URLISH_TEXT = re.compile(
 )
 
 
-def _on_abused_hosting(host: str) -> bool:
+def on_abused_hosting(host: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in ABUSED_HOSTING)
 
 
@@ -90,7 +90,7 @@ class UrlAnalyzer:
                 ip_links.append(link.url)
             if registrable_domain(host) in SHORTENERS or host in SHORTENERS:
                 short.add(host)
-            if _on_abused_hosting(host):
+            if on_abused_hosting(host):
                 hosted.add(host)
             if host.startswith("xn--") or ".xn--" in host:
                 puny.add(host)

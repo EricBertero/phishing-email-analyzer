@@ -9,10 +9,11 @@ from email.message import EmailMessage, Message
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from pathlib import Path
 
-from phishanalyzer.models import Attachment, Email
+from phishanalyzer.models import Attachment, Email, Url
 from phishanalyzer.parsing.forwarded import parse_forwarded
+from phishanalyzer.parsing.qr import as_link, can_hold_qr, qr_texts
 from phishanalyzer.parsing.received import origin_hop, parse_received
-from phishanalyzer.parsing.urls import extract_urls, html_to_text
+from phishanalyzer.parsing.urls import extract_urls, html_to_text, images_in_html
 
 
 def _header_items(msg: Message) -> list[tuple[str, str]]:
@@ -50,6 +51,22 @@ def _addr(value: str | None) -> str | None:
     return parseaddr(value)[1].strip("<>").lower() or None
 
 
+# Most emails have a few images. Past this many, the rest are skipped to keep scans fast.
+_MAX_PICTURES = 15
+
+
+def _read_qr_codes(email: Email, pictures: list[bytes]) -> None:
+    """Save the text of each QR code, and add its link so every link check sees it."""
+    known = {u.url for u in email.urls}
+    for data in pictures[:_MAX_PICTURES]:
+        for text in qr_texts(data):
+            email.qr_codes.append(text)
+            link = as_link(text)
+            if link and link not in known:
+                known.add(link)
+                email.urls.append(Url(url=link, source="qr"))
+
+
 def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     msg: EmailMessage = message_from_bytes(raw, policy=policy.default)  # type: ignore[assignment]
     headers = _header_items(msg)
@@ -68,11 +85,16 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
             email.date = parsedate_to_datetime(date)
 
     text_parts, html_parts = [], []
+    pictures: list[bytes] = []  # images and PDFs that could hold a QR code
     for part in msg.walk():
         if part.is_multipart():
             continue
+        payload = part.get_payload(decode=True) or b""
+        # Images shown inside the message often have no file name, so check every part.
+        if can_hold_qr(part.get_content_type(), payload):
+            pictures.append(payload)
         if _is_attachment(part):
-            data = part.get_payload(decode=True) or b""
+            data = payload
             email.attachments.append(
                 Attachment(
                     filename=part.get_filename(),
@@ -89,6 +111,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     email.text_body = "\n".join(text_parts)
     email.html_body = "\n".join(html_parts)
     email.urls = extract_urls(email.text_body, email.html_body)
+    _read_qr_codes(email, pictures + images_in_html(email.html_body))
 
     email.received = parse_received(email.header_all("Received"))
     if origin := origin_hop(email.received):

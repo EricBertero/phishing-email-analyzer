@@ -1,0 +1,175 @@
+# Code Created by: Eric Bertero
+#
+# 2026-12-27
+# * emails.yaml
+# * Made-up phishing and normal emails, each one labelled, used to measure detection.
+#
+# Every person, company and address here is invented. Fields:
+#   set: tune    = looked at while writing the checks
+#        holdout = written before the checks and only used to measure them
+#   auth: false  = the mail carries no SPF/DKIM/DMARC result (default is a full pass)
+#   qr / qr_pdf  = text put in a QR code image, attached as a PNG or inside a PDF
+
+# ---------------------------------------------------------------- phishing, tune
+- {id: giftcard-boss, set: tune, label: phishing, from: "Laura Bennett CEO <laura.bennett.example@gmail.com>", subject: "Quick task",
+   text: "Hi, are you at your desk? I'm in a meeting and can't talk on the phone. I need you to buy 5 Apple gift cards of $200 each for a client today. Scratch the back and send me the codes by email. Keep this between us, it's a surprise.\n\nLaura Bennett\nCEO"}
+- {id: iban-change, set: tune, label: phishing, from: "Northwind Supplies <northwind.billing.example@gmail.com>", subject: "Invoice 4471 - new bank details",
+   text: "Dear customer,\n\nPlease note that our bank details have changed. Use the new IBAN below for invoice 4471 and all future payments:\n\nGB00 TEST 0000 0000 0000 00\n\nKind regards,\nAccounts department"}
+- {id: fr-suspension, set: tune, label: phishing, from: "Service Client <service.client.example@gmail.com>", subject: "Votre compte a été suspendu",
+   text: "Cher client,\n\nVotre compte a été suspendu suite à une activité inhabituelle. Veuillez vérifier votre identité dans les 24 heures en répondant à ce message, sinon votre compte sera fermé définitivement.\n\nLe service client"}
+- {id: qr-image, set: tune, label: phishing, from: "IT Helpdesk <it.helpdesk.example@gmail.com>", subject: "Action required: multi-factor authentication",
+   text: "Your multi-factor authentication expires today. Scan this QR code with your phone to keep access to your mailbox.", qr: "https://mfa-renew.example/login"}
+- {id: iban-change-hacked-supplier, set: tune, label: phishing, from: "Marco Rossi <marco@supplier.example>", subject: "Re: Invoice 2210",
+   text: "Hi Anna,\n\nBefore you process the payment, please be aware that we have changed banks. Kindly send the payment to our new account below and confirm once done.\n\nThanks,\nMarco"}
+- {id: payroll-diversion, set: tune, label: phishing, from: "Daniel Price <daniel.price.example@outlook.com>", subject: "Direct deposit",
+   text: "Hi,\n\nI recently changed banks and would like to update my direct deposit information before the next payroll. What do you need from me?\n\nDaniel"}
+- {id: boss-wire, set: tune, label: phishing, from: "Laura Bennett <laura@company-mail.example>", reply_to: "laura.bennett.office.example@gmail.com", subject: "Confidential",
+   text: "I need you to process a wire transfer of 48,500 EUR this morning. It concerns an acquisition so please keep it confidential and don't discuss it with anyone. I'm travelling, so reply by email only. Can you do it now?"}
+- {id: boss-opener, set: tune, label: phishing, from: "Laura Bennett <ceo.office.example@gmail.com>", subject: "Are you available?",
+   text: "Are you available? I need a quick favour. I'm in a meeting right now and can't take calls. Send me your mobile number so I can text you.\n\nLaura Bennett\nManaging Director"}
+- {id: it-iban, set: tune, label: phishing, from: "Fornitore Srl <fornitore.example@libero.it>", subject: "Nuove coordinate bancarie",
+   text: "Gentile cliente,\n\nle comunichiamo che le nostre coordinate bancarie sono cambiate. La preghiamo di effettuare il bonifico sul nuovo IBAN indicato di seguito.\n\nCordiali saluti"}
+- {id: fr-iban, set: tune, label: phishing, from: "Comptabilité <compta@fournisseur.example>", subject: "Changement de RIB",
+   text: "Bonjour,\n\nNous vous informons que nos coordonnées bancaires ont changé. Merci d'utiliser le nouveau RIB ci-joint pour vos prochains règlements.\n\nCordialement"}
+- {id: es-suspension, set: tune, label: phishing, from: "Atención al cliente <atencion.cliente.example@gmail.com>", subject: "Su cuenta ha sido bloqueada",
+   text: "Estimado cliente,\n\nSu cuenta ha sido bloqueada por actividad inusual. Verifique su identidad en un plazo de 24 horas respondiendo a este correo."}
+- {id: mailbox-full, set: tune, label: phishing, from: "Mail Admin <info@garden-shop.example>", subject: "Mailbox almost full",
+   html: "<p>Your mailbox has been limited because it is full. Verify your account within 24 hours or you will lose your messages.</p><a href='https://webmail-upgrade.example/verify'>Upgrade now</a>"}
+- {id: qr-pdf, set: tune, label: phishing, from: "HR Department <hr@payroll-docs.example>", subject: "Updated salary statement",
+   text: "Please see the attached document. Scan the QR code with your phone and sign in to view your salary statement.", qr_pdf: "https://salary-view.example/signin"}
+- {id: paypal-lookalike, set: tune, label: phishing, from: "PayPal <service@paypal-secure.example>", subject: "Your account has been limited",
+   html: "<p>Your account has been limited.</p><a href='https://pp-check.example/login'>https://www.paypal.com/login</a>"}
+- {id: brand-gmail, set: tune, label: phishing, from: "Netflix Billing <netflix.billing.example@gmail.com>", subject: "Payment declined",
+   html: "<p>Your payment was declined. Update your payment details within 48 hours to keep watching.</p><a href='https://nflx-pay.example/'>Update</a>"}
+- {id: spoofed-no-auth, set: tune, label: phishing, auth: false, from: "Laura Bennett CEO <laura.bennett.example@gmail.com>", subject: "gift cards",
+   text: "Can you get some gift cards for me at the store? I need 4 x $100 Steam cards. I will reimburse you. Send me pictures of the codes once you have them."}
+- {id: html-attachment, set: tune, label: phishing, from: "Scanner <scanner@office-print.example>", subject: "Scanned document",
+   text: "Your account must verify your identity to open the attached scan.", attach: "scan_0012.html"}
+- {id: docs-hosting, set: tune, label: phishing, from: "SharePoint <notify@files-team.example>", subject: "Document shared with you",
+   html: "<p>A confidential document was shared with you. Your password will expire today, sign in to keep access.</p><a href='https://docs-view.pages.dev/login'>Open document</a>"}
+
+# ---------------------------------------------------------------- normal, tune
+- {id: invoice-normal, set: tune, label: normal, from: "Northwind Supplies <billing@northwind.example>", subject: "Invoice 4470",
+   text: "Dear customer,\n\nPlease find attached invoice 4470 for EUR 320. Payment is due within 30 days by bank transfer to the IBAN on the invoice.\n\nKind regards,\nAccounts department"}
+- {id: invoice-bank-warning, set: tune, label: normal, from: "Northwind Supplies <billing@northwind.example>", subject: "Invoice 4480",
+   text: "Please find attached invoice 4480.\n\nBeware of fraud: our bank details have not changed. We will never tell you about a change of bank details by email. If you receive a message saying our bank account has changed, please call us."}
+- {id: invoice-reminder, set: tune, label: normal, from: "Accounts <accounts@northwind.example>", subject: "Final reminder: outstanding invoice 4390",
+   text: "Our records show an outstanding invoice of EUR 210, now 30 days late. Please make the wire transfer using the same bank details as always, or let us know if it's already paid."}
+- {id: invoice-gmail-freelancer, set: tune, label: normal, from: "Sara Conti <sara.conti.design.example@gmail.com>", subject: "Invoice for the logo",
+   text: "Hi Anna,\n\nHere's my invoice for the logo work. My IBAN is on the PDF, same as last time. Thanks again!\n\nSara"}
+- {id: giftcard-promo, set: tune, label: normal, from: "Corner Books <news@cornerbooks.example>", subject: "Gift cards are 20% off today only",
+   html: "<p>Buy gift cards online today and save 20%. Last chance! Send a gift card by email in minutes.</p><a href='https://cornerbooks.example/gift'>Buy gift cards</a>"}
+- {id: giftcard-colleague, set: tune, label: normal, from: "Tom Reed <tom.reed@example.com>", subject: "Raffle prizes",
+   text: "Hi all, for the summer raffle I was going to buy two gift cards and a hamper. Any other ideas? We can talk about it at lunch."}
+- {id: giftcard-order, set: tune, label: normal, from: "Corner Books <orders@cornerbooks.example>", subject: "Your gift card order",
+   text: "Thanks for your order. Your gift card code is below. Scratch cards sent by post arrive within 5 days. Never share your gift card codes with anyone who calls or emails you."}
+- {id: password-reset, set: tune, label: normal, from: "Task Board <no-reply@taskboard.example>", subject: "Reset your password",
+   html: "<p>We got a request to reset your password. If this was you, use the link below. It expires in 60 minutes.</p><a href='https://taskboard.example/reset/abc'>Reset password</a>"}
+- {id: verify-signup, set: tune, label: normal, from: "Task Board <no-reply@taskboard.example>", subject: "Verify your email",
+   html: "<p>Welcome! Please verify your email to finish signing up. The link expires in 24 hours.</p><a href='https://u1234.ct.sendgrid.net/ls/click?x=1'>Verify your email</a>"}
+- {id: new-login-notice, set: tune, label: normal, from: "Task Board <security@taskboard.example>", subject: "New sign-in to your account",
+   html: "<p>We noticed an unusual sign-in from Windows in Toronto. If this was you, there is nothing to do. If not, change your password in the app.</p><a href='https://taskboard.example/security'>Review activity</a>"}
+- {id: friend-asks-advice, set: tune, label: normal, from: "Nina Moss <nina.moss.example@gmail.com>", subject: "is this real?",
+   text: "Hey, I got a text saying my account has been suspended and I need to click a link. I didn't click anything. Do you think it's a scam?"}
+- {id: boss-normal, set: tune, label: normal, from: "Laura Bennett <laura@example.com>", subject: "Budget",
+   text: "Hi, are you available at 3 to go over the budget? I'm in a meeting until 2. Give me a call after that.\n\nLaura Bennett\nCEO"}
+- {id: hr-payroll-info, set: tune, label: normal, from: "HR <hr@example.com>", subject: "Payroll dates for December",
+   text: "Payroll runs on the 18th this month. If you want to update your direct deposit, do it in the HR portal before the 10th. We don't accept bank changes by email."}
+- {id: event-ticket-qr, set: tune, label: normal, from: "City Theatre <tickets@citytheatre.example>", subject: "Your tickets",
+   text: "Thanks for your booking. Show this QR code at the entrance. Doors open at 19:00.", qr: "TICKET-0001-4477"}
+- {id: qr-menu, set: tune, label: normal, from: "Luigi's <hello@luigis.example>", subject: "Our new menu",
+   text: "Our autumn menu is here. Scan the QR code to see it on your phone or book a table.", qr: "https://luigis.example/menu"}
+- {id: mfa-setup-it, set: tune, label: normal, from: "IT <it@example.com>", subject: "Set up the authenticator app",
+   text: "Hi, open the authenticator app and scan this QR code to add your account. Come to the desk if you need help.", qr: "otpauth://totp/Example:me?secret=JBSWY3DPEHPK3PXP"}
+- {id: fr-newsletter, set: tune, label: normal, from: "Boutique Lune <info@boutiquelune.example>", subject: "Votre commande est expédiée",
+   html: "<p>Bonjour, votre commande a été expédiée. Vous pouvez suivre le colis depuis votre compte client.</p><a href='https://boutiquelune.example/suivi'>Suivre</a>"}
+- {id: fr-invoice, set: tune, label: normal, from: "Comptabilité <compta@fournisseur.example>", subject: "Facture 118",
+   text: "Bonjour,\n\nVeuillez trouver ci-joint la facture 118. Merci de régler par virement sous 30 jours, notre RIB figure sur la facture.\n\nCordialement"}
+- {id: es-invoice, set: tune, label: normal, from: "Contabilidad <cuentas@proveedor.example>", subject: "Factura 77",
+   text: "Hola, adjuntamos la factura 77. Puede pagar por transferencia al IBAN de siempre. Gracias."}
+- {id: it-invoice, set: tune, label: normal, from: "Fornitore Srl <amministrazione@fornitore.example>", subject: "Fattura 55",
+   text: "Buongiorno, in allegato la fattura 55. Il pagamento va fatto tramite bonifico entro 30 giorni. Le coordinate bancarie non sono cambiate."}
+- {id: newsletter-security, set: tune, label: normal, from: "Security Weekly <news@secweekly.example>", subject: "Inside gift card and wire transfer scams",
+   text: "This week: criminals pretend to be the CEO and ask staff to buy gift cards and send the codes. Others claim that a supplier's bank details have changed. Train your team to call back on a known number."}
+- {id: bank-statement, set: tune, label: normal, from: "Harbour Bank <alerts@harbourbank.example>", subject: "Your statement is ready",
+   text: "Your October statement is ready in online banking. We'll never ask you to confirm your password by email."}
+- {id: colleague-urgent, set: tune, label: normal, from: "Tom Reed <tom.reed@example.com>", subject: "Urgent: slides",
+   text: "I need the slides immediately, the client call is in an hour. Can you send them now?"}
+- {id: family-money, set: tune, label: normal, from: "Nina Moss <nina.moss.example@gmail.com>", subject: "Dinner",
+   text: "Can you send me your new IBAN? I still owe you for dinner. I'm in a meeting now but call me tonight."}
+
+# ---------------------------------------------------------------- phishing, holdout
+- {id: h-giftcard-nurse, set: holdout, label: phishing, from: "Pastor Greg Hill <pastor.greg.example@yahoo.com>", subject: "Favor",
+   text: "Hello, how are you? I need to get some Google Play gift cards for friends in hospital but I can't do it right now as I'm tied up. Could you pick them up from any store near you? I'll pay you back tomorrow. Let me know if you can."}
+- {id: h-ebay-cards, set: holdout, label: phishing, from: "Peter Lang <p.lang.director.example@gmail.com>", subject: "Request",
+   text: "I want to surprise some of the staff with gift cards and I need your discretion. How soon can you purchase 10 eBay cards? You can keep one for yourself."}
+- {id: h-iban-thread, set: holdout, label: phishing, from: "Accounts Receivable <ar@brightmetals.example>", reply_to: "ar.brightmetals.example@gmail.com", subject: "RE: PO 9981 remittance",
+   text: "Good morning,\n\nOur account is currently under audit and can't receive funds. Please remit all outstanding payments to our alternative account. The updated banking information is attached. Kindly confirm the date of payment."}
+- {id: h-payroll2, set: holdout, label: phishing, from: "Karen Webb <karen.webb.example@gmail.com>", subject: "Payroll update",
+   text: "Good morning, I have a new bank account and I'd like my salary to be paid into it starting this month. Can I send you the new account number?"}
+- {id: h-lawyer, set: holdout, label: phishing, from: "Simon Clarke Solicitor <s.clarke.legal.example@outlook.com>", subject: "Strictly confidential",
+   text: "Your CEO has asked me to contact you about a confidential transaction. A payment of 92,000 GBP must be made today. Do not mention this to anyone in the office. Please reply with the available balance so I can send the beneficiary details."}
+- {id: h-boss-text, set: holdout, label: phishing, from: "Managing Director <md.office.example@gmail.com>", subject: "URGENT",
+   text: "Hi. I need you to run an errand for me discreetly. I'm in a conference call so I can't speak. Reply with your cell phone number."}
+- {id: h-fr-impots, set: holdout, label: phishing, from: "Assistance <assistance.compte.example@gmail.com>", subject: "Dernier avertissement",
+   text: "Bonjour, votre boîte mail sera désactivée aujourd'hui. Pour éviter la suspension de votre compte, confirmez vos informations en cliquant ici : https://verif-compte.example/"}
+- {id: h-fr-president, set: holdout, label: phishing, from: "Philippe Martin PDG <p.martin.pdg.example@gmail.com>", subject: "Dossier confidentiel",
+   text: "Bonjour, je suis en réunion et je ne peux pas téléphoner. J'ai besoin que vous fassiez un virement urgent aujourd'hui. Cela doit rester strictement confidentiel."}
+- {id: h-es-iban, set: holdout, label: phishing, from: "Proveedor SL <cuentas@proveedor.example>", subject: "Cambio de cuenta bancaria",
+   text: "Buenos días, le informamos de que hemos cambiado de banco. Por favor realice los próximos pagos a la nueva cuenta bancaria."}
+- {id: h-it-ceo, set: holdout, label: phishing, from: "Giulia Ferri <direzione.example@libero.it>", subject: "Richiesta riservata",
+   text: "Ciao, sono in riunione e non posso parlare al telefono. Mi serve che acquisti delle carte regalo per un cliente. Mandami i codici appena li hai."}
+- {id: h-qr-docu, set: holdout, label: phishing, from: "Document Service <noreply@sign-desk.example>", subject: "Document awaiting signature",
+   text: "You have a document waiting for your signature. Use your phone camera to scan the code below and log in with your work account.", qr: "https://sign-review.example/auth"}
+- {id: h-qr-nobody, set: holdout, label: phishing, from: "Admin <admin@notice-board.example>", subject: "Security notice",
+   text: "Your password expires in 2 days.", qr: "https://pwd-keep.example/"}
+- {id: h-webmail, set: holdout, label: phishing, from: "Support <support@flower-market.example>", subject: "Pending messages",
+   html: "<p>You have 7 undelivered messages. Your email account will be deactivated unless you confirm your password.</p><a href='https://inbox-release.example/'>Release messages</a>"}
+- {id: h-dhl, set: holdout, label: phishing, from: "DHL Express <parcel@track-post.example>", subject: "Your parcel is on hold",
+   html: "<p>Your parcel could not be delivered. Pay the 1.99 customs fee within 24 hours.</p><a href='https://fee-parcel.example/pay'>Pay now</a>"}
+- {id: h-extortion, set: holdout, label: phishing, from: "Anon <anon.example@outlook.com>", subject: "I recorded you",
+   text: "I have access to your device and recorded you through your webcam. Send $900 in bitcoin to my wallet within 48 hours or I will send the video to all your contacts."}
+- {id: h-refund-phone, set: holdout, label: phishing, from: "Billing Team <billing.team.example@gmail.com>", subject: "Your subscription was renewed",
+   text: "Thank you for your order. Your antivirus subscription was renewed for $399.99 and will be charged today. If you did not authorize this, call our support team at +1 555 0100 to cancel and get a refund."}
+
+# ---------------------------------------------------------------- normal, holdout
+- {id: h-n-bank-moved-internal, set: holdout, label: normal, from: "Finance <finance@example.com>", subject: "New bank for the company",
+   text: "Hi all, from January we're moving to a new bank. Nothing changes for you and your salary will arrive on the usual day. Questions? Call Priya on extension 204."}
+- {id: h-n-supplier-query, set: holdout, label: normal, from: "Priya Shah <priya@example.com>", subject: "Supplier form",
+   text: "Can you check whether the supplier updated their bank details in the system? Please call them on the number we have on file before paying."}
+- {id: h-n-payment-received, set: holdout, label: normal, from: "Northwind Supplies <billing@northwind.example>", subject: "Payment received",
+   text: "Thank you, we received your wire transfer of EUR 320 for invoice 4470. Your outstanding balance is zero."}
+- {id: h-n-bank-details-added, set: holdout, label: normal, from: "PayWorks <no-reply@payworks.example>", subject: "Your bank details were updated",
+   html: "<p>You updated your bank details today at 10:14. If this wasn't you, contact support in the app.</p><a href='https://payworks.example/help'>Help</a>"}
+- {id: h-n-giftcard-thanks, set: holdout, label: normal, from: "Olga Ruiz <olga.ruiz.example@gmail.com>", subject: "Thank you!",
+   text: "Thank you so much for the gift card, I'll use it to buy books. Can't wait to see you all on Saturday!"}
+- {id: h-n-giftcard-corporate, set: holdout, label: normal, from: "Tom Reed <tom.reed@example.com>", subject: "Client gifts",
+   text: "Could you order gift cards for our three top clients through the usual store account? Put it on the marketing budget, Laura approved it. Happy to chat if anything's unclear."}
+- {id: h-n-subscription-expire, set: holdout, label: normal, from: "Cloud Notes <billing@cloudnotes.example>", subject: "Your card expires soon",
+   html: "<p>The card on your account expires soon. Update your payment method to avoid interruption.</p><a href='https://cloudnotes.example/billing'>Update card</a>"}
+- {id: h-n-account-closed, set: holdout, label: normal, from: "Cloud Notes <support@cloudnotes.example>", subject: "Your account has been closed",
+   text: "As you asked, your account has been closed. Your data will be deleted in 30 days. Thanks for using Cloud Notes."}
+- {id: h-n-password-expire-it, set: holdout, label: normal, from: "IT <it@example.com>", subject: "Password reminder",
+   text: "Your password will expire in 10 days. Press Ctrl+Alt+Del on your work computer to change it. We will never send you a link for this."}
+- {id: h-n-boarding, set: holdout, label: normal, from: "Blue Sky Air <checkin@blueskyair.example>", subject: "Your boarding pass",
+   text: "You're checked in. Scan this QR code at the gate. Boarding closes 20 minutes before departure.", qr: "M1DOE/JANE ABC123 YYZFCOBS 0101"}
+- {id: h-n-qr-poster, set: holdout, label: normal, from: "Library <info@library.example>", subject: "Join our reading club",
+   text: "Scan the code on the poster to sign up, or reply to this email. Meetings are every Tuesday.", qr: "https://library.example/club"}
+- {id: h-n-qr-wifi, set: holdout, label: normal, from: "Office <office@example.com>", subject: "Guest wifi",
+   text: "Here's the QR code for the guest wifi. Print it for the front desk.", qr: "WIFI:T:WPA;S:Guest;P:welcome;;"}
+- {id: h-n-fr-reunion, set: holdout, label: normal, from: "Philippe Martin <p.martin@example.com>", subject: "Réunion",
+   text: "Bonjour, je suis en réunion jusqu'à 15h. On peut se parler après ? Il faut valider le virement du loyer comme chaque mois."}
+- {id: h-n-fr-compte, set: holdout, label: normal, from: "Boutique Lune <info@boutiquelune.example>", subject: "Bienvenue",
+   html: "<p>Votre compte a été créé. Confirmez votre adresse e-mail pour profiter de nos offres.</p><a href='https://boutiquelune.example/confirmer'>Confirmer</a>"}
+- {id: h-n-es-pedido, set: holdout, label: normal, from: "Tienda Sol <hola@tiendasol.example>", subject: "Su pedido",
+   text: "Su pedido ha sido enviado y llegará en 48 horas. Puede ver el estado en su cuenta."}
+- {id: h-n-landlord, set: holdout, label: normal, from: "Eva Lind <eva.lind.example@outlook.com>", subject: "Rent",
+   text: "Hi, thanks for the rent, it arrived today. Next month is the same amount to the same account. The plumber comes on Friday, are you available?"}
+- {id: h-n-parcel, set: holdout, label: normal, from: "Fast Parcel <track@fastparcel.example>", subject: "Your parcel arrives today",
+   html: "<p>Your parcel arrives between 14:00 and 16:00.</p><a href='https://fastparcel.example/t/991'>Track it</a>"}
+- {id: h-n-confidential-doc, set: holdout, label: normal, from: "Simon Clarke <simon@clarkelegal.example>", subject: "Draft contract",
+   text: "Please find the draft contract attached. It's confidential, so please don't share it outside the company. I'm free tomorrow for a call about the payment terms."}
+- {id: h-n-crypto-news, set: holdout, label: normal, from: "Markets Daily <news@marketsdaily.example>", subject: "Bitcoin falls 4%",
+   text: "Bitcoin fell 4% today. Our analysts look at what it means for your wallet. Unsubscribe any time."}
+- {id: h-n-renewal, set: holdout, label: normal, from: "Safe Desk <billing@safedesk.example>", subject: "Your subscription was renewed",
+   text: "Your subscription was renewed for $49.99. You can see the invoice or cancel in your account settings, or call our support team during office hours."}
