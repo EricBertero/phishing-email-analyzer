@@ -27,7 +27,9 @@ _PHISHING = (
     "auth.dmarc_fail",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
+    "urls.imitates_brand",
     "urls.ip_address",
+    "urls.knows_reader",
     "urls.phishing_list",
     "urls.punycode",
     "urls.second_phishing_list",
@@ -40,14 +42,10 @@ _PHISHING = (
 # Signs of advertising and mass mail
 _SPAM = (
     "spam.",
-    "content.prize_lure",
-    "fraud.easy_money",
     "reputation.ip_spamtrap",
 )
 # Everything else, like a new domain or a short link, is used by both, so it says nothing.
 
-# one sign this strong is enough, whatever else the email looks like
-_CLEAR = 25
 # less than this is only a hint
 _ENOUGH = 15
 
@@ -74,11 +72,10 @@ def kind_of(findings: list[Finding], level: Level | None) -> Kind | None:
     phishing, spam = _split(findings)
     tricks, adverts = sum(f.points for f in phishing), sum(f.points for f in spam)
     if Level(level) is Level.LOW:
-        return Kind.SPAM if adverts >= _ENOUGH and adverts > tricks else None
-    # calling phishing "spam" is the worse mistake, so phishing wins when both fit
-    if any(f.force_critical or f.points >= _CLEAR for f in phishing):
-        return Kind.PHISHING
-    if tricks >= _ENOUGH and tricks >= adverts:
+        return Kind.SPAM if adverts >= _ENOUGH and not phishing else None
+    # Calling phishing "spam" is the worse mistake, and a scammer can add advert words on
+    # purpose. So phishing wins as soon as it has enough signs of its own.
+    if tricks >= _ENOUGH or any(f.force_critical for f in phishing):
         return Kind.PHISHING
     if adverts >= _ENOUGH:
         return Kind.SPAM

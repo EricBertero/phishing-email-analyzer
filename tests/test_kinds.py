@@ -10,6 +10,7 @@ from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers.adverts import AdvertAnalyzer
 from phishanalyzer.models import Finding, Kind, Level, Severity, Verdict
+from phishanalyzer.scoring import score_findings
 
 adverts = AdvertAnalyzer()
 
@@ -39,6 +40,26 @@ def verdict(level: Level, **points: int) -> Verdict:
 )
 def test_kind(result, kind):
     assert result.kind == kind
+
+
+def test_advert_words_do_not_hide_phishing(verdict_of):
+    result = verdict_of(
+        make_email(
+            text="Your account will be suspended within 24 hours. Verify your password now to keep "
+            "access. Free spins at our online casino. Lose weight. SEO services. Click here, "
+            "unsubscribe. You have won a prize of $1,000,000! Claim your prize now."
+        )
+    )
+    assert result.level.rank >= Level.SUSPICIOUS.rank
+    assert result.kind == Kind.PHISHING
+
+
+def test_an_advert_alone_never_warns_and_never_makes_it_worse(settings):
+    advert = Finding(signal="spam.advert", points=20, severity=Severity.LOW, message="x")
+    other = Finding(signal="content.urgency", points=30, severity=Severity.LOW, message="x")
+    assert score_findings([advert, other], settings).level == Level.LOW
+    other.points = 50
+    assert score_findings([advert, other], settings).score == 50
 
 
 def test_reasons_are_the_signals_behind_the_answer():
