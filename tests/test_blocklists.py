@@ -114,6 +114,15 @@ def test_looking_up_many_sites_at_once_gives_the_same_answers():
     assert {n for n in names if many._known[n]} == one_by_one
 
 
+def test_the_same_packed_email_again_doesnt_read_the_list_again():
+    sites = PopularSites("https://www.big.example,1000\n")
+    sites.look_up(["big.example", "no.test"])
+    # without the text, only the saved answers can be right
+    sites.text = None
+    sites.look_up(["big.example", "no.test"])
+    assert sites.covers("big.example") and not sites.covers("no.test")
+
+
 def test_email_packed_with_popular_links_is_checked_in_one_go(monkeypatch):
     hosts = [f"site{i}.test" for i in range(200)]
     popular = "".join(f"https://{h},1000\n" for h in hosts)

@@ -105,6 +105,8 @@ class PopularSites:
     def look_up(self, domains: Iterable[str]) -> None:
         """Answer `covers` for many domains by reading the text once instead of once each."""
         wanted = {d for d in domains if d not in self._known}
+        if not wanted:
+            return
         found = set()
         for match in re.finditer(r"//([^,\n]+),", self.text):
             host = match[1]
