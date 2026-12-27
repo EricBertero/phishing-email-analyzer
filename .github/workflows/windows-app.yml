@@ -9,7 +9,7 @@ name: Windows app
 # Build when the program or its packaging changes, and for the preview versions
 on:
   push:
-    branches: [main, "preview/**"]
+    branches: [main, "claude/*-preview"]
   pull_request:
     paths:
       - packaging/**
