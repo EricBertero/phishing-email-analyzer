@@ -81,6 +81,7 @@ Made by Eric on 2026-12-27.
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
 | 40 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
 | 41 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
+| 42 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | todo |
 

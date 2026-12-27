@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import time
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ from fake_graph import GRAPH, FakeGraph, FakeSession
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.config import MailboxKind
 from phishanalyzer.models import Level
+from phishanalyzer.parsing.received import parse_hop
 from phishanalyzer.providers import (
     AuthRequired,
     CursorExpired,
@@ -125,6 +127,31 @@ def test_quarantine_leaves_mail_the_user_already_moved(graph, provider):
     assert graph.folder_of("a") == "Kept"
 
 
+def test_deleted_quarantine_folder_is_made_again(graph, provider):
+    graph.deliver("a")
+    graph.deliver("b")
+    provider.apply_level("a", Level.CRITICAL, quarantine=True)
+    # The user deletes the folder while the app keeps running
+    graph.folders = {"inbox-id": "Inbox", "spare": "Spare"}
+    graph.folders["another"] = "Another"
+    provider.apply_level("b", Level.CRITICAL, quarantine=True)
+    assert graph.folder_of("b") == "Phish Quarantine"
+
+
+def test_failed_quarantine_is_reported_so_it_gets_retried(graph, provider):
+    graph.deliver("a")
+    provider._inbox()
+    provider._quarantine_id = "gone"
+    # Finding the folder again fails too
+    real, provider._quarantine_folder = provider._quarantine_folder, lambda: "gone"
+    with pytest.raises(ProviderError) as caught:
+        provider.apply_level("a", Level.CRITICAL, quarantine=True)
+    assert not isinstance(caught.value, MessageGone)
+    provider._quarantine_folder = real
+    provider.apply_level("a", Level.CRITICAL, quarantine=True)
+    assert graph.folder_of("a") == "Phish Quarantine"
+
+
 def test_busy_server_is_tried_again(graph, provider, waits):
     graph.deliver("a", b"mail")
     graph.answers = [httpx.Response(429, headers={"Retry-After": "3"}), httpx.Response(503)]
@@ -195,11 +222,24 @@ def test_scanner_works_with_outlook(settings, graph, provider):
 # --- signing in ---------------------------------------------------------------------------
 
 
+COMPANY = "company-id"
+PERSONAL = "personal-id"
+
+
+def account(username: str, tenant: str = COMPANY) -> dict:
+    return {"username": username, "home_account_id": f"{username}-{tenant}.{tenant}"}
+
+
+def signed_in_as(username: str, tenant: str = COMPANY) -> dict:
+    claims = {"preferred_username": username, "tid": tenant}
+    return {"access_token": "t", "id_token_claims": claims}
+
+
 class FakeApp:
     """Pretend version of Microsoft's sign-in library."""
 
-    def __init__(self, *usernames: str, silent=None, interactive=None):
-        self.accounts = [{"username": u} for u in usernames]
+    def __init__(self, *accounts: dict, silent=None, interactive=None):
+        self.accounts = list(accounts)
         self.silent = silent
         self.interactive = interactive
 
@@ -215,33 +255,74 @@ class FakeApp:
         return self.silent
 
     def acquire_token_interactive(self, scopes, prompt):
-        name = self.interactive.get("id_token_claims", {}).get("preferred_username")
-        if name:
-            self.accounts.append({"username": name})
+        claims = self.interactive.get("id_token_claims")
+        if claims:
+            self.accounts.append(account(claims["preferred_username"], claims["tid"]))
         return self.interactive
 
 
 def test_token_is_reused_and_problems_are_told_apart():
-    assert OutlookSession(FakeApp("a@x.example", silent={"access_token": "t"})).token() == "t"
+    assert (
+        OutlookSession(FakeApp(account("a@x.example"), silent={"access_token": "t"})).token() == "t"
+    )
     for app in (
         FakeApp(),
-        FakeApp("a@x.example", silent=None),
-        FakeApp("a@x.example", silent={"error": "invalid_grant"}),
+        FakeApp(account("a@x.example"), silent=None),
+        FakeApp(account("a@x.example"), silent={"error": "invalid_grant"}),
     ):
         with pytest.raises(AuthRequired):
             OutlookSession(app).token()
     # No internet or a Microsoft outage must not ask the user to sign in again
     for silent in (requests.ConnectionError("down"), {"error": "temporarily_unavailable"}):
         with pytest.raises(ProviderError) as caught:
-            OutlookSession(FakeApp("a@x.example", silent=silent)).token()
+            OutlookSession(FakeApp(account("a@x.example"), silent=silent)).token()
         assert not isinstance(caught.value, AuthRequired)
 
 
 def test_signing_in_as_somebody_else_forgets_the_old_account():
-    answer = {"access_token": "t", "id_token_claims": {"preferred_username": "new@x.example"}}
-    session = OutlookSession(FakeApp("old@x.example", interactive=answer))
+    app = FakeApp(account("old@x.example"), interactive=signed_in_as("new@x.example"))
+    session = OutlookSession(app)
     session.sign_in()
     assert session.account() == "new@x.example"
+    assert len(app.accounts) == 1
+
+
+def test_work_and_personal_account_with_the_same_address():
+    app = FakeApp(
+        account("me@x.example", PERSONAL), interactive=signed_in_as("me@x.example", COMPANY)
+    )
+    OutlookSession(app).sign_in()
+    assert app.accounts == [account("me@x.example", COMPANY)]
+
+
+def test_changing_account_while_running_stops_the_old_session():
+    app = FakeApp(account("alice@x.example"), silent={"access_token": "t"})
+    running = OutlookSession(app)
+    assert running.account() == "alice@x.example"
+    app.accounts = [account("bob@x.example")]
+    # Bob's mail must never be saved as Alice's
+    with pytest.raises(AuthRequired, match="changed"):
+        running.token()
+
+
+def test_damaged_sign_in_file_can_be_repaired(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "phishanalyzer.providers.outlook.msal.PublicClientApplication", lambda *a, **k: "app"
+    )
+    path = tmp_path / "outlook_token.bin"
+    path.write_text('{"AccessToken": {"abc": {"cred')
+    assert build_app("client", path) == "app"
+    if sys.platform != "win32":
+        assert path.read_text() == "{}"
+
+
+def test_no_internet_at_start_is_a_normal_error(tmp_path, monkeypatch):
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError("no internet")
+
+    monkeypatch.setattr("phishanalyzer.providers.outlook.msal.PublicClientApplication", offline)
+    with pytest.raises(ProviderError, match="reach"):
+        build_app("client", tmp_path / "outlook_token.bin")
 
 
 def test_refused_sign_in_mentions_the_company_admin():
@@ -300,6 +381,14 @@ def exchange_email(*hops: str, auth: str | None = None):
 def test_sender_ip_is_the_one_microsoft_received_from(ip):
     email = exchange_email(*EXCHANGE_HOPS, f"from mail.sender.example ({ip}) {EDGE}", FORGED)
     assert email.sender_ip == ip
+
+
+def test_a_line_full_of_colons_is_quick():
+    colons = ":" * 200_000
+    start = time.perf_counter()
+    parse_hop(f"from a.example ({colons}x) by b.example")
+    parse_hop(f"from a.example ([{colons}x) by b.example")
+    assert time.perf_counter() - start < 1
 
 
 def test_mail_inside_one_company_has_no_outside_sender():

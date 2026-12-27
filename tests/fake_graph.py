@@ -82,6 +82,8 @@ class FakeGraph:
             return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
         if action == "$value":
             return httpx.Response(200, content=message["raw"])
+        if action == "move" and body["destinationId"] not in self.folders:
+            return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
         if action == "move":
             message["parentFolderId"] = body["destinationId"]
             return httpx.Response(201, json={})

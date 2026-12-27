@@ -12,9 +12,11 @@ _FROM = re.compile(r"\bfrom\s+(\S+)", re.I)
 _BY = re.compile(r"\bby\s+([A-Za-z0-9.:\-]+)", re.I)
 _PAREN = re.compile(r"\(([^()]*)\)")
 _IPV4 = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
-_IPV6 = re.compile(r"\[(?:IPv6:)?([0-9a-fA-F:]+:[0-9a-fA-F:.]*)\]")
+# An IPv6 address has at most 45 characters. Without that limit, a sender could write a very
+# long line of colons that takes minutes to check.
+_IPV6 = re.compile(r"\[(?:IPv6:)?((?=[0-9a-fA-F]*:)[0-9a-fA-F:.]{2,45})\]")
 # Exchange writes the address without square brackets: "(2603:10a6:20b:465::16)"
-_BARE_IPV6 = re.compile(r"^\s*([0-9a-fA-F]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*)\s*$")
+_BARE_IPV6 = re.compile(r"^ ?((?=[0-9a-fA-F]*:)[0-9a-fA-F:.]{2,45}) ?$")
 # Microsoft's own servers pass a message around before and after the one that received it
 _MICROSOFT = ".outlook.com"
 _MICROSOFT_EDGE = ".mail.protection.outlook.com"

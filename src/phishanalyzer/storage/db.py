@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text
+from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text, update
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
@@ -221,12 +221,12 @@ class Store:
         """
         with self.engine.begin() as conn:
             for table in (ScannedEmail, SandboxJob, Report, PollState):
+                rows = table.__table__
                 conn.execute(
-                    text(
-                        f"UPDATE OR IGNORE {table.__tablename__} "
-                        "SET provider = :mailbox WHERE provider = :name"
-                    ),
-                    {"mailbox": mailbox, "name": name},
+                    update(rows)
+                    .prefix_with("OR IGNORE")
+                    .where(rows.c.provider == name)
+                    .values(provider=mailbox)
                 )
 
     def intel_cache(self) -> SqlIntelCache:

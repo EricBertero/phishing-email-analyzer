@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import time
@@ -22,6 +23,7 @@ from msal_extensions import (
     FilePersistenceWithDataProtection,
     PersistedTokenCache,
 )
+from msal_extensions.persistence import PersistenceDecryptionError, PersistenceNotFound
 
 from phishanalyzer.config import Settings
 from phishanalyzer.models import Level
@@ -60,9 +62,23 @@ def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
     """Microsoft's sign-in helper, with the saved sign-in loaded from disk."""
     token_path.parent.mkdir(parents=True, exist_ok=True)
     # On Windows the file is encrypted for the signed-in user. Elsewhere only the owner can read it.
-    store = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
-    cache = PersistedTokenCache(store(str(token_path)))
-    return msal.PublicClientApplication(client_id, authority=AUTHORITY, token_cache=cache)
+    kind = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
+    store = kind(str(token_path))
+    try:
+        json.loads(store.load())
+    except PersistenceNotFound:
+        pass  # nobody signed in yet
+    except (ValueError, PersistenceDecryptionError):
+        # A damaged file would crash every command, even the one that signs in again
+        log.warning("The saved Outlook sign-in is damaged. Run `phish auth` to sign in again.")
+        store.save("{}")
+    try:
+        # This already asks Microsoft for its sign-in addresses, so it can fail without internet
+        return msal.PublicClientApplication(
+            client_id, authority=AUTHORITY, token_cache=PersistedTokenCache(store)
+        )
+    except (requests.RequestException, ValueError) as exc:
+        raise ProviderError(f"Could not reach Microsoft's sign-in: {exc}") from exc
 
 
 class OutlookSession:
@@ -70,21 +86,28 @@ class OutlookSession:
 
     def __init__(self, app: msal.PublicClientApplication):
         self._app = app
+        self._account_id: str | None = None
+
+    def _account(self) -> dict[str, Any]:
+        """The signed-in account. Stays the same one for as long as this session lives."""
+        for account in self._app.get_accounts():
+            if self._account_id in (None, account["home_account_id"]):
+                self._account_id = account["home_account_id"]
+                return account
+        if self._account_id is None:
+            raise AuthRequired(NOT_SIGNED_IN)
+        # Somebody ran `phish auth` with another account while this was running. Stop, because
+        # their mail would get saved under the first account.
+        raise AuthRequired("The Outlook account was changed. Start the app again to use it.")
 
     def account(self) -> str:
-        # Reads the local file only, so this works without internet
-        accounts = self._app.get_accounts()
-        if not accounts:
-            raise AuthRequired(NOT_SIGNED_IN)
-        return accounts[0]["username"]
+        return self._account()["username"]
 
     def token(self) -> str:
-        accounts = self._app.get_accounts()
-        if not accounts:
-            raise AuthRequired(NOT_SIGNED_IN)
+        account = self._account()
         try:
             # Uses the saved token, or gets a new one if it ran out
-            result = self._app.acquire_token_silent_with_error(SCOPES, account=accounts[0])
+            result = self._app.acquire_token_silent_with_error(SCOPES, account=account)
         except (requests.RequestException, OSError) as exc:
             raise ProviderError(f"Network error signing in to Microsoft: {exc}") from exc
         if result and "access_token" in result:
@@ -97,8 +120,6 @@ class OutlookSession:
 
     def sign_in(self) -> None:
         """Open the browser and let the user sign in."""
-        # Remember who was signed in, to forget them if somebody else signs in now
-        before = self._app.get_accounts()
         try:
             result = self._app.acquire_token_interactive(SCOPES, prompt="select_account")
         except (requests.RequestException, OSError) as exc:
@@ -110,11 +131,18 @@ class OutlookSession:
                 "a Microsoft 365 admin of the company has to approve the app once."
             )
         claims = result.get("id_token_claims") or {}
-        signed_in = (claims.get("preferred_username") or "").lower()
+        name = (claims.get("preferred_username") or "").lower()
+        # The account id ends with the id of the company, or of Microsoft's personal accounts.
+        # That tells a work and a personal account with the same address apart.
+        ending = f".{claims.get('tid')}"
+        accounts = self._app.get_accounts()
+        same_name = [a for a in accounts if a["username"].lower() == name]
+        keep = [a for a in same_name if a["home_account_id"].endswith(ending)] or same_name
         # Keep one account only, otherwise the app could keep watching the old mailbox
-        for account in before:
-            if signed_in and account["username"].lower() != signed_in:
+        for account in accounts:
+            if keep and account not in keep:
                 self._app.remove_account(account)
+        self._account_id = None
 
 
 class OutlookProvider:
@@ -269,12 +297,19 @@ class OutlookProvider:
             self._request("PATCH", url, json={"categories": new}, gone=MessageGone)
         # Only move it out of the inbox. If the user already moved it, leave it there.
         if quarantine and message.get("parentFolderId") == self._inbox():
-            self._request(
-                "POST",
-                f"{url}/move",
-                json={"destinationId": self._quarantine_folder()},
-                gone=MessageGone,
-            )
+            try:
+                self._move_to_quarantine(url)
+            except AuthRequired:
+                raise
+            except ProviderError:
+                # The user may have deleted the folder. Check that the email is still there,
+                # then find or create the folder again and try once more.
+                self._quarantine_id = None
+                self._json("GET", url, params={"$select": "id"}, gone=MessageGone)
+                self._move_to_quarantine(url)
+
+    def _move_to_quarantine(self, url: str) -> None:
+        self._request("POST", f"{url}/move", json={"destinationId": self._quarantine_folder()})
 
     def _inbox(self) -> str:
         if self._inbox_id is None:
