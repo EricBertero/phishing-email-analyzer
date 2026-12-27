@@ -56,7 +56,7 @@ Made by Eric on 2026-12-27.
 |---|---|---|---|---|
 | 12 | Separate data per mailbox | Results and the Gmail position are stored per account. | Engineering | done |
 | 18 | Outlook and Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. | Engineering | done |
-| 39 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
+| 46 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | Engineering | todo |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
 | 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
@@ -79,11 +79,11 @@ Made by Eric on 2026-12-27.
 | 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | Engineering | needs Eric |
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
-| 40 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
-| 41 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
-| 42 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
+| 47 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
+| 48 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
+| 49 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
-| 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | todo |
+| 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
 
 ## Parked: only for a hosted version
 

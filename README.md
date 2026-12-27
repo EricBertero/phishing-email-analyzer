@@ -65,8 +65,9 @@ mail. Each message gets one of the labels `Phish/Clean`, `Phish/Low`, `Phish/Sus
 `Phish/High` or `Phish/Critical`. Set `quarantine_critical: true` to also move Critical
 mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the scanner backs
 off and resumes from where it stopped. The database stores only headers, scores and
-findings, never message bodies or attachments. Each mailbox has its own results, so changing
-account doesn't mix them.
+findings, never full message bodies or attachments. A finding can include a link or the short
+phrase that triggered it. Each mailbox has its own results, so changing account doesn't mix
+them.
 
 ## Watching Outlook
 
@@ -283,8 +284,8 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep
   everything local.
-- The one exception is the sandbox, which receives an attachment only if you allow it
-  (`sandbox_upload`, default `never`). Message text is never sent. See [Sandbox](#sandbox).
+- The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
+  `never`). It never gets message text. See [Sandbox](#sandbox).
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,
   never attachments or full links. See [AI summary](#ai-summary).
 
