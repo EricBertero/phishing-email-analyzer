@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import re
 import warnings
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 
+from phishanalyzer.domains import browser_url
 from phishanalyzer.models import Url
 
 # Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
@@ -76,13 +79,23 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
 
 
+_BASE = re.compile(r"<base\b[^>]{0,500}?\bhref\s{0,9}=\s{0,9}([\"']?)([^\"'\s>]{1,2000})", re.I)
+
+
 def urls_from_html(html: str) -> list[Url]:
     if not html:
         return []
+    # a page can set the start for all its short links, usually in the head
+    base = _BASE.search(html)
+    start = browser_url(base.group(2)) if base else ""
     soup = _soup(html)
     found: list[Url] = []
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
+    # area is a clickable part of a picture
+    for a in soup.find_all(["a", "area"], href=True):
+        href = browser_url(a["href"])
+        if _is_web_url(start) and href and not re.match(r"[a-z][a-z0-9+.-]*:|#", href, re.I):
+            with contextlib.suppress(ValueError):  # a broken base address
+                href = urljoin(start, href)
         if _is_web_url(href):
             text = " ".join(a.get_text(" ", strip=True).split()) or None
             found.append(Url(url=_clean(href), display_text=text, source="html"))

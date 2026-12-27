@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from phishanalyzer.domains import domain_of_address, same_org
-from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.domains import domain_of_address, is_public_ip, same_org
+from phishanalyzer.models import Email, Finding, ReceivedHop, Severity
 
 # A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
 # some of the text later in a part (smtp.mailfrom=...), and could write "dmarc=pass" there.
@@ -42,6 +42,22 @@ def parse_auth_results(value: str) -> dict[str, list[tuple[str, str]]]:
     return results
 
 
+def written_by_receiver(header: str, hops: list[ReceivedHop]) -> bool:
+    """True when the server that took in the email also wrote its authentication results."""
+    # the hops down to the first outside address were added by the receiving side
+    receivers = []
+    for hop in hops:
+        receivers.append(hop.by_host or "")
+        if is_public_ip(hop.from_ip):
+            break
+    # the header starts with the name of the server that wrote it
+    author = header.split(";")[0].split()
+    if author and "=" not in author[0]:
+        return any("." in host and same_org(author[0], host) for host in receivers)
+    # Microsoft is the one big provider that leaves its name out
+    return any(host.endswith(".outlook.com") for host in receivers)
+
+
 class AuthAnalyzer:
     name = "auth"
 
@@ -65,10 +81,24 @@ class AuthAnalyzer:
 
         results = parse_auth_results(header)
         from_domain = domain_of_address(email.from_addr)
-        return [
+        findings = [
             *self._spf(results.get("spf", [])),
             *self._dkim(results.get("dkim", []), from_domain),
             *self._dmarc(results.get("dmarc", [])),
+        ]
+        if written_by_receiver(header, email.received):
+            return findings
+        # The sender may have written this header, so a "pass" in it proves nothing. Bad
+        # results still count, because nobody fakes a bad result for their own email.
+        return [
+            Finding(
+                signal="auth.untrusted_results",
+                points=0,
+                severity=Severity.INFO,
+                message="We can't tell which server wrote the SPF, DKIM and DMARC results, so "
+                "the ones that say pass were ignored.",
+            ),
+            *(f for f in findings if f.points > 0),
         ]
 
     def _spf(self, results: list[tuple[str, str]]) -> list[Finding]:

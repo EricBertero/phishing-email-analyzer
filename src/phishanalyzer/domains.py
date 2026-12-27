@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 from functools import cache
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import tldextract
 
@@ -24,12 +25,107 @@ def domain_of_address(address: str | None) -> str | None:
     return address.rsplit("@", 1)[1].strip(" >").lower() or None
 
 
+# No real host name is longer than this
+MAX_HOST = 253
+
+# Cyrillic and Greek letters that look the same as English ones
+LOOKALIKES = str.maketrans(
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u0501\u04bb\u051b\u051d\u04cf"
+    "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0425\u0406\u0408\u0405"
+    "\u03bf\u03b1\u03b9\u03bd\u0391\u0392\u0395\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a7",
+    "aeopcyxijsdhqwlABEKMHOPCTXIJSoaivABEHIKMNOPTX",
+)
+
+
+def _old_ipv4(host: str) -> str | None:
+    """Browsers also accept 192.0.2.1 written as one number or in hex, like 0xc0000201."""
+    parts = host.split(".")
+    if len(parts) > 4 or not re.fullmatch(r"(?:0x[0-9a-f]{0,8}|\d{1,11})", parts[-1]):
+        return None
+    numbers = []
+    for part in parts:
+        if not re.fullmatch(r"0x[0-9a-f]{0,8}|0[0-7]{0,11}|[1-9]\d{0,10}", part):
+            return None
+        # 0x means base 16, a zero in front means base 8
+        base = 16 if part.startswith("0x") else 8 if part.startswith("0") else 10
+        numbers.append(int(part.removeprefix("0x") or "0", base))
+    # the last number fills all the bytes that are left
+    *first, last = numbers
+    if any(n > 255 for n in first) or last >= 256 ** (4 - len(first)):
+        return None
+    value = last + sum(n << (8 * (3 - i)) for i, n in enumerate(first))
+    return str(ipaddress.IPv4Address(value))
+
+
+def browser_host(host: str) -> str | None:
+    """The host name a browser would really open, however it was written in the email."""
+    # %62ad.example is bad.example
+    host = unquote(host)
+    # full-width letters become normal ones, and other languages have their own dots
+    host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
+    # soft hyphens and zero-width characters are invisible, so browsers drop them
+    host = "".join(c for c in host if unicodedata.category(c) != "Cf").lower().strip(".")
+    labels = []
+    # cut first, turning a giant label into punycode is very slow
+    for label in host[: MAX_HOST + 1].split("."):
+        # names with accents are written in their xn-- form
+        labels.append(label if label.isascii() else f"xn--{label.encode('punycode').decode()}")
+    host = ".".join(labels)
+    if not 0 < len(host) <= MAX_HOST:
+        return None
+    return _old_ipv4(host) or host
+
+
+def browser_url(url: str) -> str:
+    """The link with its start written the normal way, since browsers accept odd ones."""
+    # browsers drop line breaks and tabs anywhere, and spaces around the link
+    url = re.sub(r"[\t\r\n]", "", url).strip("\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c \x1f")
+    # they also read a backslash as a slash and accept any number of slashes after https:
+    if match := re.match(r"(https?):[/\\]*", url, re.I):
+        rest = url[match.end() :]
+        # only before the ? or #, after that a backslash is just text
+        end = min((i for c in "?#" if (i := rest.find(c)) >= 0), default=len(rest))
+        return f"{match.group(1).lower()}://{rest[:end].replace(chr(92), '/')}{rest[end:]}"
+    # //site.example means the same kind of link as the page, and email has no page
+    if re.match(r"[/\\]{2}[^/\\]", url):
+        return browser_url("https:" + url)
+    return url
+
+
 def hostname_of_url(url: str) -> str | None:
+    """Host of a link, read the way a browser reads it."""
     try:
-        host = urlsplit(url).hostname
+        host = urlsplit(browser_url(url)).hostname
     except ValueError:
         return None
-    return host.lower().rstrip(".") if host else None
+    return browser_host(host) if host else None
+
+
+def hidden_letters(host: str) -> bool:
+    """True when a name in xn-- form only pretends to be written in normal letters.
+
+    munchen with dots on the u is a normal German name. paypal with a Cyrillic "a" is a trick.
+    """
+    for label in host.split("."):
+        if not label.startswith("xn--"):
+            continue
+        try:
+            name = label[4:].encode("ascii").decode("punycode")
+            letters = [c for c in name if c.isalpha()]
+            # the first word of a letter's official name is its alphabet, like CYRILLIC
+            alphabets = {unicodedata.name(c, "?").split()[0] for c in letters}
+        except (UnicodeError, ValueError, OverflowError):
+            return True
+        # two alphabets in one word, except Japanese, which mixes them all the time
+        if "LATIN" in alphabets and alphabets & {"CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}:
+            return True
+        # one foreign alphabet, but every letter has an English twin
+        if "LATIN" not in alphabets and name.translate(LOOKALIKES).isascii():
+            return True
+        # hidden symbols that look like a dot or a slash
+        if any(not (c.isalnum() or c == "-" or unicodedata.category(c)[0] == "M") for c in name):
+            return True
+    return False
 
 
 def is_ip(host: str | None) -> bool:

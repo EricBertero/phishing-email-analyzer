@@ -9,8 +9,10 @@ from importlib.resources import files
 import yaml
 
 from phishanalyzer.domains import (
+    browser_host,
     domain_label,
     domain_of_address,
+    hidden_letters,
     levenshtein,
     looks_random,
     registrable_domain,
@@ -44,6 +46,24 @@ def _brand_in(display: str, brand: str) -> bool:
     # Whole-word match, treating punctuation as separators: "Your-Costco Gift" -> costco.
     normalised = " " + re.sub(r"[^a-z0-9]+", " ", display.lower()) + " "
     return f" {brand} " in normalised
+
+
+# Names of companies that are also everyday words, like a newsletter called "Weekly Ledger".
+_EVERYDAY_NAMES = {"apple", "ledger", "meta", "outlook", "poste", "ups"}
+# Next to these words, an everyday name does mean the company: "Apple ID", "Ledger Live"
+_COMPANY_WORDS = {
+    "care", "cloud", "delivery", "express", "for", "inc", "live", "ltd", "notification",
+    "notifications", "no", "noreply", "of", "parcel", "platforms", "reply", "shipping", "store",
+    "the", "tracking", "your", "business", "italiane", "365", "admin", "administrator",
+}  # fmt: skip
+
+
+def _means_company(display: str, brand: str) -> bool:
+    """False when a brand's name is probably just a normal word in this sender's name."""
+    if brand not in _EVERYDAY_NAMES:
+        return True
+    others = [w for w in re.split(r"[^a-z0-9]+", display.lower()) if w and w != brand]
+    return all(w in _BAIT_WORDS or w in _COMPANY_WORDS or w.isdigit() for w in others)
 
 
 def _is_official(domain: str, official: frozenset[str]) -> bool:
@@ -162,7 +182,10 @@ class HeaderAnalyzer:
             (
                 brand
                 for brand, official in self.brands.items()
-                if display and _brand_in(display, brand) and not _is_official(domain, official)
+                if display
+                and _brand_in(display, brand)
+                and _means_company(display, brand)
+                and not _is_official(domain, official)
             ),
             None,
         )
@@ -189,7 +212,7 @@ class HeaderAnalyzer:
                     evidence={"brand": lookalike, "domain": domain},
                 )
             )
-        if domain.startswith("xn--") or ".xn--" in domain:
+        if hidden_letters(browser_host(domain) or ""):
             findings.append(
                 Finding(
                     signal="headers.punycode_domain",

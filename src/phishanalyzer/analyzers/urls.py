@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from phishanalyzer.domains import (
     domain_of_address,
+    hidden_letters,
     hostname_of_url,
     is_ip,
     registrable_domain,
@@ -92,7 +93,7 @@ class UrlAnalyzer:
                 short.add(host)
             if on_abused_hosting(host):
                 hosted.add(host)
-            if host.startswith("xn--") or ".xn--" in host:
+            if hidden_letters(host):
                 puny.add(host)
             if "@" in (urlsplit(link.url).netloc or ""):
                 userinfo.append(link.url)
@@ -135,7 +136,8 @@ class UrlAnalyzer:
                     signal="urls.punycode",
                     points=15,
                     severity=Severity.MEDIUM,
-                    message="Links use punycode domains, which can imitate real ones.",
+                    message="A link uses foreign letters that look like normal ones, to imitate a "
+                    "real site.",
                     evidence={"hosts": sorted(puny)},
                 )
             )

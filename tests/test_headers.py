@@ -99,3 +99,20 @@ def test_forwarded_original_sender_is_checked():
     assert "headers.brand_impersonation" in found
     finding = next(f for f in run(headers, email) if f.signal == "headers.brand_impersonation")
     assert "original sender" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        ("The Weekly Ledger", False),
+        ("Green Apple Cafe", False),
+        ("Market Outlook", False),
+        ("Ledger", True),
+        ("Ledger Live Support", True),
+        ("Apple ID", True),
+        ("PayPal of the North", True),  # a name that is only ever the company
+    ],
+)
+def test_brands_that_are_also_normal_words(name, bad):
+    email = make_email(from_=f"{name} <news@letters.example>")
+    assert ("headers.brand_impersonation" in signals(run(HeaderAnalyzer(), email))) is bad

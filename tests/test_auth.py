@@ -99,3 +99,36 @@ def test_sender_cannot_write_its_own_dmarc_result(header):
     raw = f"Authentication-Results: {header}\r\nFrom: a@bank.example\r\n\r\nhi".encode()
     hits = {f.signal for f in run(AuthAnalyzer(), parse_message(raw))}
     assert "auth.dmarc_fail" in hits and "auth.dmarc_pass" not in hits
+
+
+def results(header, received):
+    raw = f"Received: {received}\r\n" if received else ""
+    raw += f"Authentication-Results: {header}\r\nFrom: a@bank.example\r\n\r\nhi"
+    return {f.signal for f in run(auth, parse_message(raw.encode()))}
+
+
+GMAIL = "from x.example (x.example. [8.8.8.8]) by mx.google.com with ESMTPS"
+MICROSOFT = "from x.example (8.8.8.8) by a.mail.protection.outlook.com with Microsoft SMTP Server"
+
+
+@pytest.mark.parametrize(
+    ("header", "received", "trusted"),
+    [
+        ("mx.google.com; dmarc=pass", GMAIL, True),
+        ("spf=pass (sender IP is 8.8.8.8) smtp.mailfrom=x; dmarc=pass", MICROSOFT, True),
+        # written by some other server, so probably by the sender
+        ("mx.evil.example; dmarc=pass", GMAIL, False),
+        ("spf=pass; dmarc=pass", GMAIL, False),
+        # nothing shows which server received this one
+        ("mx.google.com; dmarc=pass", "", False),
+    ],
+)
+def test_only_the_receiving_server_can_say_pass(header, received, trusted):
+    hits = results(header, received)
+    assert ("auth.dmarc_pass" in hits) is trusted
+    assert ("auth.untrusted_results" in hits) is not trusted
+
+
+def test_a_fail_counts_whoever_wrote_it():
+    # nobody fakes a bad result for their own email
+    assert "auth.dmarc_fail" in results("other.example; dmarc=fail; spf=pass", GMAIL)

@@ -7,12 +7,10 @@
 from __future__ import annotations
 
 import ipaddress
-import re
-import unicodedata
-from urllib.parse import unquote
 
 from phishanalyzer.analyzers.intel import unavailable
 from phishanalyzer.domains import (
+    browser_host,
     domain_of_address,
     hostname_of_url,
     is_ip,
@@ -23,34 +21,6 @@ from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.blocklists import Blocklists
 from phishanalyzer.intel.psbl import PsblClient
 from phishanalyzer.models import Email, Finding, Severity
-
-# no real host name is longer than this
-MAX_HOST = 253
-
-
-def browser_host(host: str) -> str | None:
-    """The host name a browser would really open, however it was written in the email."""
-    # %62ad.example is bad.example
-    host = unquote(host)
-    # full-width letters become normal ones, and other languages have their own dots
-    host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
-    # soft hyphens and zero-width characters are invisible, so browsers drop them
-    host = "".join(c for c in host if unicodedata.category(c) != "Cf").lower().strip(".")
-    labels = []
-    # cut first, turning a giant label into punycode is very slow
-    for label in host[: MAX_HOST + 1].split("."):
-        # names with accents are listed in their xn-- form
-        labels.append(label if label.isascii() else f"xn--{label.encode('punycode').decode()}")
-    host = ".".join(labels)
-    return host if 0 < len(host) <= MAX_HOST else None
-
-
-def link_host(url: str) -> str | None:
-    """Host of a link, reading the slashes the way a browser does."""
-    # browsers treat a backslash as a slash and accept any number of slashes after https:
-    url = re.sub(r"^\s*(https?):/*", r"\1://", url.replace("\\", "/"), flags=re.IGNORECASE)
-    host = hostname_of_url(url)
-    return browser_host(host) if host else None
 
 
 def listed_parent(host: str, domains) -> str | None:
@@ -95,7 +65,7 @@ class BlocklistAnalyzer:
 
     async def _domains(self, email: Email) -> list[Finding]:
         # every link is checked, looking things up here costs nothing
-        hosts = dict.fromkeys(h for u in email.urls if (h := link_host(u.url)))
+        hosts = dict.fromkeys(h for u in email.urls if (h := hostname_of_url(u.url)))
         addresses = [email.from_addr, email.reply_to]
         if email.forwarded:
             addresses.append(email.forwarded.from_addr)

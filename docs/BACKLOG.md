@@ -45,16 +45,16 @@ Made by Eric on 2026-12-27.
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | done |
 | 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
 | 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | todo |
-| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
+| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | done |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory and without uploading it. The EICAR test file is flagged. | Threat intel | todo |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
 | 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
-| 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | todo |
+| 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | done |
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
 | 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
-| 47 | Brand names that are also normal words | A newsletter called "The Weekly Ledger" isn't treated as the company Ledger. | Detection | todo |
+| 47 | Brand names that are also normal words | A newsletter called "The Weekly Ledger" isn't treated as the company Ledger. | Detection | done |
 
 ## Phase 2: safe to use every day
 

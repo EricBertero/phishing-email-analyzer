@@ -1,5 +1,6 @@
 import hashlib
 
+import pytest
 from conftest import FIXTURES, build_eml, make_email
 
 from phishanalyzer.parsing import parse_file, parse_message
@@ -131,3 +132,24 @@ def test_parse_real_fixtures():
 def test_non_ascii_subject_roundtrip():
     subject = "Ciao — àèìòù"  # em dash + Italian accents
     assert parse_message(build_eml(subject=subject)).subject == subject
+
+
+@pytest.mark.parametrize(
+    ("html", "url"),
+    [
+        ('<a href="https:/bad.example/a">x</a>', "https://bad.example/a"),
+        ('<a href=" ht\ntps://bad.example/">x</a>', "https://bad.example/"),
+        ('<a href="https:\\\\bad.example/">x</a>', "https://bad.example/"),
+        ('<a href="//bad.example/a">x</a>', "https://bad.example/a"),
+        ('<map><area href="https://bad.example/"></map>', "https://bad.example/"),
+        ('<head><base href="https://bad.example/"></head><a href="in">x</a>',
+         "https://bad.example/in"),
+    ],
+)  # fmt: skip
+def test_links_a_browser_would_open(html, url):
+    assert url in [u.url for u in extract_urls("", html)]
+
+
+@pytest.mark.parametrize("href", ["mailto:a@example.com", "#top", "page.html", "tel:123", ""])
+def test_other_hrefs_are_not_web_links(href):
+    assert extract_urls("", f'<a href="{href}">x</a>') == []
