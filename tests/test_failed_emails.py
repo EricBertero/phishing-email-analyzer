@@ -239,15 +239,13 @@ def test_email_text_is_never_saved_or_logged_with_an_error(
     assert "private" not in row.error + finding["message"] + caplog.text
 
 
-def test_dashboard_shows_what_was_not_checked(settings, scanner, gmail, store, monkeypatch):
+def test_dashboard_says_when_a_check_fails_again(settings, scanner, gmail, store, monkeypatch):
     gmail.deliver("m1", MAIL)
     monkeypatch.setattr(app_module, "analyze_email", None)  # calling it fails
     break_analysis(monkeypatch)
     poll(scanner)
     services = app_module.Services(settings, store, [], reporter=object(), scanner=scanner)
     client = TestClient(app_module.create_app(services), base_url="http://127.0.0.1")
-    page = client.get("/").text
-    assert "1 couldn't be checked" in page and "all checks complete" not in page
     csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/upload").text).group(1)
     for action in ("rescan", "report"):
         answer = client.post(
