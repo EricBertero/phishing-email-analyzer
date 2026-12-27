@@ -272,7 +272,7 @@ With `ANTHROPIC_API_KEY` set in `.env` (or an `ant auth login` profile), each re
 opens with a short plain-language summary and advice written by Claude (default model
 `claude-opus-5-5`, see `ai_summary` in `config.yaml`).
 
-- **The verdict never comes from the model.** Claude explains the findings from the
+- **The verdict never comes from Claude.** It explains the findings from the
   deterministic checks; it cannot change the level or score, and the report says so.
 - **What is sent**: the verdict and findings, the sender's display name and domains, the
   subject, defanged link hosts, attachment names and sizes, and the first

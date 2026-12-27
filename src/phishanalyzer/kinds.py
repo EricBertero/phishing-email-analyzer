@@ -41,6 +41,7 @@ _PHISHING = (
     "urls.userinfo",
     "urls.vt_",
     "combo.blocklisted_spoof",
+    "wording.",
 )
 # Signs of advertising and mass mail
 _SPAM = (

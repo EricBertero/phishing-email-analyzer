@@ -104,7 +104,8 @@ No. It reads the address and can look up its reputation, but it never visits the
 
 ### Does AI decide what's phishing?
 
-No. Fixed checks set the score. If you turn on the AI summary, it explains the result in plain
+No. Fixed checks set the score. One of them compares the wording with a small word list learned from
+example emails. It runs on your computer and can't cause a warning by itself. If you turn on the AI summary, it explains the result in plain
 language and can't change it.
 
 ### How much does it cost?

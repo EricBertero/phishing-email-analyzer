@@ -16,6 +16,9 @@ COMBINATIONS: list[tuple[frozenset[str], str, str]] = [
     ),
 ]
 
+# Signals whose points only count up to a limit, see score_findings
+LIMITED = ("wording.like_phishing", "spam.advert")
+
 # A stranger who asks for money, a login or sends a risky file gets extra points. These
 # are the starts of the signal names that count as such a request.
 STRANGERS = {"history.first_time_sender", "headers.unclear_sender"}
@@ -82,12 +85,24 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
     ]
     weighted += _first_time_request(weighted, settings)
     weighted += _combinations(weighted)
-    total = sum(max(f.points, 0) for f in weighted if not f.unavailable)
+    points = {name: 0 for name in LIMITED}
+    total = 0
+    for finding in weighted:
+        if finding.unavailable:
+            continue
+        if finding.signal in points:
+            points[finding.signal] += max(finding.points, 0)
+        else:
+            total += max(finding.points, 0)
+    # these two can only lift the score up to a limit, and never lower it
+    limits = settings.thresholds
+    # The word model is a guess. It can help to reach Suspicious, but never High or Critical,
+    # because a Critical email can be moved out of the inbox.
+    guess = total + points["wording.like_phishing"]
+    total = max(total, min(guess, limits.high - 1))
     # An advert is a nuisance and not a danger. It can make an email Low, but it can't cause a
     # warning or make one worse.
-    rest = total - sum(max(f.points, 0) for f in weighted if f.signal == "spam.advert")
-    if total != rest:
-        total = max(rest, min(total, settings.thresholds.suspicious - 1))
+    total = max(total, min(total + points["spam.advert"], limits.suspicious - 1))
     score = min(total, MAX_SCORE)
     level = settings.thresholds.level_for(score)
 
