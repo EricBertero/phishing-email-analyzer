@@ -265,8 +265,8 @@ def test_build_analyzers_only_enables_configured_services():
         "content",
         "fraud",
         "lures",
-        "link_brands",
         "urls",
+        "link_brands",
         "attachments",
     }
     keyed = Settings(
