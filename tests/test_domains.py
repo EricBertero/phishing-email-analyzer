@@ -3,6 +3,7 @@ import pytest
 from phishanalyzer.domains import (
     domain_label,
     domain_of_address,
+    hidden_letters,
     hostname_of_url,
     is_public_ip,
     levenshtein,
@@ -68,6 +69,47 @@ def test_unknown_tld_keeps_two_labels():
     assert registrable_domain("a.supplier-invoices.example") == "supplier-invoices.example"
     assert not same_org("poste-notifiche.example", "supplier-invoices.example")
     assert registrable_domain("localhost") == "localhost"
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("https://Bad.example/a", "bad.example"),
+        ("https:/bad.example/", "bad.example"),
+        ("https:\\\\bad.example\\a", "bad.example"),
+        ("https://b%61d.example/", "bad.example"),
+        ("https://\uff42\uff41\uff44.example/", "bad.example"),  # full-width letters
+        ("https://bad\u3002example/", "bad.example"),  # a Japanese dot
+        ("https://b\u00adad.example/", "bad.example"),  # invisible hyphen
+        ("https://bad.example\\@good.example/", "bad.example"),
+        ("https://m\u00fcnchen.example/", "xn--mnchen-3ya.example"),
+        ("http://3221225985/", "192.0.2.1"),  # the same address written as one number
+        ("http://0xc0.0.0x2.1/", "192.0.2.1"),
+        ("https://evil\ufe0f.example/", "evil.example"),  # invisible mark
+        ("https://", None),
+        ("https://[broken/", None),
+    ],
+)
+def test_host_is_read_like_a_browser(url, host):
+    assert hostname_of_url(url) == host
+
+
+@pytest.mark.parametrize(
+    ("host", "bad"),
+    [
+        ("xn--mnchen-3ya.example", False),  # munchen with dots on the u, a normal German name
+        ("xn--caf-dma.example", False),
+        ("xn--pypl-53dc.example", True),  # paypal with two Cyrillic letters
+        ("xn--80ak6aa92e.example", True),  # "apple" written only in Cyrillic
+        ("xn--e1afmkfd.example", False),  # a normal Russian word
+        ("xn--broken-!!.example", True),
+        ("example.com", False),
+        ("xn--n1aahb.xn--p1ai", False),  # a Russian word in a Russian domain
+        ("xn--ll-0ea.example", False),  # Catalan
+    ],
+)
+def test_hidden_letters(host, bad):
+    assert hidden_letters(host) is bad
 
 
 def test_backslash_in_a_link_is_read_like_a_browser_does():

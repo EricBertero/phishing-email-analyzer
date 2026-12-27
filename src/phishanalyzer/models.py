@@ -45,6 +45,8 @@ class Url(BaseModel):
     url: str
     # Visible anchor text when the URL came from an HTML link; used to spot mismatches.
     display_text: str | None = None
+    # Words on later copies of the same link
+    other_texts: list[str] = Field(default_factory=list)
     source: str = "text"  # "text" | "html" (link href) | "form" (form action) | "qr"
 
 
