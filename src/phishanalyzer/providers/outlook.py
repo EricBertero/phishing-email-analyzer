@@ -323,6 +323,14 @@ class OutlookProvider:
             folder = self._quarantine_folder()
             self._request("POST", f"{url}/move", json={"destinationId": folder})
 
+    def restore(self, message_id: str) -> None:
+        url = self._message_url(message_id)
+        message = self._json("GET", url, params={"$select": "parentFolderId"}, gone=MessageGone)
+        # "inbox" is a name Microsoft understands. Skip the move if it's already there
+        if message.get("parentFolderId") != self._inbox():
+            move = {"destinationId": "inbox"}
+            self._request("POST", f"{url}/move", json=move, gone=MessageGone)
+
     def _inbox(self) -> str:
         if self._inbox_id is None:
             self._inbox_id = self._json("GET", INBOX, params={"$select": "id"})["id"]

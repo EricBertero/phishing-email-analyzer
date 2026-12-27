@@ -52,6 +52,7 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
+    "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
     "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
@@ -295,6 +296,7 @@ def create_app(services: Services) -> FastAPI:
             report=store.get_report(row.provider, row.provider_id),
             jobs=store.jobs_for_message(row.provider, row.provider_id),
             can_rescan=services.scanner is not None and row.provider == services.scanner.mailbox,
+            can_restore=can_restore(row),
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
@@ -332,6 +334,45 @@ def create_app(services: Services) -> FastAPI:
         except ProviderError:
             return "mailbox"
         return "reported" if write_report else "rescanned"
+
+    def can_restore(row) -> bool:
+        # only emails we really moved, in the mailbox we're connected to now
+        scanner = services.scanner
+        return bool(
+            scanner
+            and row.provider == scanner.mailbox
+            and row.quarantined
+            and not row.restored
+            and not services.settings.dry_run
+        )
+
+    @app.post("/emails/{row_id}/restore")
+    async def restore(row_id: int, csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back(f"/emails/{row_id}", "bad-csrf")
+        row = store.get_row_by_id(row_id)
+        if row is None:
+            raise HTTPException(404, "No such email")
+        # a second click after it worked is not an error
+        if row.restored:
+            return back(f"/emails/{row_id}", "restored")
+        if not can_restore(row):
+            return back(f"/emails/{row_id}", "no-mailbox")
+        scanner = services.scanner
+        async with scanner.moving:
+            # mark it first, so it can't be moved out again even if the app closes now
+            store.mark_restored(row_id)
+            try:
+                await asyncio.to_thread(scanner.provider.restore, row.provider_id)
+            except ProviderError as exc:
+                # it didn't move, so take the mark off again
+                store.mark_restored(row_id, False)
+                if isinstance(exc, MessageGone):
+                    return back(f"/emails/{row_id}", "gone")
+                return back(
+                    f"/emails/{row_id}", "auth" if isinstance(exc, AuthRequired) else "mailbox"
+                )
+        return back(f"/emails/{row_id}", "restored")
 
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):

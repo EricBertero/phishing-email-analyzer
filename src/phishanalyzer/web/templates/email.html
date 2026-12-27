@@ -102,6 +102,17 @@
 </section>
 {% endif %}
 
+{# A way back, in case we moved a real email out of the inbox #}
+{% if can_restore %}
+<section class="card">
+  <h2>Is this a real email?</h2>
+  <p>Dangerous emails are moved out of your inbox. Only move it back if you're sure who sent it.</p>
+  <form method="post" action="/emails/{{ row.id }}/restore">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Move it back to my inbox</button>
+  </form>
+</section>
+{% endif %}
 {% if report %}
 <section class="card">
   <h2>Full report</h2>
