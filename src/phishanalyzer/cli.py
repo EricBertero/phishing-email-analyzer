@@ -37,6 +37,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
+from phishanalyzer.web.setup import load_choices
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -179,10 +180,9 @@ def _wait_for_mailbox(settings: Settings) -> MailProvider:
             provider = connect(settings)
             provider.mailbox()
             return provider
-        except AuthRequired as exc:
-            # Waiting won't fix this, the user has to sign in
-            typer.secho(str(exc), fg="red", err=True)
-            raise typer.Exit(1) from exc
+        except AuthRequired:
+            # Waiting won't fix this, the user has to sign in, so let `run` handle it
+            raise
         except ProviderError as exc:
             log.warning("Can't reach the mailbox yet: %s (trying again in %ds)", exc, delay)
         time.sleep(delay)
@@ -239,8 +239,20 @@ def run(
         settings.dry_run = True
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
+    load_choices(settings)
     try:
         provider = _connect(settings) if once else _wait_for_mailbox(settings)
+    except AuthRequired as exc:
+        # Nobody is signed in yet, so open the dashboard and let them do it there
+        if not dashboard:
+            typer.secho(str(exc), fg="red", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(
+            f"Open http://{settings.dashboard.host}:{settings.dashboard.port} "
+            "to connect your email."
+        )
+        _serve(settings, port=None, demo=False)
+        return
     except KeyboardInterrupt:
         typer.echo("Stopped", err=True)
         raise typer.Exit(130) from None
@@ -405,13 +417,21 @@ def serve(
     ] = False,
 ) -> None:
     """Serve the web dashboard only (use `phish run` to also watch the inbox)."""
-    import tempfile
-
-    from phishanalyzer.web.app import Services, create_app
-
     _setup_logging()
     settings = load_settings(config_path)
     _require_loopback(settings.dashboard.host)
+    if not demo:
+        load_choices(settings)
+    _serve(settings, port, demo)
+
+
+def _serve(settings: Settings, port: int | None, demo: bool) -> None:
+    """Run the dashboard. Without a signed-in mailbox it also shows the setup screen."""
+    import tempfile
+
+    from phishanalyzer.web.app import Services, create_app
+    from phishanalyzer.web.setup import MailboxSetup
+
     log = logging.getLogger("phishanalyzer")
     if demo:
         from phishanalyzer.web.demo import seed_sync
@@ -431,11 +451,19 @@ def serve(
         intel = Intel(settings, cache=store.intel_cache())
         reporter = Reporter(settings, store, Summarizer(settings))
         scanner = None
+        setup = None
+
+        def make_scanner(provider: MailProvider) -> Scanner:
+            # same pieces `phish run` uses to watch a mailbox
+            analyzers = build_analyzers(settings, intel, store, provider.mailbox())
+            return Scanner(settings, provider, store, analyzers, reporter)
+
         if not demo:
             try:
-                provider = connect(settings)
-                analyzers = build_analyzers(settings, intel, store, provider.mailbox())
-                scanner = Scanner(settings, provider, store, analyzers, reporter)
+                scanner = make_scanner(connect(settings))
+            except AuthRequired as exc:
+                log.info("No mailbox connected yet: %s", exc)
+                setup = MailboxSetup(settings, make_scanner)
             except ProviderError as exc:
                 log.info("Re-analysing from the dashboard is disabled: %s", exc)
         web = create_app(
@@ -445,6 +473,7 @@ def serve(
                 upload_analyzers=build_analyzers(settings, intel),
                 reporter=reporter,
                 scanner=scanner,
+                setup=setup,
             )
         )
         log.info(

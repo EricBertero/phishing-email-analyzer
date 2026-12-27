@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from enum import StrEnum
@@ -245,4 +246,8 @@ def load_settings(config_path: Path | None = None, secrets: Secrets | None = Non
             data = loaded
     elif config_path is not None:
         raise FileNotFoundError(path)
-    return Settings(**data, secrets=secrets if secrets is not None else Secrets())
+    settings = Settings(**data, secrets=secrets if secrets is not None else Secrets())
+    # The Windows program picks a free port each time it starts, and passes it on this way
+    if port := os.environ.get("PHISH_DASHBOARD_PORT"):
+        settings.dashboard.port = int(port)
+    return settings

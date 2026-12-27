@@ -318,7 +318,7 @@ def test_parse_networks_survives_hostile_lines():
 
 @respx.mock
 def test_compressed_list_is_read_and_works_again_from_the_saved_copy(tmp_path):
-    route = respx.get(URL).respond(200, content=gzip.compress(b"bad.example\n"))
+    route = respx.get(URL).respond(200, content=gzip.compress(b"bad.example\n", mtime=0))
     clock = Clock()
     src = source(gzipped=True)
     assert load(tmp_path, clock, src) == {"bad.example"}
@@ -331,9 +331,9 @@ def test_compressed_list_is_read_and_works_again_from_the_saved_copy(tmp_path):
     "body",
     [
         # cut off, not compressed at all, and a small file that unpacks to a huge one
-        gzip.compress(b"bad.example\n" * 50)[:-6],
+        gzip.compress(b"bad.example\n" * 50, mtime=0)[:-6],
         b"bad.example\n",
-        gzip.compress(b"bad.example\n" * 5000),
+        gzip.compress(b"bad.example\n" * 5000, mtime=0),
     ],
 )
 def test_broken_or_huge_compressed_list_is_unavailable(tmp_path, body):

@@ -27,6 +27,11 @@
   {% endif %}
 </div>
 
+{# Only shown when nobody is signed in to a mailbox #}
+{% if needs_setup %}
+<div class="notice error">Your email isn't being checked. <a href="/setup">Connect your email</a></div>
+{% endif %}
+
 {# Only shown when the user has to say yes or no to sending a file to the scanner #}
 {% if awaiting and scan_allowed %}
 <div class="notice info">{{ awaiting }} {{ "attachment is" if awaiting == 1 else "attachments are" }} waiting for your answer.

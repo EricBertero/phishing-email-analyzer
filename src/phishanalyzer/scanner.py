@@ -186,12 +186,11 @@ class Scanner:
             return row
 
         log.info(
-            "[%s %d]%s %s: %s",
+            "[%s %d]%s message %s",
             verdict.level.upper(),
             verdict.score,
             " (partial)" if verdict.partial else "",
-            email.from_addr,
-            email.subject[:80],
+            message_id,  # not the sender or subject, because logs are kept in a file
         )
         await self._label(row)
         if self.reporter:

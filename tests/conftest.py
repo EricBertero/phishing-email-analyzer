@@ -24,6 +24,13 @@ GOOD_RECEIVED = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_real_antivirus(request, monkeypatch):
+    """Tests give the same result on Windows. Only test_antivirus.py uses the real one there."""
+    if not request.module.__name__.endswith("test_antivirus"):
+        monkeypatch.setattr("phishanalyzer.intel.supported", lambda: False)
+
+
 def build_eml(
     *,
     from_: str = "Example News <news@example.com>",
