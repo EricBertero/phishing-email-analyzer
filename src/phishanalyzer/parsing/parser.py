@@ -10,6 +10,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
+from phishanalyzer.parsing.filetype import is_unnamed_file
 from phishanalyzer.parsing.forwarded import parse_forwarded
 from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
@@ -39,10 +40,13 @@ def _decode_text(part: EmailMessage) -> str:
             return payload.decode("utf-8", errors="replace")
 
 
-def _is_attachment(part: EmailMessage) -> bool:
+def _is_attachment(part: EmailMessage, data: bytes) -> bool:
     if part.is_multipart():
         return False
-    return part.get_content_disposition() == "attachment" or bool(part.get_filename())
+    if part.get_content_disposition() == "attachment" or part.get_filename():
+        return True
+    # mail programs also show a file when the email forgot to give it a name
+    return is_unnamed_file(part.get_content_type(), data)
 
 
 def _addr(value: str | None) -> str | None:
@@ -92,7 +96,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):
             pictures.append(payload)
-        if _is_attachment(part):
+        if _is_attachment(part, payload):
             data = payload
             email.attachments.append(
                 Attachment(

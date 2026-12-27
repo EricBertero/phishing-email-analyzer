@@ -1,10 +1,13 @@
+import base64
 import io
 import zipfile
 
 import pytest
-from conftest import make_email, run, signals
+from conftest import build_eml, make_email, run, signals
 
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer, sniff
+from phishanalyzer.models import Email
+from phishanalyzer.parsing import parse_message
 
 attachments = AttachmentAnalyzer()
 
@@ -91,3 +94,60 @@ def test_other_archives_are_uninspectable():
 
 def test_corrupt_zip_does_not_crash():
     assert "attachments.type_mismatch" not in scan("broken.zip", b"PK\x03\x04garbage")
+
+
+def bare_part(content_type: str, data: bytes) -> Email:
+    """An email with one part that has no file name and isn't marked as an attachment."""
+    body = base64.encodebytes(data).decode()
+    raw = (
+        "From: a@example.com\r\nMIME-Version: 1.0\r\n"
+        'Content-Type: multipart/mixed; boundary="b"\r\n\r\n'
+        "--b\r\nContent-Type: text/plain\r\n\r\nsee the file\r\n"
+        f"--b\r\nContent-Type: {content_type}\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        f"{body}\r\n--b--\r\n"
+    )
+    return parse_message(raw.encode())
+
+
+@pytest.mark.parametrize(
+    ("content_type", "data", "signal"),
+    [
+        ("application/x-msdownload", PE, "attachments.dangerous_type"),
+        ("application/octet-stream", PE, "attachments.dangerous_type"),
+        # the type is a lie, so look at the content too
+        ("image/png", PE, "attachments.dangerous_type"),
+        ("text/x-note", PE, "attachments.dangerous_type"),
+        # nothing in a script's content gives it away, but its type does
+        ("text/javascript", b"alert(1)", "attachments.dangerous_type"),
+        ("application/hta", b"<script>", "attachments.dangerous_type"),
+        ("image/svg+xml", b"<svg/>", "attachments.html"),
+    ],
+)
+def test_files_without_a_name_are_checked(content_type, data, signal):
+    email = bare_part(content_type, data)
+    assert len(email.attachments) == 1
+    assert signal in signals(run(AttachmentAnalyzer(), email))
+
+
+@pytest.mark.parametrize(
+    ("content_type", "data"),
+    [
+        ("image/png", b"\x89PNG\r\n\x1a\n"),  # a logo shown in the message
+        ("image/webp", b"RIFF1234WEBP"),
+        ("text/calendar", b"BEGIN:VCALENDAR"),  # a meeting invite
+        ("text/x-amp-html", b"<html>"),  # another version of the message
+    ],
+)
+def test_parts_of_the_message_are_not_attachments(content_type, data):
+    assert bare_part(content_type, data).attachments == []
+
+
+def test_a_signed_email_gets_no_points():
+    assert signals(run(AttachmentAnalyzer(), bare_part("application/pgp-signature", b"x"))) == set()
+
+
+def test_type_counts_when_the_name_has_no_ending():
+    raw = build_eml(attachments=[("invoice", b"alert(1)")])
+    raw = raw.replace(b"application/octet-stream", b"application/javascript")
+    hits = signals(run(AttachmentAnalyzer(), parse_message(raw)))
+    assert "attachments.dangerous_type" in hits

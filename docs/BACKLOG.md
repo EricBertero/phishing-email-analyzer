@@ -56,6 +56,9 @@ Made by Eric on 2026-12-27.
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
 | 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
 | 47 | Brand names that are also normal words | A newsletter called "The Weekly Ledger" isn't treated as the company Ledger. | Detection | done |
+| 201 | Check attachments that have no file name | A program, script or web page sent without a file name gets the same checks as a named one. Pictures and meeting invites inside a message stay out. | Detection | done |
+| 202 | Show the real reason for a scam warning | The saved evidence keeps the site the reader would sign in to, however many decoy links there are, and shows the whole amount asked for. | Detection | todo |
+| 203 | Bank detail scams in German | An email in German asking to pay to a new account gets flagged. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
