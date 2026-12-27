@@ -132,11 +132,13 @@ def run_benchmark() -> list[Result]:
 
 
 def summary(results: list[Result]) -> str:
-    """Catch rate and false alarm rate for each half of the emails."""
+    """Catch rate and false alarm rate for each part of the emails."""
     lines = []
-    for name in ("tune", "holdout"):
-        # split this half into attacks and normal emails
+    for name in ("tune", "fresh"):
+        # split this part into attacks and normal emails
         part = [r for r in results if r.case["set"] == name]
+        if not part:
+            continue
         attacks = [r for r in part if r.case["label"] == "phishing"]
         normal = [r for r in part if r.case["label"] == "normal"]
         # count what got flagged in each group

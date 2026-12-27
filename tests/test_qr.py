@@ -6,14 +6,18 @@
 """
 
 import base64
+import io
+import time
 from email.message import EmailMessage
 
 import pytest
 from conftest import make_email, run, signals
+from PIL import Image
 
 from phishanalyzer.analyzers.urls import UrlAnalyzer
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.parsing import qr as qr_module
+from phishanalyzer.parsing.qr import as_link
 from tests.benchmark.runner import qr_pdf, qr_png
 
 LINK = "https://bit.ly/abc"
@@ -44,9 +48,64 @@ def test_image_written_inside_the_html():
     assert LINK in [u.url for u in email.urls]
 
 
-def test_link_without_http():
-    email = make_email(attachments=[("code.png", qr_png("evil.example/login"))])
-    assert [u.url for u in email.urls] == ["http://evil.example/login"]
+@pytest.mark.parametrize(
+    ("text", "link"),
+    [
+        ("evil.example/login", "http://evil.example/login"),
+        ("evil.example:8080/login", "http://evil.example:8080/login"),
+        ("evil.example?u=1", "http://evil.example?u=1"),
+        ("192.0.2.9/login", "http://192.0.2.9/login"),
+        ("URL:https://evil.example/", "https://evil.example/"),
+        ("LT-20261219-ROWF-12", None),
+        ("WIFI:T:WPA;S:Guest;P:x;;", None),
+        ("A1.22", None),
+    ],
+)
+def test_which_qr_texts_are_links(text, link):
+    assert as_link(text) == link
+
+
+def test_later_frame_of_a_gif():
+    # the first picture is empty and the second one has the code
+    code = Image.open(io.BytesIO(qr_png(LINK))).convert("L")
+    buffer = io.BytesIO()
+    blank = Image.new("L", code.size, 255)
+    blank.save(buffer, "GIF", save_all=True, append_images=[code])
+    email = make_email(attachments=[("code.gif", buffer.getvalue())])
+    assert [u.url for u in email.urls] == [LINK]
+
+
+def test_too_many_pictures_are_reported(monkeypatch):
+    monkeypatch.setattr(qr_module, "MAX_PICTURES", 1)
+    files = [("a.png", qr_png("one")), ("b.png", qr_png(LINK))]
+    email = make_email(attachments=files)
+    assert email.qr_codes == ["one"] and email.qr_skipped
+
+
+def test_other_picture_formats_are_not_opened():
+    # an EPS file would make Pillow start another program
+    email = make_email(attachments=[("code.png", b"%!PS-Adobe-3.0 EPSF-3.0\n")])
+    assert email.qr_codes == []
+
+
+def test_slow_pictures_stop_at_the_time_limit():
+    # a picture full of QR corner patterns is the slowest kind to search
+    corner = Image.new("L", (9, 9), 255)
+    corner.paste(0, (1, 1, 8, 8))
+    corner.paste(255, (2, 2, 7, 7))
+    corner.paste(0, (3, 3, 6, 6))
+    page = Image.new("L", (4995, 4995), 255)
+    row = Image.new("L", (4995, 9), 255)
+    for x in range(0, 4995, 9):
+        row.paste(corner, (x, 0))
+    for y in range(0, 4995, 9):
+        page.paste(row, (0, y))
+    buffer = io.BytesIO()
+    page.save(buffer, "PNG")
+    start = time.monotonic()
+    make_email(attachments=[(f"{n}.png", buffer.getvalue()) for n in range(15)])
+    # about 4 seconds for one email plus one last picture
+    assert time.monotonic() - start < 15
 
 
 @pytest.mark.parametrize("data", [b"", b"%PDF-1.7 broken", b"\x89PNG broken", qr_png(LINK)[:60]])

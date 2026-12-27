@@ -9,10 +9,11 @@
 from tests.benchmark.runner import load_known, run_benchmark, summary
 
 
-def test_detection_did_not_get_worse():
+def test_detection_did_not_get_worse(capsys):
     results = run_benchmark()
-    # print the rates so they show up in the CI log
-    print(summary(results))
+    # print the rates in the CI log, also when the test passes
+    with capsys.disabled():
+        print("\n" + summary(results))
     # list the mistakes made this time
     missed = {r.case["id"] for r in results if not r.correct and r.case["label"] == "phishing"}
     alarms = {r.case["id"] for r in results if not r.correct and r.case["label"] == "normal"}

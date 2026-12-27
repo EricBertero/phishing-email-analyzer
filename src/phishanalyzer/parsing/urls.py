@@ -41,11 +41,24 @@ def _soup(html: str) -> BeautifulSoup:
     return soup
 
 
+# Tags that start a new line on screen. Text split by any other tag stays one word, so
+# `gi<b></b>ft` is read as "gift", the way the reader sees it.
+_BLOCKS = [
+    "address", "article", "blockquote", "br", "dd", "div", "dl", "dt", "footer", "form",
+    "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "ol", "p", "pre", "section",
+    "table", "td", "th", "tr", "ul",
+]  # fmt: skip
+
+
 def html_to_text(html: str) -> str:
     """Visible text of an HTML body, whitespace-normalised per line."""
     if not html:
         return ""
-    text = _soup(html).get_text("\n")
+    soup = _soup(html)
+    for tag in soup.find_all(_BLOCKS):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    text = soup.get_text("")
     return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
 
 

@@ -1,10 +1,14 @@
 {
   "missed_attacks": [
-    "h-ebay-cards",
-    "h-payroll2",
     "h-dhl",
-    "h-extortion",
-    "h-refund-phone"
+    "b-p-en-acct2",
+    "b-p-en-qr2",
+    "b-p-en-qr3",
+    "b-p-en-advfee",
+    "b-p-en-w2",
+    "b-p-fr-sante",
+    "b-p-es-banco",
+    "b-p-it-qr"
   ],
   "false_alarms": []
 }

@@ -11,25 +11,37 @@ from __future__ import annotations
 import io
 import logging
 import re
+import time
+from collections.abc import Iterator
 
 import zxingcpp
-from PIL import Image
+from PIL import Image, ImageSequence
 from pypdf import PdfReader
+
+from phishanalyzer.domains import is_ip, registrable_domain
 
 log = logging.getLogger(__name__)
 
 # limits so a file made to waste memory or time gets skipped
 MAX_BYTES = 20_000_000
 MAX_PIXELS = 25_000_000
-MAX_PDF_PAGES = 5
-MAX_PDF_IMAGES = 10
+MAX_PDF_PAGES = 10
+MAX_FRAMES = 10
+# limits for all the files of one email together
+MAX_PICTURES = 30
+MAX_SECONDS = 4.0
+# bigger pictures get shrunk to about this size first, a QR code is still readable
+READ_PIXELS = 3_000_000
 
-# a web address written without http, like evil.example/login
-_BARE_LINK = re.compile(r"^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?$", re.I)
-
-
+# only simple picture formats, since some others make Pillow start another program
+_FORMATS = ("PNG", "JPEG", "GIF", "BMP", "WEBP")
 # first bytes of the file types that can show a QR code
-_MAGIC = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM", b"RIFF")
+_MAGIC = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM", b"RIFF", b"II*\x00", b"MM\x00*")
+
+# a web address written without http, like evil.example/login or 192.0.2.9:80/a
+_BARE_LINK = re.compile(
+    r"^([a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,10})(?::\d{1,5})?(?:[/?#]\S*)?$", re.I
+)
 
 
 def can_hold_qr(content_type: str, data: bytes) -> bool:
@@ -37,65 +49,128 @@ def can_hold_qr(content_type: str, data: bytes) -> bool:
     return content_type.startswith("image/") or data.startswith(_MAGIC)
 
 
-def qr_texts(data: bytes) -> list[str]:
-    """Text of every QR code in an image or PDF. A file that can't be read gives nothing."""
-    # skip empty and very big files
-    if not data or len(data) > MAX_BYTES:
-        return []
-    try:
-        # look at the real content and not at the file name, since names can lie
-        if data.startswith(b"%PDF"):
-            return _from_pdf(data)
-        return _from_image(data)
-    except Exception as exc:  # attackers send broken files, one must never stop the scan
-        log.debug("could not look for QR codes: %s", type(exc).__name__)
-        return []
+class QrReader:
+    """Reads the pictures of one email and remembers if it had to skip any."""
 
+    def __init__(self) -> None:
+        # every QR text found so far
+        self.texts: list[str] = []
+        # True when a picture was too big, damaged or over the limits, so a code can be missing
+        self.skipped = False
+        self._pictures = 0
+        self._seconds = 0.0
 
-def _from_image(data: bytes) -> list[str]:
-    # opening only reads the header, so the size is known before the picture is unpacked
-    with Image.open(io.BytesIO(data)) as image:
-        if image.width * image.height > MAX_PIXELS:
-            return []
+    def read(self, data: bytes) -> None:
+        """Look for QR codes in one image or PDF."""
+        # nothing to read in an empty file
+        if not data:
+            return
+        if len(data) > MAX_BYTES or self._over_limit():
+            self.skipped = True
+            return
+        start = time.monotonic()
+        try:
+            # look at the real content and not at the file name, since names can lie
+            if data.startswith(b"%PDF"):
+                self._pdf(data, start)
+            else:
+                self._image(data)
+        except Exception as exc:  # attackers send broken files, one must never stop the scan
+            log.debug("could not look for QR codes: %s", type(exc).__name__)
+            self.skipped = True
+        # add up the time used by this email
+        self._seconds += time.monotonic() - start
+
+    def _over_limit(self, extra: float = 0.0) -> bool:
+        # too many pictures or too much time for one email
+        return self._pictures >= MAX_PICTURES or self._seconds + extra > MAX_SECONDS
+
+    def _image(self, data: bytes) -> None:
+        # opening only reads the header, so the size is known before the picture is unpacked
+        with Image.open(io.BytesIO(data), formats=_FORMATS) as image:
+            if image.width * image.height > MAX_PIXELS:
+                self.skipped = True
+                return
+            # moving GIFs can show the code in a later frame
+            for number, frame in enumerate(ImageSequence.Iterator(image)):
+                if number >= MAX_FRAMES:
+                    self.skipped = True
+                    return
+                self._decode(frame)
+
+    def _decode(self, image: Image.Image) -> None:
+        self._pictures += 1
+        # shrink big pictures, because the search gets slow with size
+        shrink = 1
+        while image.width * image.height / shrink**2 > READ_PIXELS:
+            shrink += 1
         # put see-through images on white, otherwise the code can end up black on black
-        rgba = image.convert("RGBA")
-        white = Image.new("RGBA", rgba.size, "white")
-        grey = Image.alpha_composite(white, rgba).convert("L")
-    # only look for QR codes and skip normal barcodes
-    codes = zxingcpp.read_barcodes(grey, formats=zxingcpp.BarcodeFormat.QRCode)
-    return [code.text.strip() for code in codes if code.text.strip()]
+        if image.mode in ("RGBA", "LA", "P", "PA"):
+            rgba = image.convert("RGBA")
+            image = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba)
+        grey = image.convert("L")
+        if shrink > 1:
+            grey = grey.reduce(shrink)
+        # only look for QR codes and skip normal barcodes
+        for code in zxingcpp.read_barcodes(grey, formats=zxingcpp.BarcodeFormat.QRCode):
+            if code.text.strip():
+                self.texts.append(code.text.strip())
+
+    def _pdf(self, data: bytes, start: float) -> None:
+        pages = PdfReader(io.BytesIO(data)).pages
+        # a long PDF is only checked at the start
+        if len(pages) > MAX_PDF_PAGES:
+            self.skipped = True
+        seen: set[int] = set()
+        for page in pages[:MAX_PDF_PAGES]:
+            for item in _pdf_pictures(page, seen):
+                if self._over_limit(time.monotonic() - start):
+                    self.skipped = True
+                    return
+                try:
+                    self._pdf_picture(item)
+                except Exception as exc:  # one odd picture must not hide the next one
+                    log.debug("could not read a PDF picture: %s", type(exc).__name__)
+                    self.skipped = True
+
+    def _pdf_picture(self, item) -> None:
+        # a photo inside a PDF is a normal JPEG file, so it gets the same size check
+        if item.get("/Filter") in ("/DCTDecode", ["/DCTDecode"]):
+            self._image(item._data)
+        elif int(item["/Width"]) * int(item["/Height"]) > MAX_PIXELS:
+            self.skipped = True
+        else:
+            self._decode(item.decode_as_image())
 
 
-def _from_pdf(data: bytes) -> list[str]:
-    found: list[str] = []
-    checked = 0
-    # only the first pages, since a scam puts its code where people see it
-    for page in PdfReader(io.BytesIO(data)).pages[:MAX_PDF_PAGES]:
-        resources = page.get("/Resources")
-        objects = resources.get_object().get("/XObject") if resources else None
-        if not objects:
+def _pdf_pictures(holder, seen: set[int], depth: int = 0) -> Iterator:
+    """Every picture on a PDF page, also the ones packed inside other objects."""
+    resources = holder.get("/Resources")
+    objects = resources.get_object().get("/XObject") if resources else None
+    for ref in objects.get_object().values() if objects else ():
+        item = ref.get_object()
+        # the same picture can be listed many times to waste time, so read it once
+        if id(item) in seen:
             continue
-        for name, ref in objects.get_object().items():
-            item = ref.get_object()
-            # skip anything that isn't a picture, and pictures that are too big
-            if item.get("/Subtype") != "/Image":
-                continue
-            if int(item["/Width"]) * int(item["/Height"]) > MAX_PIXELS:
-                continue
-            # stop when the PDF has too many pictures
-            checked += 1
-            if checked > MAX_PDF_IMAGES:
-                return found
-            try:
-                found += _from_image(page.images[name].data)
-            except Exception as exc:  # one odd picture must not hide the next one
-                log.debug("could not read a PDF picture: %s", type(exc).__name__)
-    return found
+        seen.add(id(item))
+        if item.get("/Subtype") == "/Image":
+            yield item
+        elif item.get("/Subtype") == "/Form" and depth < 3:
+            yield from _pdf_pictures(item, seen, depth + 1)
 
 
 def as_link(text: str) -> str | None:
     """The web link a phone would open for this QR text, or None if it isn't a link."""
+    # some codes start with URL: before the address
+    text = re.sub(r"^url:\s*", "", text, flags=re.I)
     if text.lower().startswith(("http://", "https://")):
         return text
     # phones also open addresses that have no http in front
-    return f"http://{text}" if _BARE_LINK.match(text) else None
+    match = _BARE_LINK.match(text)
+    if not match:
+        return None
+    host = match.group(1).lower()
+    # the end has to look like a real domain, so a ticket number like A1.22 isn't a link
+    if is_ip(host) or (registrable_domain(host) and host.rsplit(".", 1)[1].isalpha()):
+        return f"http://{text}"
+    return None

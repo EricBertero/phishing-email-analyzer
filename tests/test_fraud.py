@@ -6,10 +6,15 @@
   fake bosses, account threats from free webmail, and QR codes that lead to a login.
 """
 
+import asyncio
+import time
+
 import pytest
 from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
+from phishanalyzer.config import Secrets, Settings
+from phishanalyzer.pipeline import analyze_email
 from tests.benchmark.runner import qr_pdf, qr_png
 
 fraud = FraudAnalyzer()
@@ -29,8 +34,9 @@ def found(**kwargs) -> set[str]:
         "We have recently changed banks, please update your records.",
         "Please use our new IBAN for this invoice.",
         "I want to update my direct deposit before payday.",
-        "Nos coordonnées bancaires ont changé.",
-        "Hemos cambiado de banco.",
+        "Nos coordonnées bancaires ont changé, merci de régler sur ce compte.",
+        "Before the next invoice, note that our account at the old bank can't receive funds.",
+        "Hemos cambiado de banco. Envíe los próximos pagos aquí.",
         "Le nostre coordinate bancarie sono cambiate.",
         "Our bank de\u200btails have changed.",  # invisible character hiding the phrase
     ],
@@ -47,7 +53,6 @@ def test_changed_bank_details(text):
         "Scammers often write that our bank account has changed.",
         "You updated your bank details today.",
         "Can you send me your new IBAN?",
-        "Sure, I'll call you.\n\n> Our bank details have changed.",  # only quoted
     ],
 )
 def test_talking_about_bank_details_is_fine(text):
@@ -72,8 +77,8 @@ def test_secret_payment():
 
 def test_asking_for_a_phone_number_while_unreachable():
     text = "I'm in a meeting and can't talk. Send me your mobile number."
-    assert "fraud.contact_probe" in found(from_=WEBMAIL, text=text)
-    assert "fraud.contact_probe" not in found(from_=WEBMAIL, text="Send me your mobile number.")
+    assert "fraud.boss_opener" in found(from_=WEBMAIL, text=text)
+    assert "fraud.boss_opener" not in found(from_=WEBMAIL, text="Send me your mobile number.")
 
 
 def test_job_title_on_a_free_webmail_address():
@@ -89,12 +94,14 @@ def test_account_threat_from_webmail():
     assert "fraud.account_threat_webmail" not in found(from_=COMPANY, text=text)
 
 
-def test_forwarded_account_notice_is_judged_by_the_original_sender():
+def test_forwarded_account_notice_counts_for_less():
     text = (
         "---------- Forwarded message ---------\nFrom: Shop <help@shop.example>\n"
         "Subject: Account\n\nYour account has been suspended."
     )
-    assert "fraud.account_threat_webmail" not in found(from_=WEBMAIL, text=text)
+    # the forwarded block can be fake, so it doesn't clear the sender completely
+    findings = run(fraud, make_email(from_=WEBMAIL, text=text))
+    assert [f.points for f in findings if f.signal == "fraud.account_threat_webmail"] == [10]
 
 
 @pytest.mark.parametrize(
@@ -124,9 +131,9 @@ def test_qr_code_to_a_login():
 
 
 def test_harmless_qr_codes():
-    # the sender's own site
+    # the sender's own site is only a small warning sign
     own = [("code.png", qr_png("https://example.com/login"))]
-    assert "fraud.qr_login" not in found(from_=COMPANY, text=LOGIN, attachments=own)
+    assert found(from_=COMPANY, text=LOGIN, attachments=own) == {"fraud.qr_login_own_site"}
     # an authenticator setup code is not a link
     otp = [("code.png", qr_png("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"))]
     assert found(from_=COMPANY, text=LOGIN, attachments=otp) == set()
@@ -138,3 +145,74 @@ def test_harmless_qr_codes():
 def test_qr_code_that_cannot_be_read_still_counts_a_little():
     broken = [("code.png", b"\x89PNG not really an image")]
     assert "fraud.qr_unreadable" in found(from_=COMPANY, text=LOGIN, attachments=broken)
+
+
+SCAM = "I need you to buy gift cards for a client and send me the codes."
+
+
+def points(**kwargs) -> int:
+    return sum(f.points for f in run(fraud, make_email(from_=COMPANY, **kwargs)))
+
+
+def test_quoted_scam_counts_for_half():
+    assert points(text=SCAM) == 40
+    # a reply to a scam should not be flagged, but > marks must not hide one completely
+    assert points(text=f"That wasn't me, delete it.\n\n> {SCAM}") == 20
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"text": SCAM[:-1] + ", this is not a scam."},
+        {"text": SCAM.replace("gift", "g\u0456ft")},  # Cyrillic letter
+        {"text": SCAM.replace("gift cards", "gift-cards")},
+        {"text": None, "html": f"<p>{SCAM.replace('gift', 'gi<b></b>ft')}</p>"},
+    ],
+)
+def test_common_tricks_do_not_hide_a_scam(kwargs):
+    assert points(**kwargs) == 40
+
+
+def test_a_harmless_qr_code_does_not_hide_an_unreadable_one():
+    files = [("a.png", qr_png("https://example.com/")), ("b.png", b"\x89PNG broken")]
+    assert "fraud.qr_unreadable" in found(from_=COMPANY, text=LOGIN, attachments=files)
+
+
+def test_blackmail():
+    text = "I recorded you through your webcam. Send $900 in bitcoin."
+    assert "fraud.blackmail" in found(from_=COMPANY, text=text)
+    assert found(from_=COMPANY, text="Bitcoin fell 4% today.") == set()
+
+
+def test_fake_renewal_bill():
+    text = "Your antivirus subscription was renewed for $399. Call +1 555 010 0100 to cancel."
+    assert "fraud.fake_renewal" in found(from_=WEBMAIL, text=text)
+    assert "fraud.fake_renewal" not in found(from_=COMPANY, text=text)
+
+
+def test_own_domain_account_threat_adds_up():
+    html = (
+        "<p>Your account has been suspended. Verify your identity or your account will be "
+        "closed.</p><a href='https://secure-login.example/a'>Go</a>"
+    )
+    hits = found(from_="Support <a@secure-login.example>", text=None, html=html)
+    assert {"fraud.account_ultimatum", "fraud.bait_domain"} <= hits
+
+
+def test_only_the_site_name_of_a_link_is_saved():
+    image = [("code.png", qr_png("https://evil.example/login?token=SECRET"))]
+    findings = run(fraud, make_email(from_=COMPANY, text=LOGIN, attachments=image))
+    assert "SECRET" not in str(findings)
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["if you ", "our new iban ", "buy ", "scan ", "> ", "send me ", "please wire ", "my bank ",
+     "bitcoin i recorded you ", "gift card ", "call 1 ", "\n", "a", "payment 1,", "-1 ("],
+)  # fmt: skip
+def test_repeated_words_do_not_freeze_the_scanner(words):
+    text = words * (200_000 // len(words))
+    start = time.monotonic()
+    asyncio.run(analyze_email(make_email(text=text), Settings(secrets=Secrets(_env_file=None))))
+    # it takes well under a second, the rest is room for a slow test computer
+    assert time.monotonic() - start < 5

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
 from phishanalyzer.parsing.forwarded import parse_forwarded
-from phishanalyzer.parsing.qr import as_link, can_hold_qr, qr_texts
+from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
 from phishanalyzer.parsing.urls import extract_urls, html_to_text, images_in_html
 
@@ -51,20 +51,19 @@ def _addr(value: str | None) -> str | None:
     return parseaddr(value)[1].strip("<>").lower() or None
 
 
-# Most emails have a few images. Past this many, the rest are skipped to keep scans fast.
-_MAX_PICTURES = 15
-
-
 def _read_qr_codes(email: Email, pictures: list[bytes]) -> None:
     """Save the text of each QR code, and add its link so every link check sees it."""
+    reader = QrReader()
+    for data in pictures:
+        reader.read(data)
+    email.qr_codes = reader.texts
+    email.qr_skipped = reader.skipped
     known = {u.url for u in email.urls}
-    for data in pictures[:_MAX_PICTURES]:
-        for text in qr_texts(data):
-            email.qr_codes.append(text)
-            link = as_link(text)
-            if link and link not in known:
-                known.add(link)
-                email.urls.append(Url(url=link, source="qr"))
+    for text in reader.texts:
+        link = as_link(text)
+        if link and link not in known:
+            known.add(link)
+            email.urls.append(Url(url=link, source="qr"))
 
 
 def parse_message(raw: bytes, provider_id: str | None = None) -> Email:

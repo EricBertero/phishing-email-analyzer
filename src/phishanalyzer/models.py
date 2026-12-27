@@ -91,6 +91,8 @@ class Email(BaseModel):
     # Text of every QR code in the images and PDFs. Never saved, because the setup codes for
     # authenticator apps contain a secret.
     qr_codes: list[str] = Field(default_factory=list, exclude=True, repr=False)
+    # True when an image or PDF couldn't be fully checked for QR codes.
+    qr_skipped: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 
