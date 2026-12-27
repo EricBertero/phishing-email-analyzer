@@ -19,6 +19,23 @@ DNS: [PSBL](https://psbl.org/howto/), which lists servers that recently mailed a
 Its site says "Anybody is free to use PSBL". It hasn't been tried against the live service yet,
 so run `phish doctor` with it turned on first.
 
+### The computer's own antivirus
+
+On Windows, every attachment is checked by the antivirus that's already installed, through
+[AMSI](https://learn.microsoft.com/en-us/windows/win32/amsi/antimalware-scan-interface-portal), the
+scan service Microsoft made for other apps to use. It's on by default (`intel.antivirus`), free, and
+covers far more than the hash list. A file it calls malware forces Critical.
+
+Tested with Microsoft Defender on GitHub's Windows machine: it flagged the EICAR test file, plain
+and inside a zip, and passed a text file. A 25 MB file took 0.09 seconds. With real-time protection
+off, Windows gives an error, so the verdict is partial. It hasn't been tested with other brands or
+real malware.
+
+- The app keeps the file in memory. The antivirus follows its own settings, and some send
+  suspicious files to their maker. Windows may also show its own alert.
+- `phish doctor` checks it with the EICAR test file.
+- Mac and Linux have no such service, so nothing is checked there.
+
 ### Domain age
 
 Built, but off by default (`intel.domain_age`). It asks the registry that runs `.com`, `.net` and
@@ -44,16 +61,12 @@ measured on real mail yet.
 
 ## Next
 
-1. Ask the customer's own antivirus. Windows has a built-in way for any app to have a file
-   checked by the installed antivirus ([AMSI](https://learn.microsoft.com/en-us/windows/win32/amsi/antimalware-scan-interface-portal)),
-   including Microsoft Defender. It's free and doesn't depend on a hash list. This is the real
-   answer to the malware gap. Backlog item 39.
-2. [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) as a second, weaker
+1. [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) as a second, weaker
    list (MIT). It has 393,281 domains and shares only 16 with CERT Polska, so it adds a lot. It
    also lists 40 of the 100,000 popular sites, such as `bit.ly`, `getpocket.com` and
    `mercadolibre.com.ar`, plus `sites.google.com`. Those have to be filtered out first. It moved to
    `phish.co.za`, which allows about 6 downloads a minute. Backlog item 29.
-3. Get domain age allowed by default (see above), because it's the strongest single sign measured
+2. Get domain age allowed by default (see above), because it's the strongest single sign measured
    so far.
 
 ## Possible later

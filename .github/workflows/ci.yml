@@ -68,18 +68,11 @@ jobs:
           cache-dependency-path: pyproject.toml
       # Install the app with the dev tools
       - run: pip install -e ".[dev]"
-      # Show if the antivirus is on
-      - run: Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled
-        continue-on-error: true
-      # Turn it on, GitHub's machines start with it off
+      # GitHub's machines start with the antivirus off, so turn it on and give it a moment
       - run: |
-          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableArchiveScanning $false -DisableBehaviorMonitoring $false
+          Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableArchiveScanning $false
           Start-Sleep 20
-          Get-MpPreference | Select-Object Disable*, Exclusion*, MAPSReporting | Format-List
-          Get-MpComputerStatus | Format-List
-        continue-on-error: true
-      - run: python tests/probe_amsi.py
-        continue-on-error: true
+      # Check that the real antivirus flags the harmless EICAR test file
       - run: pytest tests/test_antivirus.py
 
   package:
