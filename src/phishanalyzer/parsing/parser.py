@@ -29,18 +29,15 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 
 
 def _decode_text(part: EmailMessage) -> str:
-    content = None
-    with contextlib.suppress(Exception):
-        content = part.get_content()
-    if isinstance(content, str):
-        return content
-    # Unknown or lying charset, or a type Python keeps as bytes: decode leniently instead of
-    # losing the body.
-    payload = part.get_payload(decode=True) or b""
     try:
-        return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-    except (LookupError, ValueError):  # a charset that doesn't exist or can't be used
-        return payload.decode("utf-8", errors="replace")
+        return part.get_content()
+    except Exception:
+        # Unknown or lying charset: decode bytes leniently instead of losing the body.
+        payload = part.get_payload(decode=True) or b""
+        try:
+            return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
 
 
 def _is_attachment(part: EmailMessage, data: bytes) -> bool:
@@ -116,8 +113,10 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         if named:
             continue
         # A part can be both, so a fake file mark in front of a text doesn't hide the text
-        if kind in WEB_PAGES:
+        if kind == "text/html":
             html_parts.append(_decode_text(part))
+        elif kind in WEB_PAGES:  # XHTML, which Python hands over as bytes
+            html_parts.append(payload.decode("utf-8", errors="replace"))
         elif kind == "text/plain" or kind.startswith("multipart/"):  # damaged, but still words
             text_parts.append(_decode_text(part))
     email.text_body = "\n".join(text_parts)
