@@ -245,6 +245,8 @@ def looks_random(label: str) -> bool:
     Real words (in English and Italian) almost never have 6+ consonants in a row;
     "strengths" has 5. `y` counts as a vowel so "rhythms" is not flagged.
     """
+    if label.lower().startswith("xn--"):  # a foreign name in its coded form always looks random
+        return False
     letters = re.sub(r"[^a-z]", "", label.lower())
     if len(letters) < 8:
         return False

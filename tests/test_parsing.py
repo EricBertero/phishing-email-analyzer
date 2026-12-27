@@ -271,3 +271,8 @@ def test_a_link_with_a_million_dots_is_quick():
     start = time.monotonic()
     extract_urls("https://evil.example/" + "." * 1_000_000, "")
     assert time.monotonic() - start < 3
+
+
+def test_a_base_keeps_its_port():
+    html = '<base href="https://user@bad.example:8443/a/"><a href="login">x</a>'
+    assert extract_urls("", html)[0].url == "https://bad.example:8443/a/login"
