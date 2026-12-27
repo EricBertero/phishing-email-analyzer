@@ -14,6 +14,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from phishanalyzer import __version__
 from phishanalyzer.domains import domain_of_address, hostname_of_url, registrable_domain
 from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.reporting import fonts
 from phishanalyzer.reporting.ai_summary import AiSummary
 from phishanalyzer.reporting.redact import defang
 
@@ -155,7 +156,8 @@ SCREEN_FONTS_END = "/* screen-fonts:end */"
 
 def without_screen_fonts(html: str) -> str:
     """Drop the template's web-font block: xhtml2pdf would try to fetch the dashboard's
-    /static URLs, which don't exist on disk. The PDF uses Helvetica instead."""
+    /static URLs, which don't exist on disk. The PDF uses Helvetica instead, plus the
+    fonts from with_extra_fonts()."""
     start = html.find(SCREEN_FONTS_START)
     end = html.find(SCREEN_FONTS_END)
     if start == -1 or end < start:
@@ -163,17 +165,83 @@ def without_screen_fonts(html: str) -> str:
     return html[:start] + html[end + len(SCREEN_FONTS_END) :]
 
 
+MISSING_LETTERS = (
+    '<p class="muted small">Some letters in this email don\'t look right in this PDF, or show '
+    "as a question mark. The HTML report shows them correctly.</p>"
+)
+
+# How much of one piece of text fits in the PDF. A sender can write a name as long as a book,
+# and that would take minutes to draw or not fit on a page.
+MAX_PDF_CHARS = 500
+MAX_PDF_PARAGRAPH = 2000
+CUT = " ... (shortened, the HTML report has all of it)"
+
+
+def shorten_long_text(html: str) -> str:
+    """Cut very long text between two tags. Paragraphs and list items may be longer."""
+
+    def cut(match: re.Match) -> str:
+        tag, name, text = match.groups()
+        limit = MAX_PDF_PARAGRAPH if name in ("p", "li") else MAX_PDF_CHARS
+        if len(text) <= limit:
+            return match.group()
+        # Don't leave half of something like &amp; at the end
+        return tag + re.sub(r"&[^;\s]*$", "", text[:limit]) + CUT
+
+    head, body, rest = html.partition("<body>")
+    return head + body + re.sub(r"(<(/?\w+)[^>]*>)([^<]+)", cut, rest)
+
+
+def with_extra_fonts(html: str) -> tuple[str, list[Path]]:
+    """Add the fonts this report needs for letters that Helvetica doesn't have."""
+    html, extra_fonts, some_wrong = fonts.prepare(html)
+    html = shorten_long_text(html)
+    if some_wrong:
+        # Email text is escaped, so the first real <h1> is the one from our template
+        html = html.replace("<h1>", MISSING_LETTERS + "<h1>", 1)
+    paths = []
+    if extra_fonts:
+        names = []
+        css = ""
+        for font in extra_fonts:
+            name = f"extra-{font.path.stem.lower()}"
+            names.append(f'"{name}"')
+            for path, weight in ((font.path, "normal"), (font.bold, "bold")):
+                if path:
+                    paths.append(path)
+                    css += f'@font-face {{ font-family: "{name}"; font-weight: {weight}; '
+                    css += f'src: url("{path.as_uri()}"); }}\n'
+        extra = ", ".join(names)
+        # Each letter uses the first font in the list that has it
+        css += f"body {{ font-family: Helvetica, {extra}; }}\n"
+        css += f".mono {{ font-family: Courier, {extra}; }}\n"
+        html = html.replace("</style>", css + "</style>", 1)
+    return html, paths
+
+
 def render_pdf(html: str) -> bytes:
     import logging
 
-    from xhtml2pdf import pisa  # heavy import, only when a PDF is wanted
+    # heavy imports, only when a PDF is wanted
+    from xhtml2pdf import pisa
+    from xhtml2pdf.config.resources import ResourceAccessPolicy
 
     # xhtml2pdf warns about every CSS property it can't render (the browser-only ones
     # in the shared template); that is expected and just noise in the CLI.
     logging.getLogger("xhtml2pdf").setLevel(logging.ERROR)
 
     buffer = io.BytesIO()
-    result = pisa.CreatePDF(without_screen_fonts(html), dest=buffer, encoding="utf-8")
+    html, paths = with_extra_fonts(without_screen_fonts(html))
+    # The report holds text from an attacker, so it may only read our fonts and never go online
+    policy = ResourceAccessPolicy(
+        allow_remote=False,
+        base_dir=None,
+        extra_roots=tuple(path.resolve() for path in paths),
+        # Give up on a PDF that takes too long. The HTML report is still there.
+        max_render_seconds=20,
+        max_document_bytes=5_000_000,
+    )
+    result = pisa.CreatePDF(html, dest=buffer, encoding="utf-8", resource_policy=policy)
     if result.err:
         raise RuntimeError(f"PDF rendering failed ({result.err} errors)")
     return buffer.getvalue()

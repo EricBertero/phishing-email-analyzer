@@ -15,14 +15,13 @@ from typing import Any
 from phishanalyzer.analyzers.attachments import DANGEROUS_EXTENSIONS
 from phishanalyzer.domains import hostname_of_url, is_webmail
 from phishanalyzer.models import Level
+from phishanalyzer.results import counted, result_of
 from phishanalyzer.storage import ScannedEmail
 
 # Longest piece of an email we show in one row, so a huge name can't fill the page
 MAX_VALUE = 120
 # Findings worth fewer points than this stay in the technical details
 MIN_POINTS = 10
-# One finding worth this much is enough to say "Be careful", even if the total score is low
-SERIOUS_POINTS = 20
 # Most rows and most links we list, so an email with thousands of files can't bury the advice
 MAX_ROWS = 10
 MAX_LINKS = 5
@@ -204,6 +203,9 @@ PLAIN: dict[str, tuple[str, str]] = {
     "history.first_time_sender": (SENDER, "You haven't had email from this address before."),
     "headers.unclear_sender": (SENDER, "The email doesn't clearly say who sent it."),
     "content.urgency": (MESSAGE, "It rushes you to act."),
+    "urls.imitates_brand": (LINK, "The address is made to look like a well known company's."),
+    "urls.knows_reader": (LINK, "It already has your email address in it, like many fake logins."),
+    "urls.suspicious_tld": (LINK, "The address ends in a way scammers often use."),
     "urls.shortener": (LINK, "A short link hides where it really goes."),
     "headers.suspicious_tld": (SENDER, "The address ends in a way scammers often use."),
     "headers.missing_message_id": (SENDER, "It's missing information that normal email has."),
@@ -218,6 +220,45 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "This mailbox doesn't know the sender yet, and they want something risky from you.",
     ),
+    # signs about mailboxes, files and favours
+    "fraud.mail_password": (LINK, "It wants your email password on another page."),
+    "fraud.mailbox_problem": (MESSAGE, "It says your mailbox has a problem only a link can fix."),
+    "fraud.meeting_install": (MESSAGE, "It wants you to install something to join a meeting."),
+    "fraud.open_web_page": (FILE, "It wants you to open a web page sent as a file."),
+    "fraud.enable_content": (
+        FILE,
+        "It wants you to turn on content or macros, which is how files install viruses.",
+    ),
+    "fraud.file_password": (
+        FILE,
+        "The file is locked and the password is in the email, so scanners can't look inside.",
+    ),
+    "fraud.asks_code": (MESSAGE, "It asks for a code sent to your phone. Never give that out."),
+    "fraud.bank_callback": (MESSAGE, "It warns about a payment and gives you a number to call."),
+    "fraud.order_on_credit": (MESSAGE, "A buyer you don't know wants goods now and pays later."),
+    "fraud.odd_payment": (MESSAGE, "It wants a fee paid in a way you can't trace or get back."),
+    "fraud.shared_document": (MESSAGE, "It shares a document through a site we don't know."),
+    "fraud.person_in_a_hurry": (
+        MESSAGE,
+        "A free email address asks for a favour or money and says you can't reach them as usual.",
+    ),
+    "fraud.odd_link_domain": (
+        LINK,
+        "The link goes to an unknown site with a made-up sounding name.",
+    ),
+    "fraud.foreign_sign_in": (
+        LINK,
+        "It opens a sign-in page on a site that isn't the sender's or a company we know.",
+    ),
+    "fraud.sender_name_in_link": (
+        LINK,
+        "The site has the sender's name in its address but belongs to someone else.",
+    ),
+    "fraud.hacked_site": (LINK, "The page sits in an odd corner of a site that may be hacked."),
+    "fraud.card_failed": (MESSAGE, "It says a payment or card failed, to make you log in."),
+    "fraud.security_alert": (MESSAGE, "It's a security warning that wants you to act."),
+    "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
+    "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
@@ -228,6 +269,7 @@ PROGRAMS = {
     "attachments.dangerous_type",
     "attachments.archive_dangerous",
     "attachments.malware_list",
+    "fraud.enable_content",
 }
 # Findings that mean the message wants money
 MONEY = {
@@ -242,6 +284,8 @@ MONEY = {
     "fraud.overpayment",
     "fraud.gift_card_payment",
     "fraud.false_registry",
+    "fraud.odd_payment",
+    "fraud.bank_callback",
 }
 
 # Signs that it's a scam for sure enough that asking the sender would be a mistake,
@@ -251,6 +295,10 @@ KNOWN_SCAMS = {
     "fraud.blackmail",
     "fraud.fake_renewal",
     "fraud.qr_login",
+    # no real company or friend needs these, so asking the sender only helps the scammer
+    "fraud.asks_code",
+    "fraud.odd_payment",
+    "fraud.bank_callback",
     "urls.phishing_list",
     "urls.urlhaus_online",
     "urls.urlhaus_known",
@@ -298,6 +346,36 @@ class Explanation:
     first_sender: str = ""
     # True when the email has a risky file, so the page asks if it was opened
     has_file: bool = False
+    # "Likely phishing" or "Likely spam", or empty when we can't or needn't say
+    threat: str = ""
+    threat_text: str = ""
+
+
+# The short label for each kind of bad email, and what it means
+THREATS = {
+    "phishing": (
+        "Likely phishing",
+        "It seems to be after a login, money or card details, or wants you to open "
+        "something harmful.",
+    ),
+    "spam": ("Likely spam", "It seems to be unwanted advertising."),
+    "unsure": ("Spam or phishing", "It looks bad, but the signs don't say which of the two."),
+}
+
+
+def _threat(row: ScannedEmail) -> tuple[str, str]:
+    # an email that couldn't be checked has nothing to go on
+    if row.level is None:
+        return "", ""
+    try:
+        kind = row.verdict().kind
+    except ValueError:
+        # a row saved by an older version might not load, so just leave the label off
+        return "", ""
+    # "just advertising" would sound reassuring next to "Dangerous" or a check that failed
+    if str(kind) == "spam" and (row.partial or Level(row.level).rank >= Level.HIGH.rank):
+        return "", ""
+    return THREATS.get(str(kind), ("", ""))
 
 
 def clean(value: Any, keep_end: bool = False, limit: int = MAX_VALUE) -> str:
@@ -349,6 +427,8 @@ def _link_value(evidence: dict[str, Any]) -> str:
     for url in _items(evidence.get("urls")):
         found.append(_host(url.get("url") if isinstance(url, dict) else url))
     found.append(_host(evidence.get("url")))
+    # one check saves just the site name
+    found.append(evidence.get("host"))
     for host in [*_items(evidence.get("hosts")), evidence.get("domain")]:
         found.append(host.get("host") if isinstance(host, dict) else host)
     # Clean them, then remove empty ones and repeats without changing the order
@@ -444,7 +524,7 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
     # These two have their own headline, because the thing to avoid isn't just a click
     if "fraud.blackmail" in signals:
         return "Don't pay, and don't reply", has_file
-    if "fraud.fake_renewal" in signals:
+    if signals & {"fraud.fake_renewal", "fraud.bank_callback"}:
         return "Don't pay, and don't call their number", has_file
     # Say both, or a reader might think the code is still fine to scan
     if has_code and (has_link or has_file):
@@ -464,6 +544,13 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
 
 def explain(row: ScannedEmail) -> Explanation:
     """Build everything the email page says about one email."""
+    x = _explain(row)
+    x.threat, x.threat_text = _threat(row)
+    return x
+
+
+def _explain(row: ScannedEmail) -> Explanation:
+    """The verdict, advice and evidence, without the spam or phishing label."""
     # No level means the analyzer failed on this email, so nothing is known about it
     if row.level is None:
         return Explanation(
@@ -478,23 +565,15 @@ def explain(row: ScannedEmail) -> Explanation:
             [],
         )
 
-    findings = [
-        f
-        for f in row.findings
-        if f.get("force_critical") or (f.get("points", 0) > 0 and not f.get("unavailable"))
-    ]
+    findings = counted(row.findings)
     # Emails someone forwarded have two senders: the forwarder and the person who wrote it
     forward = next((f for f in row.findings if f.get("signal") == "headers.forwarded"), None)
     evidence = forward.get("evidence") if forward else None
     first = clean((evidence or {}).get("original_from"), keep_end=True)
 
-    level = Level(row.level)
-    serious = any(f.get("force_critical") or f.get("points", 0) >= SERIOUS_POINTS for f in findings)
-    # A low score is only "fine" when no single finding is serious. A program hidden in a zip
-    # scores low when everything else about the email looks normal
-    if level.rank <= Level.LOW.rank and not serious:
-        # A check that didn't run must never make an email look safe
-        if row.partial:
+    result = result_of(row.level, row.partial, row.findings)
+    if result in ("unchecked", "fine"):
+        if result == "unchecked":
             return Explanation(
                 "unchecked",
                 "Not fully checked",
@@ -518,7 +597,7 @@ def explain(row: ScannedEmail) -> Explanation:
     # Weak signs stay in the details, unless weak signs are all there is
     strong = [f for f in findings if f.get("force_critical") or f.get("points", 0) >= MIN_POINTS]
     shown = strong or findings
-    danger = level.rank >= Level.HIGH.rank
+    danger = Level(row.level).rank >= Level.HIGH.rank
     title, has_file = _title(shown, danger)
     rows = _collect(shown, row, forward is not None)
     if danger:

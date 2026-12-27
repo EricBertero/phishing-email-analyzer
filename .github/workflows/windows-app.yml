@@ -13,17 +13,20 @@ on:
   pull_request:
     paths:
       - packaging/**
+      - requirements.txt
       - src/**
       - pyproject.toml
       - .github/workflows/windows-app.yml
+  # release.yml uses this too, so a release has the same tested installer
+  workflow_call:
 
 # The job only needs to read the code
 permissions:
   contents: read
 
-# If I push again, cancel the older run
+# If I push again, cancel the older run. A release gets its own number, so it's never cancelled.
 concurrency:
-  group: windows-app-${{ github.ref }}
+  group: windows-app-${{ github.workflow == 'Release' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,11 +43,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: packaging/requirements-windows.txt
+          cache-dependency-path: requirements.txt
       # Install the app and the packing tool
       # Exact versions with checksums, because all of this ends up on the user's computer
       - run: |
-          pip install --require-hashes -r packaging/requirements-windows.txt
+          pip install --require-hashes -r requirements.txt
           pip install --no-deps --no-build-isolation -e .
       # GitHub's machines start with the antivirus off, so turn it on and give it a moment
       - run: |

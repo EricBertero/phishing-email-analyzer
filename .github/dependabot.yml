@@ -8,7 +8,7 @@ version: 2
 updates:
   # Python libraries, all in one pull request so there's less to review
   - package-ecosystem: pip
-    directory: /
+    directories: [/, /packaging]
     schedule:
       interval: weekly
     groups:

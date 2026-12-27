@@ -28,7 +28,8 @@ from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
-from phishanalyzer.storage import JobStatus, Store
+from phishanalyzer.storage import JobStatus, ScannedEmail, Store
+from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
@@ -37,7 +38,8 @@ from phishanalyzer.web.security import (
     csrf_ok,
     new_csrf_token,
 )
-from phishanalyzer.web.setup import MailboxSetup
+from phishanalyzer.web.sender_checks import sender_checks
+from phishanalyzer.web.setup import MailboxSetup, save_choices
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +55,8 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
+    "saved": ("ok", "Saved."),
+    "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
@@ -152,12 +156,20 @@ def create_app(services: Services) -> FastAPI:
         levels=[lv.value for lv in Level],
     )
     store = services.store
+    # from the source code, git does the updating
+    updates = UpdateCheck() if is_installed_app() and services.settings.check_updates else None
+    if updates:
+        updates.newest()  # ask now, so the answer is there when Home opens
     if services.setup is not None:
         # if watching stops, forget the scanner so the pages stop saying "Watching"
         def stopped() -> None:
             services.scanner, services.watching = None, False
 
         services.setup.on_stopped = stopped
+        # from the sign-in on, hide what an earlier account left behind
+        services.setup.on_signed_in = store.set_current_mailbox
+        if services.setup.state == "signed_in":
+            store.set_current_mailbox(services.setup.provider.mailbox())
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
@@ -169,13 +181,29 @@ def create_app(services: Services) -> FastAPI:
                 "notice": notice,
                 "has_mailbox": services.scanner is not None,
                 "mailbox_name": services.scanner.provider.name.title() if services.scanner else "",
-                "awaiting": store.count_jobs(JobStatus.AWAITING_APPROVAL),
+                "awaiting": store.count_jobs(JobStatus.AWAITING_APPROVAL, shown_mailbox()),
                 **context,
             },
         )
 
     def back(path: str, notice: str) -> RedirectResponse:
         return RedirectResponse(f"{path}?{urlencode({'notice': notice})}", status_code=303)
+
+    def shown_mailbox() -> str | None:
+        """Only this mailbox's emails are shown, so changing the account doesn't mix them.
+
+        Without a sign-in it's the last one that had one. None before the first one.
+        """
+        return services.scanner.mailbox if services.scanner else store.current_mailbox()
+
+    def is_shown(provider: str) -> bool:
+        return shown_mailbox() in (None, provider) or provider == "upload"
+
+    def find_email(row_id: int) -> ScannedEmail:
+        row = store.get_row_by_id(row_id)
+        if row is None or not is_shown(row.provider):
+            raise HTTPException(404, "No such email")
+        return row
 
     def upload_mode() -> str:
         # the installed app has no scanner, so it must not offer to send a file
@@ -198,7 +226,9 @@ def create_app(services: Services) -> FastAPI:
             request,
             "home.html",
             nav="home",
-            h=build_home(store),
+            h=build_home(store, mailbox=shown_mailbox()),
+            new_version=updates.newest() if updates else None,
+            download_page=DOWNLOAD_PAGE,
             # Show a way back to setup if the mailbox isn't connected
             needs_setup=first_run,
             watching=services.watching,
@@ -240,6 +270,43 @@ def create_app(services: Services) -> FastAPI:
         services.scanner, services.watching = scanner, True
         return back("/", "watching")
 
+    def setting_up() -> bool:
+        # saving settings halfway through setup would skip the "Start checking" step
+        return services.setup is not None and services.setup.state != "watching"
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        return page(
+            request,
+            "settings.html",
+            nav="settings",
+            quarantine=services.settings.quarantine_critical,
+            watching=services.watching,
+        )
+
+    @app.post("/settings")
+    def settings_save(
+        dangerous: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None
+    ):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if dangerous not in ("move", "label"):
+            raise HTTPException(400, "Unknown choice")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        before = services.settings.quarantine_critical
+        # the checker reads this same object, so it takes effect right away
+        services.settings.quarantine_critical = dangerous == "move"
+        try:
+            save_choices(services.settings)
+        except OSError:
+            # don't pretend it changed if it would be forgotten at the next start
+            services.settings.quarantine_critical = before
+            return back("/settings", "not-saved")
+        return back("/settings", "saved")
+
     @app.get("/emails", response_class=HTMLResponse)
     def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
         # Anything that isn't a known verdict means "show all"
@@ -248,15 +315,15 @@ def create_app(services: Services) -> FastAPI:
         p = min(max(1, p), 100_000)
         q = q[:200] if q else q
         start = (p - 1) * PAGE_SIZE
-        if show:
-            # The verdict depends on the findings, so read every match and filter here
-            found, _ = store.search(None, q, offset=0, limit=None)
-            matches = [item for row in found if (item := make_item(row)).x.kind == show]
-            total, items = len(matches), matches[start : start + PAGE_SIZE]
-        else:
-            # No filter, so the database can do the paging
-            rows, total = store.search(None, q, offset=start, limit=PAGE_SIZE)
-            items = [make_item(row) for row in rows]
+        rows, total = store.search(
+            None,
+            q,
+            offset=start,
+            limit=PAGE_SIZE,
+            mailbox=shown_mailbox(),
+            result=show or None,
+        )
+        items = [make_item(row) for row in rows]
         pages = max(1, -(-total // PAGE_SIZE))
 
         def link(**changes) -> str:
@@ -282,11 +349,10 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/emails/{row_id}", response_class=HTMLResponse)
     def email_detail(request: Request, row_id: int):
-        row = store.get_row_by_id(row_id)
-        if row is None:
-            raise HTTPException(404, "No such email")
+        row = find_email(row_id)
         scored = [f for f in row.findings if f.get("points", 0) > 0 or f.get("force_critical")]
-        other = [f for f in row.findings if f not in scored]
+        # the raw sender results have their own card, so leave them out of this list
+        other = [f for f in row.findings if f not in scored and f.get("signal") != "auth.checks"]
         return page(
             request,
             "email.html",
@@ -296,6 +362,7 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
+            auth_checks=sender_checks(row.findings),
             scan_allowed=upload_mode() != "never",
             scored=scored,
             other=other,
@@ -306,9 +373,7 @@ def create_app(services: Services) -> FastAPI:
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
-        row = store.get_row_by_id(row_id)
-        if row is None:
-            raise HTTPException(404, "No such email")
+        row = find_email(row_id)
         if row.provider == "upload":
             return "no-raw"
         scanner = services.scanner
@@ -356,9 +421,7 @@ def create_app(services: Services) -> FastAPI:
     async def restore(row_id: int, csrf: Annotated[str | None, Form()] = None):
         if not check_csrf(csrf):
             return back(f"/emails/{row_id}", "bad-csrf")
-        row = store.get_row_by_id(row_id)
-        if row is None:
-            raise HTTPException(404, "No such email")
+        row = find_email(row_id)
         scanner = services.scanner
         if scanner is None:
             return back(f"/emails/{row_id}", "no-mailbox")
@@ -407,7 +470,7 @@ def create_app(services: Services) -> FastAPI:
             if show == "all"
             else (JobStatus.AWAITING_APPROVAL, JobStatus.PENDING, JobStatus.SUBMITTED)
         )
-        jobs = store.jobs(statuses=statuses, limit=200)
+        jobs = store.jobs(statuses=statuses, limit=200, mailbox=shown_mailbox())
         rows = {(j.provider, j.provider_id): store.get_row(j.provider, j.provider_id) for j in jobs}
         return page(
             request,
@@ -435,7 +498,9 @@ def create_app(services: Services) -> FastAPI:
         # hiding the button isn't enough, an old open page could still send this
         if action == "approve" and upload_mode() == "never":
             return back(target, "uploads-off")
-        count = store.decide_jobs(action == "approve", None if job_id is None else [job_id])
+        count = store.decide_jobs(
+            action == "approve", None if job_id is None else [job_id], shown_mailbox()
+        )
         if count == 0:
             return back(target, "none")
         return back(target, "approved" if action == "approve" else "rejected")
@@ -486,6 +551,8 @@ def create_app(services: Services) -> FastAPI:
 
     def _report_file(report_id: int, pdf: bool) -> Path:
         report = store.get_report_by_id(report_id)
+        if report and not is_shown(report.provider):
+            report = None
         raw_path = (report.pdf_path if pdf else report.html_path) if report else None
         if not raw_path:
             raise HTTPException(404, "No such report")

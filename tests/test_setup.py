@@ -8,11 +8,13 @@
 import time
 
 import pytest
+from conftest import make_email
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 from phishanalyzer import cli
 from phishanalyzer.config import MailboxKind
+from phishanalyzer.models import Level, Verdict
 from phishanalyzer.providers import AuthRequired
 from phishanalyzer.storage import Store
 from phishanalyzer.web.app import Services, create_app
@@ -28,9 +30,13 @@ class FakeProvider:
     def account(self):
         return "me@example.com"
 
+    def mailbox(self):
+        return "gmail:me@example.com"
+
 
 class FakeScanner:
     # stands in for the real watcher, which would loop forever
+    mailbox = "gmail:me@example.com"
     provider = type("Named", (), {"name": "gmail"})()
 
     async def run_forever(self, stop):
@@ -60,6 +66,29 @@ def wait_for(setup, state):
             return
         time.sleep(0.01)
     raise AssertionError(f"still {setup.state}")
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_emails_of_an_earlier_account_disappear_at_the_sign_in(make, settings, restarted):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    store = services.store
+    email = make_email(subject="Salary talks")
+    email.provider_id = "m1"
+    row = store.save_result(
+        "outlook:boss@example.com", email, Verdict(score=0, level=Level.CLEAN, findings=[])
+    )
+    store.set_current_mailbox("outlook:boss@example.com")
+    if restarted:
+        # they closed the app between the two steps
+        setup.resume(FakeProvider())
+        client = TestClient(create_app(services), base_url="http://127.0.0.1:8000")
+    else:
+        assert client.get(f"/emails/{row.id}").status_code == 200
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
+        wait_for(setup, "signed_in")
+    assert client.get(f"/emails/{row.id}").status_code == 404
+    assert "Salary" not in client.get("/emails").text
 
 
 def test_first_run_opens_the_setup_screen(make):
@@ -213,3 +242,28 @@ def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
     monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(1))
     assert CliRunner().invoke(cli.app, ["run"]).exit_code == 0
     assert waited == [1] and served == [1]
+
+
+def test_dangerous_email_choice_can_be_changed_later(make, settings):
+    _, services, client = make(lambda s, interactive: FakeProvider())
+    services.setup = None
+    client.post("/settings", data={"dangerous": "label", "csrf": services.csrf_token})
+    assert settings.quarantine_critical is False
+    client.post("/settings", data={"dangerous": "move", "csrf": services.csrf_token})
+    assert settings.quarantine_critical is True
+    assert 'value="move" checked' in client.get("/settings").text
+    # without the form token nothing changes
+    client.post("/settings", data={"dangerous": "label", "csrf": "wrong"})
+    assert settings.quarantine_critical is True
+
+
+def test_settings_cannot_skip_the_rest_of_setup(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    token = services.csrf_token
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+    wait_for(setup, "signed_in")
+    post = client.post(
+        "/settings", data={"dangerous": "move", "csrf": token}, follow_redirects=False
+    )
+    assert post.headers["location"] == "/setup" and is_half_done(settings)

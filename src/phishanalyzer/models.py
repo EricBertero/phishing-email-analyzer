@@ -47,7 +47,10 @@ class Url(BaseModel):
     display_text: str | None = None
     # Words on later copies of the same link
     other_texts: list[str] = Field(default_factory=list)
-    source: str = "text"  # "text" | "html" (link href) | "form" (form action) | "qr"
+    # "text" | "html" (link href) | "form" (form action) | "qr" | "inside" (part of another link)
+    source: str = "text"
+    # The link as the email has it, when a security product had rewritten it
+    wrapped: str | None = None
 
 
 class ReceivedHop(BaseModel):
@@ -95,6 +98,8 @@ class Email(BaseModel):
     qr_codes: list[str] = Field(default_factory=list, exclude=True, repr=False)
     # True when an image or PDF couldn't be fully checked for QR codes.
     qr_skipped: bool = False
+    # True when a link had more links inside than we look at.
+    links_skipped: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 
@@ -124,9 +129,31 @@ class Finding(BaseModel):
     unavailable: bool = False
 
 
+class Kind(StrEnum):
+    """What a bad email most likely is. It never changes the score."""
+
+    PHISHING = "phishing"  # after a login, money, card details or an opened file
+    SPAM = "spam"  # unwanted advertising
+    UNSURE = "unsure"  # it looks bad, but the signs don't say which
+
+
 class Verdict(BaseModel):
     score: int  # 0-100
     level: Level
     findings: list[Finding]
     # True when some checks were unavailable, so the email should be re-checked later.
     partial: bool = False
+
+    @property
+    def kind(self) -> Kind | None:
+        """Likely phishing or spam, or None when the email looks fine."""
+        from phishanalyzer.kinds import kind_of
+
+        return kind_of(self.findings, self.level)
+
+    @property
+    def kind_reasons(self) -> list[str]:
+        """The signals behind the kind, strongest first."""
+        from phishanalyzer.kinds import reasons_for
+
+        return reasons_for(self.findings, self.kind)

@@ -6,6 +6,7 @@ Datetimes are timezone-aware UTC.
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -15,6 +16,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Column,
+    Index,
     Row,
     UniqueConstraint,
     and_,
@@ -34,6 +36,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 from phishanalyzer.config import NON_COMMERCIAL_SIGNALS, is_installed_app
 from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Finding, Level, Verdict
+from phishanalyzer.results import RESULTS, result_of
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +58,10 @@ def _to_utc(value: datetime | None) -> datetime | None:
 
 class ScannedEmail(SQLModel, table=True):
     __tablename__ = "scanned_emails"
-    __table_args__ = (UniqueConstraint("provider", "provider_id"),)
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_id"),
+        Index("ix_scanned_emails_result_scanned_at", "result", "scanned_at"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     provider: str = Field(index=True)
@@ -79,6 +85,9 @@ class ScannedEmail(SQLModel, table=True):
     restored: bool = False
     # True once we really asked the mailbox to move it out of the inbox
     quarantined: bool = False
+    # Dangerous, careful, not checked or fine, so lists can filter and count without reading the
+    # findings of every email. Empty means not worked out yet, see Store._fill_results
+    result: str | None = None
 
     def verdict(self) -> Verdict:
         """The saved verdict. Only for emails that could be checked."""
@@ -88,6 +97,16 @@ class ScannedEmail(SQLModel, table=True):
             findings=[Finding.model_validate(f) for f in self.findings],
             partial=self.partial,
         )
+
+
+# Empties the saved result whenever a verdict changes, so it can never be out of date. It lives
+# in the database, so it also works when an older copy of the app is still running.
+_TRIGGER = "scanned_emails_verdict_changed"
+_CREATE_TRIGGER = """
+CREATE TRIGGER scanned_emails_verdict_changed
+AFTER UPDATE OF level, partial, findings ON scanned_emails
+BEGIN UPDATE scanned_emails SET result = NULL WHERE id = NEW.id; END
+"""
 
 
 class Sighting(SQLModel, table=True):
@@ -115,6 +134,15 @@ class PollState(SQLModel, table=True):
     provider: str = Field(primary_key=True)
     cursor: str
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class AppState(SQLModel, table=True):
+    """Small things the app has to remember, one per row."""
+
+    __tablename__ = "app_state"
+
+    key: str = Field(primary_key=True)
+    value: str
 
 
 class JobStatus(StrEnum):
@@ -265,6 +293,9 @@ def _missing_parts(conn) -> list[str]:
             for index in sorted(table.indexes, key=lambda index: index.name)
             if index.name not in indexes
         ]
+    trigger = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?"
+    if not conn.exec_driver_sql(trigger, (_TRIGGER,)).scalar():
+        statements.append(_CREATE_TRIGGER)
     return statements
 
 
@@ -326,6 +357,14 @@ def _fill_sightings(conn) -> None:
     found = [sighting.model_dump() for sighting in found if sighting]
     if found:
         conn.execute(insert(Sighting.__table__), found)
+
+
+def _shown(provider, mailbox: str | None) -> list:
+    """The condition for what one mailbox's owner sees: its emails and uploaded files.
+
+    Without a mailbox, everything is shown.
+    """
+    return [] if mailbox is None else [provider.in_((mailbox, "upload"))]
 
 
 def _sighting(row: ScannedEmail | Row) -> Sighting | None:
@@ -422,6 +461,32 @@ class Store:
         return SqlIntelCache(self.engine)
 
     # --- cursor -------------------------------------------------------------------------
+    def set_current_mailbox(self, mailbox: str) -> None:
+        """Remember who is signed in, so the dashboard shows only their emails."""
+        with Session(self.engine) as s:
+            s.merge(AppState(key="mailbox", value=mailbox))
+            s.commit()
+
+    def current_mailbox(self) -> str | None:
+        """The mailbox that was signed in last, or None before the first one."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, "mailbox")
+            return state.value if state else None
+
+    def failed_tries(self, mailbox: str) -> dict[str, int]:
+        """How often each new email could not be downloaded so far."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, f"tries:{mailbox}")
+        try:
+            return {str(name): int(tries) for name, tries in json.loads(state.value).items()}
+        except (ValueError, TypeError, AttributeError):
+            return {}  # nothing saved, or damaged. Counting starts again
+
+    def save_failed_tries(self, mailbox: str, tries: dict[str, int]) -> None:
+        with Session(self.engine) as s:
+            s.merge(AppState(key=f"tries:{mailbox}", value=json.dumps(tries)))
+            s.commit()
+
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider)
@@ -588,8 +653,10 @@ class Store:
             ScannedEmail.partial == True,  # noqa: E712 (SQL expression)
             ScannedEmail.rechecks < max_rechecks,
             ScannedEmail.scanned_at <= now - min_age,
+            ScannedEmail.scanned_at >= now - max_age,
         )
-        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all
+        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all.
+        # These never get too old, because the computer can be off for a week in between
         failed = [
             and_(
                 ScannedEmail.level == None,  # noqa: E711
@@ -604,7 +671,6 @@ class Store:
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
                 .where(or_(partial, *failed))
-                .where(ScannedEmail.scanned_at >= now - max_age)
                 .order_by(ScannedEmail.id)
                 .limit(limit)
             )
@@ -716,9 +782,11 @@ class Store:
         statuses: tuple[JobStatus, ...] | None = None,
         limit: int = 100,
         only_unapplied: bool = False,
+        mailbox: str | None = None,
     ) -> list[SandboxJob]:
         with Session(self.engine) as s:
             query = select(SandboxJob).order_by(SandboxJob.id).limit(limit)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             if provider:
                 query = query.where(SandboxJob.provider == provider)
             if statuses:
@@ -739,10 +807,13 @@ class Store:
             s.refresh(job)
             return job
 
-    def decide_jobs(self, approve: bool, job_ids: list[int] | None = None) -> int:
+    def decide_jobs(
+        self, approve: bool, job_ids: list[int] | None = None, mailbox: str | None = None
+    ) -> int:
         """Approve or reject jobs awaiting approval (all of them when `job_ids` is None)."""
         with Session(self.engine) as s:
             query = select(SandboxJob).where(SandboxJob.status == JobStatus.AWAITING_APPROVAL)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             if job_ids is not None:
                 query = query.where(SandboxJob.id.in_(job_ids))  # type: ignore[union-attr]
             jobs = list(s.exec(query))
@@ -804,11 +875,19 @@ class Store:
         query: str | None = None,
         offset: int = 0,
         limit: int | None = 50,
+        mailbox: str | None = None,
+        result: str | None = None,
+        since: datetime | None = None,
     ) -> tuple[list[ScannedEmail], int]:
-        """Newest first, filtered by level and a substring of subject/sender. (rows, total)"""
-        conditions = []
+        """Newest first. Returns the rows of one page and how many match in total."""
+        conditions = _shown(ScannedEmail.provider, mailbox)
         if level is not None:
             conditions.append(ScannedEmail.level == level)
+        if result is not None:
+            self._fill_results()
+            conditions.append(self._has_result(result))
+        if since is not None:
+            conditions.append(ScannedEmail.scanned_at >= since)
         if query:
             like = f"%{query.strip()}%"
             conditions.append(
@@ -829,10 +908,56 @@ class Store:
             ).all()
             return list(rows), int(total)
 
-    def rows_since(self, since: datetime) -> list[ScannedEmail]:
+    def count_results(self, since: datetime, mailbox: str | None = None) -> dict[str, int]:
+        """How many emails since then are dangerous, careful, not checked and fine."""
+        self._fill_results()
         with Session(self.engine) as s:
-            query = select(ScannedEmail).where(ScannedEmail.scanned_at >= since)
-            return list(s.exec(query))
+            query = (
+                select(ScannedEmail.result, func.count())
+                .where(ScannedEmail.scanned_at >= since, *_shown(ScannedEmail.provider, mailbox))
+                .group_by(ScannedEmail.result)
+            )
+            counts = dict.fromkeys(RESULTS, 0)
+            for result, number in s.exec(query):
+                counts[result or "unchecked"] += number  # empty if it changed just now
+            return counts
+
+    @staticmethod
+    def _has_result(result: str):
+        """The condition for one result. An email without one yet counts as not checked."""
+        same = ScannedEmail.result == result
+        return or_(same, ScannedEmail.result.is_(None)) if result == "unchecked" else same  # type: ignore[union-attr]
+
+    def _fill_results(self) -> None:
+        """Work out the result of every email that is new or whose verdict changed."""
+        # Read the findings as plain bytes, because one damaged row would stop the normal way
+        read = text(
+            "SELECT id, level, partial, CAST(findings AS BLOB) AS findings FROM scanned_emails "
+            "WHERE result IS NULL AND id > :last ORDER BY id LIMIT 5000"
+        )
+        # Another program can change the verdict while we work it out. Then nothing here
+        # matches, the result stays empty and the next page view tries again
+        write = text(
+            "UPDATE scanned_emails SET result = :result WHERE id = :id AND level IS :level "
+            "AND partial IS :partial AND CAST(findings AS BLOB) IS :findings"
+        )
+        last = -1
+        while True:
+            with self.engine.connect() as conn:
+                rows = [dict(row) for row in conn.execute(read, {"last": last}).mappings()]
+            if not rows:
+                return
+            for row in rows:
+                try:
+                    # the database saves the name of the level, like "HIGH"
+                    level = Level[row["level"]] if row["level"] is not None else None
+                    findings = json.loads(row["findings"])
+                    row["result"] = result_of(level, bool(row["partial"]), findings)
+                except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
+                    row["result"] = "unchecked"  # a damaged result must not look safe
+            with self.engine.begin() as conn:
+                conn.execute(write, rows)
+            last = rows[-1]["id"]
 
     def jobs_for_message(self, provider: str, provider_id: str) -> list[SandboxJob]:
         with Session(self.engine) as s:
@@ -843,9 +968,10 @@ class Store:
             )
             return list(s.exec(query))
 
-    def count_jobs(self, status: JobStatus) -> int:
+    def count_jobs(self, status: JobStatus, mailbox: str | None = None) -> int:
         with Session(self.engine) as s:
             query = select(func.count()).select_from(SandboxJob).where(SandboxJob.status == status)
+            query = query.where(*_shown(SandboxJob.provider, mailbox))
             return int(s.exec(query).one())
 
     def recent(self, limit: int = 20, level: Level | None = None) -> list[ScannedEmail]:

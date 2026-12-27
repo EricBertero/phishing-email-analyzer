@@ -16,7 +16,12 @@ def with_auth(value: str, **kwargs):
 def test_all_pass_scores_nothing():
     findings = run(auth, make_email())
     assert signals(findings) == set()
-    assert {f.signal for f in findings} == {"auth.spf_pass", "auth.dkim_pass", "auth.dmarc_pass"}
+    assert {f.signal for f in findings} == {
+        "auth.spf_pass",
+        "auth.dkim_pass",
+        "auth.dmarc_pass",
+        "auth.checks",
+    }
 
 
 def test_failures():
@@ -69,7 +74,7 @@ def test_received_spf_fallback():
 
 def test_no_auth_headers_is_informational():
     findings = run(auth, make_email(authenticated=False))
-    assert [f.signal for f in findings] == ["auth.no_results"]
+    assert [f.signal for f in findings] == ["auth.no_results", "auth.checks"]
     assert findings[0].points == 0
 
 
@@ -198,3 +203,66 @@ def test_header_full_of_quotes_is_quick(ending):
 def test_open_quote_cannot_hide_a_made_up_pass():
     results = parse_auth_results('mx.example; spf=fail smtp.mailfrom="x; dmarc=pass')
     assert "dmarc" not in results and results["spf"][0][0] == "fail"
+
+
+def checks(email):
+    return next(f for f in run(auth, email) if f.signal == "auth.checks").evidence
+
+
+def test_checks_show_every_result_with_its_domain():
+    assert checks(make_email()) == {
+        "trusted": True,
+        "spf": {"result": "pass", "domain": "example.com"},
+        "dkim": [{"result": "pass", "domain": "example.com"}],
+        "dmarc": {"result": "pass", "policy": "reject"},
+        "from_domain": "example.com",
+    }
+
+
+def test_checks_without_any_results():
+    shown = checks(make_email(authenticated=False))
+    assert shown["trusted"] is False
+    assert shown["spf"] == {"result": "missing", "domain": None}
+    assert shown["dkim"] == [{"result": "missing", "domain": None}]
+    assert shown["dmarc"] == {"result": "missing", "policy": None}
+
+
+def test_checks_keep_a_pass_we_cannot_trust():
+    # no Received line from the server that says it wrote the header
+    shown = checks(with_auth("mx.other.example; spf=pass smtp.mailfrom=a@example.com; dmarc=pass"))
+    assert shown["trusted"] is False
+    assert shown["spf"]["result"] == "pass"
+
+
+def test_a_made_up_policy_is_not_shown():
+    # the sender picks the address, so it can write a second policy there
+    shown = checks(
+        with_auth(
+            "mx.google.com; spf=fail (domain of dmarc=pass (p=NONE) x) smtp.mailfrom=a@b.example; "
+            "dmarc=fail (p=REJECT) header.from=example.com"
+        )
+    )
+    assert shown["dmarc"] == {"result": "fail", "policy": "reject"}
+
+
+def test_checks_stay_small():
+    many = "; ".join(f"dkim=fail header.d={'a' * 900}{n}.example" for n in range(50))
+    shown = checks(with_auth(f"mx.google.com; {many}"))
+    assert len(shown["dkim"]) == 5
+    assert all(len(d["domain"]) <= 253 for d in shown["dkim"])
+
+
+def test_a_policy_in_another_result_is_not_the_dmarc_policy():
+    shown = checks(
+        with_auth("mx.google.com; spf=pass (domain of dmarc=pass(p=reject)@x.example); dkim=none")
+    )
+    assert shown["dmarc"] == {"result": "missing", "policy": None}
+
+
+def test_checks_read_received_spf_and_microsofts_none():
+    spf = ("Received-SPF", "pass client-ip=1.2.3.4; envelope-from=a@x.example;")
+    assert checks(make_email(authenticated=False, headers=[spf]))["spf"] == {
+        "result": "pass",
+        "domain": "x.example",
+    }
+    assert checks(with_auth("dkim=none (not signed) header.d=none"))["dkim"][0]["domain"] is None

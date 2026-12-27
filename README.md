@@ -6,8 +6,8 @@ URL and IP/hostname reputation, and attachment analysis (file type, VirusTotal, 
 Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
 `Phish/Critical`). Critical cases also get an HTML/PDF report with an AI-written summary.
 
-> **Status: feature-complete rebuild, not yet battle-tested on real mailboxes.** This started as a hackathon project and is being rewritten
-> as a proper service. The original hackathon code is kept in [`legacy/`](legacy/) for reference.
+> **Status: feature-complete rebuild, not yet battle-tested on real mailboxes.** It needs a
+> trial on real mailboxes before you rely on it.
 
 ## Roadmap
 
@@ -40,7 +40,8 @@ Requires Python 3.12+.
 ```bash
 python -m venv .venv
 .venv\Scripts\activate        # Windows; use `source .venv/bin/activate` elsewhere
-pip install -e ".[dev]"
+python -m pip install --require-hashes -r requirements.txt   # the versions we test with
+python -m pip install --no-deps --no-build-isolation -e .
 ```
 
 Configure:
@@ -326,6 +327,8 @@ people:
 - Uploading a file to VirusTotal or Hybrid Analysis makes it visible to other users of
   those services. Uploads are **off by default** (`sandbox_upload: never`); hash lookups
   are always private.
+- The installed app asks GitHub once a day for the newest version number. GitHub sees your
+  internet address, and nothing about you or your mail. `check_updates: false` turns it off.
 - Links in emails are never opened. URL checks are reputation lookups only.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep

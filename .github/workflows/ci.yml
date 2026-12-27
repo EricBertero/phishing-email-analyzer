@@ -41,9 +41,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: pyproject.toml
-      # Install the app with the dev tools
-      - run: pip install -e ".[dev]"
+          cache-dependency-path: requirements.txt
+      # Install the exact versions from the list, then the app itself
+      - run: |
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       # Check for code mistakes
       - run: ruff check .
       # Check the formatting
@@ -65,9 +67,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: pyproject.toml
-      # Install the app with the dev tools
-      - run: pip install -e ".[dev]"
+          cache-dependency-path: requirements.txt
+      # Install the exact versions from the list, then the app itself
+      - run: |
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install --no-deps --no-build-isolation -e .
       # GitHub's machines start with the antivirus off, so turn it on and give it a moment
       - run: |
           Set-MpPreference -DisableRealtimeMonitoring $false -DisableScriptScanning $false -DisableIOAVProtection $false -DisableArchiveScanning $false
@@ -88,10 +92,11 @@ jobs:
         with:
           python-version: "3.13"
       # Install the build tool
-      - run: pip install build
+      - run: pip install --require-hashes -r packaging/requirements-build.txt
       # Build the package the same way a release does
-      - run: python -m build --wheel
-      # Install the built package in a clean environment, like a real user would
+      - run: python -m build --wheel --no-isolation
+      # Install the built package in a clean environment, like a real user would. This takes
+      # the newest libraries, so we also notice when one of them breaks the app
       - run: |
           python -m venv /tmp/clean
           /tmp/clean/bin/pip install dist/*.whl

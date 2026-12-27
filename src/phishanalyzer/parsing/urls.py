@@ -12,10 +12,27 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 
 from phishanalyzer.domains import browser_url, drop_invisible, hostname_of_url, split_url
-from phishanalyzer.models import Url
+from phishanalyzer.models import Email, Url
+from phishanalyzer.parsing.wrappers import MAX_LINK, is_wrapper, look_inside, unwrap
 
-# Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
-_URL_RE = re.compile(r"((?:https?|ftp)://[^\s/$.?#].[^\s<>\"'\]\[]*|www\.[^\s<>\"'\]\[]+)", re.I)
+# Finds links written in a text: http, https and ftp addresses, and names that start with www.
+# A link goes on until a space, a quote or a bracket.
+_URL_RE = re.compile(
+    r"""
+    (?: (?:https?|ftp)://
+        (?: \[[0-9a-f:.]+\]           # the site can be a number like [2001:db8::1]
+          | [^\s/$.?\#]\S? )        # or a name. Browsers allow odd characters at the start
+      | www\.(?=[^\s<>"'\[\]])
+    )
+    [^\s<>"'\[\]]*
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+# The same with a user name in front, like http://bank"x@site.example. Browsers accept quotes
+# and brackets in the user name, and open the site after the @. The pattern above stops too early.
+_URL_WITH_USER_RE = re.compile(
+    r"""(?:https?|ftp)://[^\s/?#\\@]{0,200}@(?:\[[0-9a-f:.]+\])?[^\s<>"'\[\]]*""", re.IGNORECASE
+)
 _TRAILING = (
     ".,;:!?)]}>'\""
     # the same kind of marks in other languages, like curly and angle quotes
@@ -49,7 +66,12 @@ def _is_web_url(url: str) -> bool:
 
 
 def urls_from_text(text: str) -> list[Url]:
-    return [Url(url=_drop_symbols(_clean(m)), source="text") for m in _URL_RE.findall(text or "")]
+    text = text or ""
+    found = [match.group() for match in _URL_RE.finditer(text)]
+    # Keep both readings, because a mail app and a browser can disagree about where a link ends
+    known = set(found)
+    found += [link for link in _URL_WITH_USER_RE.findall(text) if link not in known]
+    return [Url(url=_drop_symbols(_clean(m)), source="text") for m in found]
 
 
 def _parse(html: str) -> BeautifulSoup:
@@ -192,6 +214,45 @@ def images_in_html(html: str) -> list[bytes]:
     return images
 
 
+# An email gets at most this many extra links from inside its links
+MAX_HIDDEN = 1_000
+# and this many characters of links are searched, a normal newsletter has far less than that
+MAX_SEARCHED = 2_000_000
+
+
+def add_hidden_urls(email: Email) -> None:
+    """Add the links written inside other links, so that every link check sees them too."""
+    known = {u.url for u in email.urls}
+    hidden: list[Url] = []
+    searched = 0
+    # the link as it was in the email can hold more than the one we took out of it
+    outer = [(u.wrapped, hostname_of_url(u.url)) for u in email.urls if u.wrapped]
+    outer += [(u.url, None) for u in email.urls if u.source != "form"]
+    for link, taken_out in outer:
+        searched += min(len(link), MAX_LINK)
+        if searched > MAX_SEARCHED or len(hidden) >= MAX_HIDDEN:
+            email.links_skipped = True
+            break
+        links, skipped = look_inside(link)
+        email.links_skipped |= skipped
+        for inside in links:
+            if inside not in known and hostname_of_url(inside) != taken_out:
+                known.add(inside)
+                hidden.append(Url(url=inside, source="inside"))
+    email.urls += hidden
+
+
+def _unwrap(url: Url) -> None:
+    """Swap a link that a security product rewrote for the original one."""
+    original = unwrap(url.url)
+    if original == url.url:
+        return
+    url.url, url.wrapped = original, url.url
+    # A pasted link shows the rewritten address as its text, which is no lie about where it goes
+    if is_wrapper(hostname_of_url((url.display_text or "").strip())):
+        url.display_text = original
+
+
 def extract_urls(text: str, html: str) -> list[Url]:
     """All URLs in the email, de-duplicated; the richest occurrence of each URL wins.
 
@@ -199,6 +260,7 @@ def extract_urls(text: str, html: str) -> list[Url]:
     """
     seen: dict[str, Url] = {}
     for url in [*urls_from_html(html), *urls_from_text(text)]:
+        _unwrap(url)
         key = url.url if url.source != "form" else f"form:{url.url}"
         first = seen.setdefault(key, url)
         # the same link can come back with other words on it, and those need a check too

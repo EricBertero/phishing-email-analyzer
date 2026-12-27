@@ -31,14 +31,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      # Install the app and the two scanners
-      - run: pip install -e . pip-audit bandit
+      # Install the two scanners
+      - run: pip install --require-hashes -r packaging/requirements-checks.txt
       # Check our own code for unsafe patterns, medium severity and up
       - run: bandit -r src -ll
-      # Check every installed library against the vulnerability database.
+      # Check the libraries we use and ship against the vulnerability database.
       # CVE-2026-137940 is a crash in Pillow's ImageMath with no fixed version yet.
       # Our code and the PDF libraries never use ImageMath. Remove this once Pillow has a fix.
-      - run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
+      # "; sys_platform == 'win32'" and the like is cut off, or this Linux machine would skip the
+      # libraries that only the Windows app uses.
+      - run: |
+          for list in requirements.txt packaging/requirements-build.txt packaging/requirements-checks.txt; do
+            sed 's/ ; .* \\$/ \\/' "$list" > /tmp/list.txt
+            echo "$list"
+            pip-audit -r /tmp/list.txt --disable-pip --ignore-vuln CVE-2026-137940
+          done
 
   codeql:
     # CodeQL is free only on public repos, so skip this job when the repo is private

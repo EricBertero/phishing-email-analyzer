@@ -20,7 +20,9 @@ import re
 
 from phishanalyzer.analyzers.auth import parse_auth_results, written_by_receiver
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
+from phishanalyzer.analyzers.foreign_links import ForeignLink, foreign_links, link_signs
 from phishanalyzer.analyzers.fraud import (
+    _LOGIN,
     NEAR,
     any_of,
     find_request,
@@ -29,7 +31,13 @@ from phishanalyzer.analyzers.fraud import (
     split_quotes,
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
-from phishanalyzer.domains import domain_of_address, hostname_of_url, is_webmail, registrable_domain
+from phishanalyzer.analyzers.pretexts import PAGE_ENDINGS, soft_stories
+from phishanalyzer.domains import (
+    domain_of_address,
+    hostname_of_url,
+    is_webmail,
+    registrable_domain,
+)
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import message_text, normalise
 
@@ -103,10 +111,11 @@ _REFUND = any_of(
     r"(?:[a-z]{2,3} ?)?[$\u20ac\u00a3]? ?\d",
     r"\b(?:overpaid|overcharged|billed twice|charged twice|unclaimed)\b",
     r"\b(?:interac )?e-?transfers?\b",
+    r"\b(?:repayment|overpayment of|(?:shows|found) an overpayment)\b",
     r"\b(?:remboursement|trop[- ]percu)\b",
     r"\b(?:reembolso|devolucion)\b",
     r"\brimborso\b",
-    r"\b(?:steuer)?(?:ruck)?erstattung\w*\b",
+    r"\b(?:steuer|ruck|steuerruck)?erstattung\w*\b",
 )
 # a real refund comes by itself
 _BY_ITSELF = any_of(
@@ -124,7 +133,8 @@ _BY_ITSELF = any_of(
 _CLAIM = any_of(
     r"\bto have (?:the|your) (?:credit|refund|money) (?:returned|paid|sent)\b",
     r"\b(?:indique|facilite|introduzca|rellene)\b|\brecibirla\b",
-    r"\b(?:bestatigen|verfallt|einreichen)\b",
+    r"\b(?:bestatigen|verfallt|einreichen|ausfullen)\b",
+    r"\bto (?:receive|get) it\b|\bconfirm (?:the|your) (?:\w+ )?bank account\b",
     r"\b(?:claim|collect|redeem)\b",
     r"\b(?:accept|submit|deposit|receive|request|complete|release|get) "
     r"(?:your|the|this|it|a|an) ?(?:\w+ )?(?:refund|rebate|money|funds|payment|request|deposit"
@@ -143,7 +153,7 @@ _BILLED = any_of(
     r"\b(?:subscription|order|purchase|invoice|plan|membership|transaction)\b",
 )
 _AMOUNT = re.compile(
-    r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp|cad)) ?\d{2,}|\b\d{2,}(?:[.,]\d\d)? ?"
+    r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp|cad)) ?\d[\d.,]{0,12}\d|\b\d[\d.,]{0,12}\d ?"
     r"(?:[$\u20ac\u00a3]|(?:usd|eur|euros?|gbp|cad|dollars?|pounds?)\b)",
     re.I,
 )
@@ -159,12 +169,12 @@ _CANCEL_BY_PHONE = any_of(
 
 # fake "your antivirus was renewed" bills that want you to phone them
 _RENEWED = any_of(
-    r"\b(?:subscription|membership|plan|antivirus|protection)\b[^.?!\n]{0,60}"
+    r"\b(?:subscription|membership|plan|antivirus|protection|auto-?renewal)\b[^.?!\n]{0,60}"
     r"\b(?:renewed|charged|debited|activated)\b",
     r"\b(?:did not|didn't) (?:authori[sz]e|make|place) this\b",
 )
 _CALL_US = re.compile(
-    r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
+    r"\b(?:call|phone|dial|contact|ring|telephone)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
 )
 _CANCEL_ONLINE = any_of(
     r"\b(?:in|from|under|visit|open|go to|log ?in to|sign in to) (?:your |the |our |my )?(?:\w+ )?"
@@ -220,6 +230,8 @@ _FORTUNE = any_of(
     r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp) ?)\d{1,3}[.,]\d{3}[.,]\d{3}\b",
     r"\b(?:inherit\w*|next of kin|unclaimed (?:funds|estate)|jackpot|lottery|bequeath\w*|dormant"
     r"|compensation fund|heritage|herencia|eredita|erbschaft|lotterie)\b",
+    r"\b(?:chosen|selected)\b[^.?!\n]{0,40}\bto (?:receive|inherit|get)\b[^.?!\n]{0,15}"
+    r"\d{1,3}[.,]\d{3}(?:[.,]\d{3})?\b",
     r"\b(?:donat(?:e|ing|ion))\b[^.?!\n]{0,60}\b(?:to you|your favou?r|good person|charity work)\b",
 )
 # the money is for you, and not just a number in the news
@@ -229,7 +241,8 @@ _FOR_YOU = any_of(
     r"\b(?:give|offer|grant|pay|award) you\b",
     r"\byou (?:are|were|have been) (?:the |our )?(?:beneficiary|chosen|selected|entitled"
     r"|next of kin"
-    r"|a? ?winner)\b|\byour (?:share|inheritance|winnings)\b",
+    r"|a? ?winner)\b|\bchosen your (?:company|business|organi[sz]ation)\b|\byour (?:share"
+    r"|inheritance|winnings)\b",
     r"\b\d\d ?(?:%|percent) (?:for|of)\b|\bpartner(?:ship)? (?:with|to)\b",
 )
 _SAD_STORY = any_of(
@@ -254,6 +267,7 @@ _JOB_PAY = any_of(
 )
 _EASY_JOB = any_of(
     r"\b(?:no (?:prior |previous )?experience|work(?:ing)? from home|your own schedule"
+    r"|from your (?:phone|sofa|couch)"
     r"|\d+ (?:minutes|hours) (?:a|per) day|(?:simple|easy|small|online) tasks)\b"
 )
 _CHAT_APP = any_of(r"\b(?:whatsapp|telegram|signal|wechat)\b")
@@ -309,6 +323,7 @@ _CARD_SECRET = re.compile(
     r"|credentials|password)|carte bancaire|numero de carte|code confidentiel|(?:datos|numero) de "
     r"(?:su |la |tu )?tarjeta|(?:dati|numero) (?:della|di) (?:sua |tua )?carta|codice (?:pin|otp)"
     r"|kartennummer|kreditkarte\w*|kartendaten|tan)\b"
+    r"|\bwith your (?:online )?bank(?:ing)? (?:login|credentials|password|account)\b"
     r"|\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
     re.I,
 )
@@ -334,7 +349,7 @@ _MAIL_LOGIN = any_of(
     r"(?:correo|e-?mail|clave|contrasena|microsoft|google)\b",
     r"\b(?:acced\w+|entr\w+) con (?:la |le |il )?(?:sua |tua |sue |tue |suo |tuo )?(?:[\w-]+ ){0,3}"
     r"(?:e-?mail|posta|credenziali|password|microsoft|google)\b",
-    r"\bmit (?:ihrem?|ihren|deinem?|deinen) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
+    r"\bmit (?:ihre[mnr]?|deine[mnr]?) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
     r"|zugangsdaten|microsoft[\w-]*|google[\w-]*|firmenkonto) (?:\w+ )?(?:an(?:melden)?"
     r"|ein(?:loggen)?)\b",
 )
@@ -344,7 +359,9 @@ _SCAN = any_of(
     r"|\binquadr\w+\b|\bscannen\b"
 )
 _SCAN_FOR = any_of(
-    r"\b(?:fax|voice ?mail|document|pay|fine|fee|bank|refund|confirm|verify|claim|password"
+    r"\b(?:sign(?![- ]?(?:in|on|up)\b)|signature|fax|voice ?mail|document|pay|fine|fee|bank"
+    r"|refund|confirm|verify"
+    r"|claim|password"
     r"|benefits?"
     r"|payroll|salary|payslip|bonus)\b",
     r"\b(?:payer|regler|amende|banque|confirmer|verifier|remboursement|salaire)\b",
@@ -355,18 +372,26 @@ _SCAN_FOR = any_of(
 # the buyer sends too much and wants the rest passed on, before the check bounces
 _OVERPAY = any_of(
     r"\b(?:cashier'?s?|certified|bank|personal) (?:check|cheque|draft)\b",
+    r"\b(?:send|mail|issue|post)\b[^.?!\n]{0,40}\b(?:cheques?"
+    r"|checks?)\b[^.?!\n]{0,80}\b(?:extra|more than|on top|surplus)\b",
+    r"\b(?:cheque|check|draft)\b[^.?!\n]{0,30}\b(?:bit|little) (?:more|extra)\b",
+    r"\bcheques?\b[^.?!\n]{0,40}\b(?:covering|to cover)\b",
     r"\b(?:over ?paid|overpayment|sent too much|paid too much|extra funds)\b",
 )
 _PASS_ON = any_of(
     r"\b(?:forward|send|pass|wire|zelle|transfer|pay)\b[^.?!\n]{0,40}\b(?:difference|excess|balance"
     r"|remainder|rest|extra|remaining|[$\u20ac\u00a3] ?\d[\d.,]{0,12})\b[^.?!\n]{0,40}\b(?:to|for)"
     r" (?:my|the|our|a) (?:\w+ )?(?:mover|shipper|driver|agent|courier|carrier|assistant"
-    r"|vendor)s?\b",
+    r"|vendor|transport\w*|haulier|planner|caterer|furnisher|decorator|nanny|interpreter)s?\b",
+    r"\bpay the \w+'s (?:fee|costs?|charge)s? (?:to (?:him|her|them)|directly)\b",
+    r"\b(?:pass|forward|send)\b[^.?!\n]{0,20}\b\w+'s (?:share|part|fee"
+    r"|money)\b[^.?!\n]{0,20}\b(?:to|on)\b",
 )
 _COPYRIGHT = any_of(
     r"\b(?:using|used|use|copied|stole|stolen|published?)\b[^.?!\n]{0,40}\b(?:my|our|the) "
     r"(?:\w+ )?(?:images?|photos?|pictures?|photographs?|work|content|video|music|font)\b",
     r"\bcopyright (?:infring\w+|violation|claim|complaint)\b",
+    r"\bowns? (?:the )?(?:images?|photos?|pictures?|photographs?)\b",
     r"\b(?:mes|nos) (?:photos|images)\b[^.?!\n]{0,60}\bsans (?:autorisation|licence)\b",
 )
 # said as a threat, and not "no legal action needed"
@@ -374,7 +399,8 @@ _LEGAL = any_of(
     r"\b(?:my|our) (?:lawyer|attorney|legal team)\b|\b(?:this is|it is|it's) illegal\b",
     r"\b(?<!no )(?:legal action|lawsuit)\b(?! (?:is )?(?:needed|required))|\bsue you\b"
     r"|\bin court\b",
-    r"\bcopyright (?:infring\w+|violation)\b|\bviolat(?:es|ing) (?:my|our) (?:rights|copyright)\b",
+    r"\bcopyright (?:infring\w+|violation)\b|\b(?:avoid|legal|court) proceedings\b"
+    r"|\bviolat(?:es|ing) (?:my|our) (?:rights|copyright)\b",
     r"\b(?:avocat|tribunal|abogado|avvocato|anwalt)\b",
 )
 _PROOF = any_of(
@@ -459,6 +485,9 @@ _HIDDEN_FILE = any_of(
     r"|proposal|agreement|invoice|statement)\b",
     r"\b(?:document|file|contract|statement) (?:\w+ ){0,4}(?:shared with you|waiting for you"
     r"|ready (?:for you|to (?:view|sign)))\b",
+    r"\b(?:pay ?slip|pay ?stub|statement|bonus letter)\b[^.?!\n]{0,20}\b(?:is ready"
+    r"|is available)\b",
+    r"\b(?:signature is (?:requested|required|needed)|please sign)\b",
     r"\b(?:message vocal|messagerie vocale|document (?:partage|securise)|documento (?:compartido"
     r"|condiviso|protetto)|mensaje de voz|messaggio vocale|sprachnachricht|dokument (?:freigegeben"
     r"|geteilt))\b",
@@ -481,6 +510,35 @@ _FALSE_REGISTRY = any_of(
     r"|payment)\b",
     r"\b(?:brand|trade ?mark|company) (?:name )?[^.?!\n]{0,40}\b(?:in china|asia|\.cn)\b",
 )
+# lists of companies or trademarks that send bills nobody asked for
+_REGISTER = any_of(
+    r"\b(?:trade ?marks?|patents?|(?:business|company(?:'s)?|corporate|trade|industry) (?:\w+ )?"
+    r"(?:directory|register|registry|guide|listing)|domain (?:\w+ )?(?:listing|registration)"
+    r"|annual (?:registry|register) listing)\b",
+    r"\b(?:fiche entreprise|registre des entreprises)\b",
+    r"\b(?:annuaire|registre) (?:des |du |de |professionnel|commercial)\w*|\bmarque deposee\b",
+    r"\b(?:directorio|guia|registro) (?:de |mercantil|empresarial|comercial)\w*",
+    r"\b(?:elenco|registro|annuario) (?:delle |degli |di |aziendale|imprese)\w*",
+    r"\b(?:firmen|branchen|gewerbe|unternehmens|marken)(?:verzeichnis|register|eintrag|buch)\w*",
+)
+_BILL_FOR_IT = any_of(
+    r"\b(?:fee|payable|past due|overdue|invoice|solicitation|annual|payment|zahlbar|berechnen"
+    r"|rechnung|jahresbeitrag|jahresgebuhr"
+    r"|gebuhr\w*|cotisation|frais|tarif|cuota|importe|tasa|canone|quota|costo)\b"
+)
+# an honest one waits until you say yes
+_YOU_CHOOSE = any_of(
+    r"\b(?:until you (?:confirm|agree)|if you(?:'d| would)? (?:want us|like us|like to (?:stop"
+    r"|keep|renew))|only if you|nur auf ihren|si vous souhaitez)\b"
+)
+_HURRY_UP = any_of(
+    r"\b(?:within|in|dans les|sous|entro|en|innerhalb|binnen) (?:\w+ )?\d+ (?:\w+ )?(?:days?|jours"
+    r"|giorni|dias|tagen)\b",
+    r"\b(?:past due|overdue|late fee|collections?|failure to|loss of|signed|sign and return"
+    r"|frist|unterschrift|radiation|struck from|unterzeichnen|unterschrieben|unterzeichnet"
+    r"|signee?|retourn\w+"
+    r"|firmad[oa]|firmat[oa])\b",
+)
 
 _INSTITUTION = any_of(
     r"\b(?:bank|banking|banque|banco|banca|bankia|sparkasse|volksbank|credit union|caisse)\b",
@@ -495,11 +553,21 @@ _INSTITUTION = any_of(
 
 
 # Stories that honest companies also tell. They only raise a warning when something else is off.
+# the words around these can hold a real password or code
+_SECRETS = {
+    "asks_password",
+    "asks_card_details",
+    "mail_password",
+    "asks_code",
+    "card_failed",
+    "security_alert",
+}
 _COMMON = {
     f"fraud.{name}"
     for name in (
         "small_fee", "refund_lure", "loss_threat", "file_behind_login", "mail_login",
-        "asks_password",
+        "asks_password", "mail_password", "mailbox_problem", "shared_document",
+        "card_failed", "security_alert",
         "qr_request", "cancel_by_phone", "easy_money", "false_registry",
     )
 }  # fmt: skip
@@ -526,6 +594,30 @@ _PLAIN_WORDS = {
     "team", "toll", "tolls", "track", "tracking", "trademark", "transfer", "update", "updates",
     "user", "validation", "vault", "verification", "verify", "viewer", "voice", "voicemail",
     "wartung", "web", "webmail", "workplace",
+    # words from the last scams we missed, and the same ones in other languages
+    "amt", "archivo", "attestation", "aviso", "avisos", "avis", "casella", "certificata",
+    "clearance", "conto", "correo", "cuenta", "declaration", "dokument", "dossier",
+    "download", "employee", "entrega", "envelope", "envio", "facture", "factura", "fattura",
+    "fiscal", "freight", "global", "income", "inbox", "join", "kunden", "listing", "meeting",
+    "messagerie", "meet", "network", "now", "ops", "paiement", "pagamento", "pago", "paket",
+    "posta", "postfach", "pro", "rechnung", "regler", "rinnovo", "rinnova", "sede", "sendung",
+    "sicher", "spedizione", "tech", "tributaria", "verificacion", "verifica", "video", "virement",
+    "apply", "approval", "check", "doc", "drop", "erneuern", "esign", "folder", "invite",
+    "listings", "loan", "loans", "paystub", "payslip", "preview", "quote", "redeliver", "rfq",
+    "salary", "scan", "send", "signing", "tan", "upload", "vendor", "view", "voicemails",
+    "ack", "action", "archive", "asset", "assist", "banking", "bill", "board", "buchung", "call",
+    "carta", "collect", "complete", "connect", "consegna", "consent", "consulta", "contract",
+    "daten", "descarga", "details", "direct", "dokumente", "duty", "enligne", "entry", "exec",
+    "facturas", "fatture", "freigabe", "held", "import", "kunde", "launcher", "letter", "ligne",
+    "link", "marken", "media", "neu", "notifica", "notifiche", "open", "ordre", "payout",
+    "payouts", "portail", "pushtan", "quarantine", "read", "receipt", "reglement",
+    "reservas", "restore", "return", "scarica", "securite", "seguro", "settle", "sicherheit",
+    "sicurezza", "signer", "site", "start", "status", "store", "sync", "telecharger", "tenant",
+    "tramite", "unlock", "unterlagen", "valider", "verificar", "window", "zugang",
+    "alojamiento", "annual", "annuaire", "archivio", "company", "corporate", "entreprise",
+    "finanz", "finanzportal", "gsuite", "hiring", "hostpanel", "host", "hosting", "officiel",
+    "panel", "procure", "remote", "statements", "tenants", "utility", "workspace",
+    "zahlung", "zentral", "zentrale", "zustellen", "zustellung",
 }  # fmt: skip
 
 
@@ -552,14 +644,38 @@ def _fakes_company(email: Email) -> bool:
     return False
 
 
-def _invented_name(email: Email) -> list[str] | None:
+def _is_plain(word: str) -> bool:
+    """True for an everyday word, or two of them stuck together like "staffportal"."""
+    if word in _PLAIN_WORDS:
+        return True
+    return any(
+        word[:i] in _PLAIN_WORDS and word[i:] in _PLAIN_WORDS for i in range(3, len(word) - 2)
+    )
+
+
+def _invented_name(email: Email, with_links: bool = True) -> list[str] | None:
     """The words, when the sender's or a link's domain is nothing but everyday words."""
-    hosts = [domain_of_address(email.from_addr), *(hostname_of_url(u.url) for u in email.urls[:50])]
-    for host in hosts:
-        words = (registrable_domain(host) or "").split(".")[0].split("-") if host else []
-        # one real name in a domain is fine, like in "coastal-bank"
-        if len(words) > 1 and sum(w in _PLAIN_WORDS for w in words) >= max(2, len(words) - 1):
-            return words[:5]
+    hosts = [domain_of_address(email.from_addr)]
+    if with_links:
+        hosts += [hostname_of_url(u.url) for u in email.urls[:50]]
+    return next((words for host in hosts if (words := _made_of_words(host))), None)
+
+
+def _made_of_words(host: str | None) -> list[str] | None:
+    words = (registrable_domain(host) or "").split(".")[0].split("-") if host else []
+    # one real name in a domain is fine, like in "coastal-bank"
+    if len(words) > 1 and sum(_is_plain(w) for w in words) >= max(2, len(words) - 1):
+        return words[:5]
+    return None
+
+
+def _odd_link(links: list[ForeignLink]) -> ForeignLink | None:
+    """The first link to a made-up looking site that has nothing to do with the sender."""
+    for link in links:
+        # one everyday word next to anything else is enough here, like "harborbank-verify"
+        words = (registrable_domain(link.host) or "").split(".")[0].split("-")
+        if len(words) > 1 and any(_is_plain(w) for w in words):
+            return link
     return None
 
 
@@ -586,36 +702,39 @@ class LureAnalyzer:
 
     async def analyze(self, email: Email) -> list[Finding]:
         own, everything = split_quotes(message_text(email))
-        findings = self._stories(email, own)
+        links = foreign_links(email)
+        findings = self._stories(email, own, links)
         # like in fraud.py, a story that is only in the quoted part counts for half
         found = {f.signal for f in findings}
-        for finding in self._stories(email, everything) if everything != own else []:
+        for finding in self._stories(email, everything, links) if everything != own else []:
             if finding.signal not in found:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."
                 findings.append(finding)
         return findings
 
-    def _stories(self, email: Email, text: str) -> list[Finding]:
+    def _stories(self, email: Email, text: str, links: list[ForeignLink]) -> list[Finding]:
         findings: list[Finding] = []
         official = is_official(email)
         senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
         webmail = any(is_webmail(address) for address in senders)
         # somewhere to click: a link, a QR code or a web page as a file
-        page = any(
-            (a.filename or "").lower().endswith((".html", ".htm")) for a in email.attachments
-        )
+        files = [(a.filename or "").lower() for a in email.attachments]
+        page = any(name.endswith(PAGE_ENDINGS) for name in files)
         clicks = page or any(u.source in ("html", "text", "qr") for u in email.urls)
 
         def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
             words = phrase.group(0).split()
             # what sits between "enter" and "password" could be a real password
-            if signal in ("asks_password", "asks_card_details") and len(words) > 2:
+            if signal in _SECRETS and len(words) > 2:
                 words = [words[0], "...", words[-1]]
-            findings.append(make_finding(signal, points, severity, message, phrase=" ".join(words)))
+            # here the password is the last word, so nothing from the message is kept
+            saved = {} if signal == "file_password" else {"phrase": " ".join(words)}
+            findings.append(make_finding(signal, points, severity, message, **saved))
 
-        if any(u.source == "qr" for u in email.urls) and not official:
+        # fraud.py already counts a code that leads to a sign-in
+        if any(u.source == "qr" for u in email.urls) and not official and not _LOGIN.search(text):
             scan = _together(text, _SCAN, _SCAN_FOR)
             if scan:
                 add(
@@ -629,6 +748,17 @@ class LureAnalyzer:
         if clicks and not official:
             self._link_stories(text, page, add)
         self._money_stories(text, webmail, official, clicks, add)
+        soft_stories(text, webmail, official, clicks, files, add)
+        # a file from a sender whose name or address is made up
+        shared = find_request(_HIDDEN_FILE, text) if clicks and not _known_domain(email) else None
+        if shared and (_fakes_company(email) or _invented_name(email)):
+            add(
+                "shared_document",
+                15,
+                "The message shares a document through a site we don't know. Ask the person who "
+                "sent it if it's real.",
+                shared,
+            )
 
         # real companies tell these stories too, so telling two of them isn't twice as bad
         common = sorted((f for f in findings if f.signal in _COMMON), key=lambda f: -f.points)
@@ -645,11 +775,27 @@ class LureAnalyzer:
                     "you to follow a link.",
                 )
             )
+        if not official:
+            findings += link_signs(email, links)
+        odd = None if official else _odd_link(links)
+        if odd:
+            findings.append(
+                make_finding(
+                    "odd_link_domain",
+                    odd.points(20),
+                    Severity.MEDIUM,
+                    "The link doesn't go to the sender's site or to a company we know. Its address "
+                    "is made of everyday words, like the ones scammers register.",
+                    host=odd.host[:100],
+                )
+            )
         # The rest only matters when the message also wants something from you
         wants = findings or find_request(CREDENTIAL_REQUEST, text)
-        if _known_domain(email) or not clicks or not wants:
+        calls = any(f.signal == "fraud.bank_callback" for f in findings)
+        if _known_domain(email) or not (clicks or calls) or not wants:
             return findings
-        invented = _invented_name(email)
+        # the odd link was counted above, so now only the sender's own domain matters
+        invented = _invented_name(email, with_links=not odd)
         if invented:
             findings.append(
                 make_finding(
@@ -870,11 +1016,15 @@ class LureAnalyzer:
                 records,
             )
 
-        registry = find_request(_FALSE_REGISTRY, text)
-        if registry:
+        # an amount and a deadline for a listing nobody ordered makes it worse
+        bill = _together(text, _REGISTER, _BILL_FOR_IT, _AMOUNT, _HURRY_UP)
+        if bill and find_request(_YOU_CHOOSE, text):
+            bill = None
+        registry = bill or find_request(_FALSE_REGISTRY, text)
+        if registry and not official:
             add(
                 "false_registry",
-                20,
+                30 if bill else 20,
                 "The message is about registering your name, domain or trademark. Many of these "
                 "are "
                 "fake bills. Ask your own registrar first.",

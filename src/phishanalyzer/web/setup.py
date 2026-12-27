@@ -78,9 +78,11 @@ def save_choices(settings: Settings, started: bool = True) -> None:
     # make the data folder if this is the very first run
     path.parent.mkdir(parents=True, exist_ok=True)
     data: dict = {"mailbox": settings.mailbox.value, "started": started}
-    # before step 2 there's no answer about dangerous mail yet, so don't save one
+    # before step 2 there's no new answer about dangerous mail, so keep any older one
     if started:
         data["quarantine_critical"] = settings.quarantine_critical
+    elif "quarantine_critical" in (old := _read(settings)):
+        data["quarantine_critical"] = old["quarantine_critical"]
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -107,6 +109,8 @@ class MailboxSetup:
         self._task: asyncio.Task | None = None
         # the dashboard sets this, so it hears when watching stops
         self.on_stopped: Callable[[], None] = lambda: None
+        # and this, so it knows whose emails to show
+        self.on_signed_in: Callable[[str], None] = lambda mailbox: None
 
     def available(self, kind: MailboxKind) -> bool:
         """Can this copy of the app even try to sign in to this kind of mailbox?"""
@@ -118,6 +122,10 @@ class MailboxSetup:
     def available_name(self, name: str) -> bool:
         """Same check, for the page, which only knows the mailbox by its name."""
         return self.available(MailboxKind(name))
+
+    def move_is_picked(self) -> bool:
+        """Which button step 2 starts on: their last answer, or "move" the first time."""
+        return _read(self.settings).get("quarantine_critical", True) is True
 
     def missing(self) -> list[str]:
         """A sentence for each kind of mailbox this copy can't sign in to yet."""
@@ -173,6 +181,7 @@ class MailboxSetup:
             self.provider, self.account = provider, account
             # remember we got this far, in case the app is closed before step 2
             save_choices(self.settings, started=False)
+            self.on_signed_in(provider.mailbox())
             self.state = "signed_in"
 
     def resume(self, provider: Any) -> None:

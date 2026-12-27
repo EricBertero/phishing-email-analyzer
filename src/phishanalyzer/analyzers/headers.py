@@ -24,9 +24,11 @@ from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import normalise
 
 # TLDs that are cheap/free and dominate phishing statistics (Spamhaus, Interisle reports).
+# The last row has 3 or more listed phishing sites for each popular site (2026-12-27).
 SUSPICIOUS_TLDS = {
     "top", "xyz", "click", "rest", "zip", "mov", "buzz", "icu", "cfd", "sbs", "monster",
     "cyou", "lol", "quest", "bond", "gq", "tk", "ml", "cf", "ga", "work", "support",
+    "autos", "casa", "hair", "help", "lat", "mom", "pics", "qpon", "xin",
 }  # fmt: skip
 
 # Reverse-DNS patterns of consumer / dynamic IP space; real mail servers are not on these.
