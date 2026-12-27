@@ -43,6 +43,17 @@ async def run_checks(intel: Intel) -> list[CheckResult]:
 
             results.append(await _check(name, probe_list))
 
+    if new_domains := intel.new_domains:
+
+        async def probe_new_domains() -> str:
+            # example.com is old, so this only checks that every day's file is there
+            _, error = await new_domains.ages(["example.com"])
+            if error:
+                raise error
+            return "every day of the last week is here"
+
+        results.append(await _check("new_domains", probe_new_domains))
+
     if psbl := intel.psbl:
 
         async def probe_psbl() -> str:

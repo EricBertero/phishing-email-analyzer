@@ -28,6 +28,28 @@ from phishanalyzer.models import Email, Finding, Severity
 link_host = hostname_of_url
 
 
+# Website builders and free hosts where anyone picks their own name in front of the domain.
+# The host is popular, but a listed name on it belongs to one customer.
+FREE_HOSTS = (
+    "42web.io", "beget.tech", "creatorlink.net", "ct.ws", "easy.co", "epizy.com", "filesusr.com",
+    "flazio.com", "free.nf", "gitbook.io", "godaddysites.com", "great-site.net",
+    "hostingersite.com", "infinityfreeapp.com", "jimdofree.com", "kesug.com", "mystrikingly.com",
+    "mytemp.website", "neocities.org", "netlify.com", "page.link", "rf.gd", "site123.me",
+    "squarespace.com", "start.page", "studio.site", "surge.sh", "teachable.com", "tilda.ws",
+    "tumblr.com", "typeform.com", "unaux.com", "web.core.windows.net", "webador.com",
+    "webnode.page", "weebly.com", "work.gd", "wpengine.com", "wuaze.com",
+)  # fmt: skip
+
+
+# Names on those hosts that look like the host's own, for the links in the mail it sends
+OWN_NAMES = (".m.teachable.com", ".em.teachable.com")
+
+
+def on_free_host(host: str) -> bool:
+    """True for shop.weebly.com, but not for weebly.com itself."""
+    return host.endswith(tuple(f".{h}" for h in FREE_HOSTS)) and not host.endswith(OWN_NAMES)
+
+
 def shown(host: str, listed: str) -> str:
     """The host to show, or the list's entry if the sender hid other text in the host name."""
     return host if re.fullmatch(r"[a-z0-9._:-]+", host) else listed
@@ -150,7 +172,7 @@ class BlocklistAnalyzer:
             # the check for that list already reported it
             first_list = ()
 
-        # sites to compare with the popular list: {site: (host to show, is it a listed page)}
+        # sites to compare with the popular list: {site: (host to show, only this exact site)}
         sites: dict[str, tuple[str, bool]] = {}
         for host, page in links:
             # a link on both lists counts once
@@ -164,8 +186,11 @@ class BlocklistAnalyzer:
                 # a front page is listed, which means this host and nothing next to it
                 sites.setdefault(host, (shown(host, "a listed site"), True))
             elif listed := listed_parent(host, domains):
-                site = registrable_domain(listed) or listed
-                sites.setdefault(site, (shown(host, listed), False))
+                # on free hosting the listed name is one customer, anywhere else the popular
+                # company owns every name on its domain
+                exact = on_free_host(listed)
+                site = listed if exact else registrable_domain(listed) or listed
+                sites.setdefault(site, (shown(host, listed), exact))
         if not sites:
             return []
 

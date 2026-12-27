@@ -17,6 +17,7 @@ from phishanalyzer.intel.base import (
 )
 from phishanalyzer.intel.blocklists import Blocklists
 from phishanalyzer.intel.hybrid_analysis import HybridAnalysisClient
+from phishanalyzer.intel.new_domains import NewDomains
 from phishanalyzer.intel.psbl import PsblClient
 from phishanalyzer.intel.rdap import SERVERS, RdapClient
 from phishanalyzer.intel.rspamd import RspamdClient
@@ -99,6 +100,11 @@ class Intel:
         self.spamhaus = SpamhausClient(self.cache, key, resolve, ttl) if key else None
         # These two need no key. The lists are compared on this computer.
         self.blocklists = Blocklists(self.http, settings.paths.lists) if cfg.blocklists else None
+        self.new_domains = (
+            NewDomains(self.http, settings.paths.lists)
+            if cfg.blocklists and cfg.new_domains
+            else None
+        )
         self.psbl = PsblClient(self.cache, resolve, ttl) if cfg.psbl else None
         self.domain_age = (
             RdapClient(
@@ -129,6 +135,8 @@ class Intel:
             self.rspamd,
         ]
         lists = list(self.blocklists.sources) if self.blocklists else []
+        if self.new_domains:
+            lists.append("new_domains")
         return lists + [c.service for c in clients if c is not None]
 
     async def aclose(self) -> None:

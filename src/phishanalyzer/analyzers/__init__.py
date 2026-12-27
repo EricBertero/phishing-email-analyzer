@@ -18,6 +18,7 @@ from phishanalyzer.analyzers.intel import (
     UrlhausAnalyzer,
     VirusTotalAnalyzer,
 )
+from phishanalyzer.analyzers.lures import LureAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
@@ -36,6 +37,7 @@ def offline_analyzers() -> list[Analyzer]:
         SpamHeaderAnalyzer(),
         ContentAnalyzer(),
         FraudAnalyzer(),
+        LureAnalyzer(),
         UrlAnalyzer(),
         AttachmentAnalyzer(),
     ]
@@ -63,8 +65,10 @@ def build_analyzers(
         analyzers.append(BlocklistAnalyzer(intel.blocklists))
     if intel.psbl:
         analyzers.append(PsblAnalyzer(intel.psbl))
-    if intel.domain_age:
-        analyzers.append(DomainAgeAnalyzer(intel.domain_age))
+    if intel.domain_age or intel.new_domains:
+        analyzers.append(
+            DomainAgeAnalyzer(intel.domain_age, intel.new_domains, lists=intel.blocklists)
+        )
     if intel.antivirus:
         analyzers.append(AntivirusAnalyzer(intel.antivirus, intel.cache))
     if intel.urlhaus:
@@ -94,6 +98,7 @@ __all__ = [
     "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
+    "LureAnalyzer",
     "PsblAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",

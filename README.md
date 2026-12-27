@@ -168,10 +168,12 @@ Four free lists work without a key: phishing and scam sites from CERT Polska, mo
 from Phishing.Database, malware file hashes published by ESET and Cisco Talos, and criminal
 networks from Spamhaus DROP. A list of popular websites keeps those from being flagged by mistake. They're
 downloaded to `data/lists`, refreshed when mail is checked, and compared on your computer, so nothing about your mail is sent
-out. Turn them off with `intel.blocklists: false`. Sources and terms are in
+out. The app also keeps the list of domains
+registered in the last week from [smet.cz](https://smet.cz/) (CC BY 4.0), because most scam sites are only days old. Turn them all off with `intel.blocklists: false`. Sources and terms are in
 [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
 
-The services below are optional and free for personal use. Add the keys you have to `.env`
+The services below are optional and free for personal use. They only work when you run the code
+yourself: the installed Windows app never uses them, because their free plans don't allow it. Add the keys you have to `.env`
 (see `.env.example`), then check everything:
 
 ```bash

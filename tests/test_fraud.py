@@ -15,18 +15,21 @@ from conftest import make_email, run, signals
 from reportlab.pdfgen.canvas import Canvas
 
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
+from phishanalyzer.analyzers.lures import LureAnalyzer
 from phishanalyzer.config import Secrets, Settings
 from phishanalyzer.pipeline import analyze_email
 from tests.benchmark.runner import qr_pdf, qr_png
 
 fraud = FraudAnalyzer()
+lures = LureAnalyzer()
 WEBMAIL = "Laura Bennett <laura.example@gmail.com>"
 COMPANY = "Laura Bennett <laura@example.com>"
 
 
 def found(**kwargs) -> set[str]:
-    # run only the fraud check and give back the signals that scored
-    return signals(run(fraud, make_email(**kwargs)))
+    # run only the two scam checks and give back the signals that scored
+    email = make_email(**kwargs)
+    return signals(run(fraud, email) + run(lures, email))
 
 
 @pytest.mark.parametrize(
@@ -227,8 +230,12 @@ def test_blackmail():
 
 def test_fake_renewal_bill():
     text = "Your antivirus subscription was renewed for $399. Call +1 555 010 0100 to cancel."
-    assert "fraud.fake_renewal" in found(from_=WEBMAIL, text=text)
-    assert "fraud.fake_renewal" not in found(from_=COMPANY, text=text)
+    # a free address is worse, but these bills also come from domains the scammer owns
+    points = [
+        sum(f.points for f in run(lures, make_email(from_=sender, text=text)))
+        for sender in (WEBMAIL, COMPANY)
+    ]
+    assert points == [40, 30]
 
 
 def test_own_domain_account_threat_adds_up():

@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
+from phishanalyzer.config import NON_COMMERCIAL_SIGNALS, is_installed_app
 from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Finding, Level, Verdict
 
@@ -262,6 +263,14 @@ def _sighting(row: ScannedEmail) -> Sighting | None:
     )
 
 
+def _needs_missing_service(row: ScannedEmail) -> bool:
+    """True if the saved verdict has bad news from a service that the installed app can't use."""
+    return is_installed_app() and any(
+        f.get("points", 0) > 0 and NON_COMMERCIAL_SIGNALS.search(f.get("signal", ""))
+        for f in row.findings or []
+    )
+
+
 class Store:
     def __init__(self, db_path: Path | str):
         if str(db_path) == ":memory:":
@@ -358,10 +367,9 @@ class Store:
         score can just mean that the bad news is missing. Then the earlier verdict stays.
         `incomplete` says that checks were left out on purpose.
         """
-        if verdict.partial or incomplete:
-            kept = self._keep_worse(provider, email, verdict, rechecks)
-            if kept:
-                return kept
+        kept = self._keep_worse(provider, email, verdict, rechecks, incomplete)
+        if kept:
+            return kept
         row = ScannedEmail(
             provider=provider,
             provider_id=email.provider_id or "",
@@ -382,12 +390,15 @@ class Store:
         return saved
 
     def _keep_worse(
-        self, provider: str, email: Email, new: Verdict, rechecks: int
+        self, provider: str, email: Email, new: Verdict, rechecks: int, incomplete: bool
     ) -> ScannedEmail | None:
         """Keep the saved verdict if it's worse than the new one. None if it isn't."""
         with Session(self.engine) as s:
             row = s.exec(self._by_id(provider, email.provider_id or "")).first()
             if row is None or row.level is None:
+                return None
+            # not partial, so it only stays if it needed a service that this version can't ask
+            if not (new.partial or incomplete or _needs_missing_service(row)):
                 return None
             if (Level(row.level).rank, row.score or 0) <= (new.level.rank, new.score):
                 return None
