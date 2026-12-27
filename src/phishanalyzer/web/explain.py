@@ -218,6 +218,32 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "This mailbox doesn't know the sender yet, and they want something risky from you.",
     ),
+    # signs about mailboxes, files and favours
+    "fraud.mail_password": (LINK, "It wants your email password on another page."),
+    "fraud.mailbox_problem": (MESSAGE, "It says your mailbox has a problem only a link can fix."),
+    "fraud.meeting_install": (MESSAGE, "It wants you to install something to join a meeting."),
+    "fraud.open_web_page": (FILE, "It wants you to open a web page sent as a file."),
+    "fraud.enable_content": (
+        FILE,
+        "It wants you to turn on content or macros, which is how files install viruses.",
+    ),
+    "fraud.file_password": (
+        FILE,
+        "The file is locked and the password is in the email, so scanners can't look inside.",
+    ),
+    "fraud.asks_code": (MESSAGE, "It asks for a code sent to your phone. Never give that out."),
+    "fraud.bank_callback": (MESSAGE, "It warns about a payment and gives you a number to call."),
+    "fraud.order_on_credit": (MESSAGE, "A buyer you don't know wants goods now and pays later."),
+    "fraud.odd_payment": (MESSAGE, "It wants a fee paid in a way you can't trace or get back."),
+    "fraud.shared_document": (MESSAGE, "It shares a document through a site we don't know."),
+    "fraud.person_in_a_hurry": (
+        MESSAGE,
+        "A free email address asks for a favour or money and says you can't reach them as usual.",
+    ),
+    "fraud.odd_link_domain": (
+        LINK,
+        "The link goes to an unknown site with a made-up sounding name.",
+    ),
     "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
@@ -230,6 +256,7 @@ PROGRAMS = {
     "attachments.dangerous_type",
     "attachments.archive_dangerous",
     "attachments.malware_list",
+    "fraud.enable_content",
 }
 # Findings that mean the message wants money
 MONEY = {
@@ -244,6 +271,8 @@ MONEY = {
     "fraud.overpayment",
     "fraud.gift_card_payment",
     "fraud.false_registry",
+    "fraud.odd_payment",
+    "fraud.bank_callback",
 }
 
 # Signs that it's a scam for sure enough that asking the sender would be a mistake,
@@ -253,6 +282,10 @@ KNOWN_SCAMS = {
     "fraud.blackmail",
     "fraud.fake_renewal",
     "fraud.qr_login",
+    # no real company or friend needs these, so asking the sender only helps the scammer
+    "fraud.asks_code",
+    "fraud.odd_payment",
+    "fraud.bank_callback",
     "urls.phishing_list",
     "urls.urlhaus_online",
     "urls.urlhaus_known",
@@ -381,6 +414,8 @@ def _link_value(evidence: dict[str, Any]) -> str:
     for url in _items(evidence.get("urls")):
         found.append(_host(url.get("url") if isinstance(url, dict) else url))
     found.append(_host(evidence.get("url")))
+    # one check saves just the site name
+    found.append(evidence.get("host"))
     for host in [*_items(evidence.get("hosts")), evidence.get("domain")]:
         found.append(host.get("host") if isinstance(host, dict) else host)
     # Clean them, then remove empty ones and repeats without changing the order
@@ -476,7 +511,7 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
     # These two have their own headline, because the thing to avoid isn't just a click
     if "fraud.blackmail" in signals:
         return "Don't pay, and don't reply", has_file
-    if "fraud.fake_renewal" in signals:
+    if signals & {"fraud.fake_renewal", "fraud.bank_callback"}:
         return "Don't pay, and don't call their number", has_file
     # Say both, or a reader might think the code is still fine to scan
     if has_code and (has_link or has_file):

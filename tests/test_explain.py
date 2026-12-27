@@ -292,3 +292,31 @@ def test_a_bad_email_says_if_it_looks_like_phishing():
     # a clean email gets no label
     assert explain(row(Level.CLEAN)).threat == ""
     assert explain(row(None, error="boom")).threat == ""
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "person_in_a_hurry",
+        "mailbox_problem",
+        "mail_password",
+        "meeting_install",
+        "open_web_page",
+        "enable_content",
+        "file_password",
+        "order_on_credit",
+        "odd_payment",
+        "asks_code",
+        "bank_callback",
+        "shared_document",
+        "odd_link_domain",
+    ],
+)
+def test_latest_checks_have_plain_words(name):
+    x = explain(row(Level.HIGH, finding(f"fraud.{name}", message="Raw technical text")))
+    assert x.evidence and "Raw technical text" not in x.evidence[0].reasons
+
+
+def test_bank_callback_says_not_to_call():
+    x = explain(row(Level.SUSPICIOUS, finding("fraud.bank_callback", 30)))
+    assert "call their number" in x.title and "Go ahead" not in " ".join(x.steps)
