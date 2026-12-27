@@ -189,3 +189,15 @@ def test_screen_says_when_nothing_is_set_up_for_sign_in(make):
     _, _, client = make(lambda s, interactive: FakeProvider())
     html = client.get("/setup").text
     assert "Gmail sign-in isn&#39;t set up" in html and "Outlook sign-in isn&#39;t set up" in html
+
+
+def test_home_says_it_is_checking_right_after_setup(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    with client:
+        token = services.csrf_token
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+        wait_for(setup, "signed_in")
+        client.post("/setup/start", data={"dangerous": "move", "csrf": token})
+        html = client.get("/").text
+    assert "Checking your email" in html and 'http-equiv="refresh"' in html
