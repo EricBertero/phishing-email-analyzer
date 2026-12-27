@@ -15,8 +15,24 @@ from phishanalyzer.domains import browser_url, drop_invisible, hostname_of_url, 
 from phishanalyzer.models import Email, Url
 from phishanalyzer.parsing.wrappers import MAX_LINK, is_wrapper, look_inside, unwrap
 
-# Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
-_URL_RE = re.compile(r"((?:https?|ftp)://[^\s/$.?#].[^\s<>\"'\]\[]*|www\.[^\s<>\"'\]\[]+)", re.I)
+# Finds links written in a text: http, https and ftp addresses, and names that start with www.
+# A link goes on until a space, a quote or a bracket.
+_URL_RE = re.compile(
+    r"""
+    (?: (?:https?|ftp)://
+        (?: \[[0-9a-f:.]+\]           # the site can be a number like [2001:db8::1]
+          | [^\s/$.?\#]\S? )        # or a name. Browsers allow odd characters at the start
+      | www\.(?=[^\s<>"'\[\]])
+    )
+    [^\s<>"'\[\]]*
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+# The same with a user name in front, like http://bank"x@site.example. Browsers accept quotes
+# and brackets in the user name, and open the site after the @. The pattern above stops too early.
+_URL_WITH_USER_RE = re.compile(
+    r"""(?:https?|ftp)://[^\s/?#\\@]{0,200}@(?:\[[0-9a-f:.]+\])?[^\s<>"'\[\]]*""", re.IGNORECASE
+)
 _TRAILING = (
     ".,;:!?)]}>'\""
     # the same kind of marks in other languages, like curly and angle quotes
@@ -50,7 +66,12 @@ def _is_web_url(url: str) -> bool:
 
 
 def urls_from_text(text: str) -> list[Url]:
-    return [Url(url=_drop_symbols(_clean(m)), source="text") for m in _URL_RE.findall(text or "")]
+    text = text or ""
+    found = [match.group() for match in _URL_RE.finditer(text)]
+    # Keep both readings, because a mail app and a browser can disagree about where a link ends
+    known = set(found)
+    found += [link for link in _URL_WITH_USER_RE.findall(text) if link not in known]
+    return [Url(url=_drop_symbols(_clean(m)), source="text") for m in found]
 
 
 def _parse(html: str) -> BeautifulSoup:

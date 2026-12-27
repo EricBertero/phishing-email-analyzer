@@ -6,8 +6,8 @@ URL and IP/hostname reputation, and attachment analysis (file type, VirusTotal, 
 Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
 `Phish/Critical`). Critical cases also get an HTML/PDF report with an AI-written summary.
 
-> **Status: feature-complete rebuild, not yet battle-tested on real mailboxes.** This started as a hackathon project and is being rewritten
-> as a proper service. The original hackathon code is kept in [`legacy/`](legacy/) for reference.
+> **Status: feature-complete rebuild, not yet battle-tested on real mailboxes.** It needs a
+> trial on real mailboxes before you rely on it.
 
 ## Roadmap
 

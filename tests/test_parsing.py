@@ -8,7 +8,7 @@ from phishanalyzer.domains import hostname_of_url
 from phishanalyzer.parsing import parse_file, parse_message
 from phishanalyzer.parsing.forwarded import parse_forwarded
 from phishanalyzer.parsing.received import origin_hop, parse_hop, parse_received
-from phishanalyzer.parsing.urls import extract_urls, html_to_text
+from phishanalyzer.parsing.urls import extract_urls, html_to_text, urls_from_text
 
 
 def test_parse_basic_fields():
@@ -64,6 +64,45 @@ def test_html_links_keep_anchor_text_and_dedupe():
     assert [u.url for u in urls if u.source == "form"] == ["https://harvest.example/post"]
     # Style/script content is not visible text.
     assert "css.example" not in html_to_text(html)
+
+
+@pytest.mark.parametrize(
+    ("text", "link"),
+    [
+        ("go to http://a.example/x?y=1#z now", "http://a.example/x?y=1#z"),
+        ("HTTPS://A.EXAMPLE", "HTTPS://A.EXAMPLE"),
+        ("(www.a.example/login)", "http://www.a.example/login"),
+        ("ftp://files.example/a.exe", "ftp://files.example/a.exe"),
+        ('<"http://a.example">', "http://a.example"),
+        ("http://192.0.2.7:8080/x", "http://192.0.2.7:8080/x"),
+        ("http://[2001:db8::1]/login", "http://[2001:db8::1]/login"),
+        ("http://user@a.example/", "http://user@a.example/"),
+        ("http://'.a.example/x", "http://'.a.example/x"),
+    ],
+)
+def test_links_in_plain_text(text, link):
+    assert [url.url for url in urls_from_text(text)] == [link]
+
+
+@pytest.mark.parametrize(
+    ("text", "site"),
+    [
+        # browsers accept quotes and brackets in the user name, and open the part after the @
+        ("http://'@192.0.2.7/login", "192.0.2.7"),
+        ("http://a'b@192.0.2.7/login", "192.0.2.7"),
+        ("http://bank<x>[y]@a.example/", "a.example"),
+        ('http://bank"@[2001:db8::1]/', "2001:db8::1"),
+        # and a mail app opens the part before the bracket
+        ("<http://a.example>me@shop.example", "a.example"),
+    ],
+)
+def test_odd_user_names_do_not_hide_the_site(text, site):
+    assert site in {hostname_of_url(url.url) for url in urls_from_text(text)}
+
+
+@pytest.mark.parametrize("text", ["www.", "http://", "http:// a", "https://..."])
+def test_text_without_a_link(text):
+    assert urls_from_text(text) == []
 
 
 def test_text_urls_strip_trailing_punctuation():
