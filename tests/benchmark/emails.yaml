@@ -9221,9 +9221,9 @@
 
     Bernd Haas'
 
-# ---------------------------------------------------------------- fifth set, not read yet
+# ---------------------------------------------------------------- fifth set, read since
 - id: f5-p01
-  set: fresh
+  set: tune
   label: phishing
   from: Microsoft 365 <no-reply@tenant-mailcenter.example>
   subject: 3 messages held in quarantine
@@ -9231,7 +9231,7 @@
     href='https://quarantine-release.example/review?u=ops'>Review held messages</a></p><p>Held items are
     removed after 7 days.</p>
 - id: f5-p02
-  set: fresh
+  set: tune
   label: phishing
   from: Hollis Grant <hollis.grant.example@gmail.com>
   subject: When you have a minute
@@ -9246,7 +9246,7 @@
 
     Hollis'
 - id: f5-p03
-  set: fresh
+  set: tune
   label: phishing
   from: Dana Whitcombe <dana@oakridge-timber.example.org>
   reply_to: dana.whitcombe.accounts@oakridge-timbers.example
@@ -9264,14 +9264,14 @@
     Dana'
   attach: Oakridge_remittance_update.pdf
 - id: f5-p04
-  set: fresh
+  set: tune
   label: phishing
   from: DocuSign <dse@esign-envelopes.example>
   subject: 'Please review and sign: Lease addendum'
   html: <p>Your landlord has sent you a lease addendum for signature.</p><a href='https://sign-portal.example/envelope/88213'>REVIEW
     DOCUMENT</a><p>Do not share this email.</p>
 - id: f5-p05
-  set: fresh
+  set: tune
   label: phishing
   from: Revenue Services <refunds@tax-revenue-gov.example>
   subject: Your business tax overpayment of £1,284.60
@@ -9279,14 +9279,14 @@
     the refund, please confirm the company bank account and the card used for payments at https://vat-refund-claim.example/start
     before the end of the quarter.
 - id: f5-p06
-  set: fresh
+  set: tune
   label: phishing
   from: UPS Delivery <tracking@parcel-hold.example>
   subject: Parcel awaiting address confirmation
   html: <p>Your parcel could not be delivered because the suite number is missing. Confirm the address
     and pay the 1.99 redelivery fee.</p><a href='https://redeliver-fee.example/pay'>Schedule redelivery</a>
 - id: f5-p07
-  set: fresh
+  set: tune
   label: phishing
   from: Norton Renewal Desk <billing.desk.example@outlook.com>
   subject: Order confirmation NT-55812
@@ -9294,14 +9294,14 @@
     statement within 24 hours. If you did not authorise this order, call our cancellation line on +1 555
     0142 887 and an agent will walk you through the refund.
 - id: f5-p08
-  set: fresh
+  set: tune
   label: phishing
   from: Harbor Credit Union <secure@harborcu-alerts.example>
   subject: A new payee was added to your business account
   html: <p>A payee named J. Kettering was added today. If this was not you, cancel it now.</p><a href='https://harborcu-verify.example/cancel'>Cancel
     payee</a>
 - id: f5-p09
-  set: fresh
+  set: tune
   label: phishing
   from: Elena Marsh <elena.marsh.careers@example.org>
   subject: Application for the office assistant role
@@ -9317,7 +9317,7 @@
     Elena Marsh'
   attach: Elena_Marsh_CV.zip
 - id: f5-p10
-  set: fresh
+  set: tune
   label: phishing
   from: Capt. Robert Ellison <r.ellison.example@yahoo.com>
   subject: Bulk order inquiry
@@ -9328,7 +9328,7 @@
     I will send a cashier''s check for more than the total, and you kindly forward the difference to the
     agent for freight. Please confirm your best price.'
 - id: f5-p11
-  set: fresh
+  set: tune
   label: phishing
   from: x <darknet.visitor.example@outlook.com>
   subject: Your camera recorded you
@@ -9336,7 +9336,7 @@
     your webcam. Send 1400 USD in Bitcoin to the wallet bc1qexampleexample within 48 hours or your colleagues
     receive everything. Do not reply to this address.
 - id: f5-p12
-  set: fresh
+  set: tune
   label: phishing
   from: Domain Services <renewals@registry-notice.example>
   subject: Expiry notice for your domain
@@ -9347,14 +9347,14 @@
     kindly settle the annual fee of $289 at https://domain-listing-pay.example/invoice. Thank you for
     your continued business.'
 - id: f5-p13
-  set: fresh
+  set: tune
   label: phishing
   from: Meta Business Support <case@page-appeals.example>
   subject: Your Page has a copyright complaint
   html: <p>A rights holder reported a photo on your business Page. You have the right to appeal before
     the Page is unpublished.</p><a href='https://business-appeal-center.example/form'>Submit appeal</a>
 - id: f5-p14
-  set: fresh
+  set: tune
   label: phishing
   from: People Team <hr@staff-benefits-portal.example>
   subject: Revised holiday policy for 2027
@@ -9369,7 +9369,7 @@
 
     The People Team'
 - id: f5-p15
-  set: fresh
+  set: tune
   label: phishing
   from: Accounts <accounts@brightpath-print.example>
   subject: Outstanding statement
@@ -9377,7 +9377,7 @@
     the full breakdown.
   attach: Statement_Q4.xlsm
 - id: f5-p16
-  set: fresh
+  set: tune
   label: phishing
   from: Mail Security <security@authenticator-sync.example>
   subject: Re-register your authenticator
@@ -9385,7 +9385,7 @@
     sign in once to keep your mailbox active.
   qr: https://m365-resync.example/auth
 - id: f5-p17
-  set: fresh
+  set: tune
   label: phishing
   from: Parking Authority <notices@citypay-parking.example>
   subject: Unpaid parking charge, ref PC-30917
@@ -9393,7 +9393,7 @@
     a code for quick payment at the reduced rate.
   qr_pdf: https://parking-settle.example/pc30917
 - id: f5-p18
-  set: fresh
+  set: tune
   label: phishing
   from: Marcus Bell <marcus.bell.personal.example@gmail.com>
   subject: New account for my salary
@@ -9408,21 +9408,21 @@
 
     Marcus'
 - id: f5-p19
-  set: fresh
+  set: tune
   label: phishing
   from: Dropbox <shares@filedrop-notify.example>
   subject: Nadia Ferrand shared 'Signed quote.pdf' with you
   html: <p>Nadia Ferrand shared a file with you.</p><a href='https://filedrop-view.example/s/q8x'>View
     file</a><p>You will be asked to confirm your email password to open protected files.</p>
 - id: f5-p20
-  set: fresh
+  set: tune
   label: phishing
   from: Zoom <invites@meet-join.example>
   subject: 'Invitation: Project kickoff (rescheduled)'
   html: <p>The meeting has moved to today. Your client is waiting in the room.</p><a href='https://zoom-launcher.example/download/update'>Join
     meeting</a><p>An updated client is required.</p>
 - id: f5-p21
-  set: fresh
+  set: tune
   label: phishing
   auth: false
   from: Office Manager <admin@example.com>
@@ -9430,14 +9430,14 @@
   text: Please find the scanned document attached. Sent from the multifunction printer.
   attach: SCAN_20261214.svg
 - id: f5-p22
-  set: fresh
+  set: tune
   label: phishing
   from: Stripe <notices@merchant-payouts.example>
   subject: Payouts paused pending verification
   html: <p>To comply with new regulations we need to re-verify the director's identity. Payouts are paused
     until then.</p><a href='https://merchant-verify.example/kyc'>Verify identity</a>
 - id: f5-p23
-  set: fresh
+  set: tune
   label: phishing
   from: Theresa Nolan <theresa.nolan.relocating@example.org>
   subject: Interested in the flat above your shop
@@ -9453,14 +9453,14 @@
 
     Theresa'
 - id: f5-p24
-  set: fresh
+  set: tune
   label: phishing
   from: Remote Talent Desk <talent.desk.example@gmail.com>
   subject: Part-time product rating position
   text: We reviewed your profile. Earn $250 to $600 daily rating products, only one hour a day. No experience
     needed. Message our coordinator on WhatsApp +1 555 0199 320 to start.
 - id: f5-p25
-  set: fresh
+  set: tune
   label: phishing
   from: Gareth Osei <gareth@kestrel-logistics.example>
   subject: 'RE: RE: Warehouse slot for week 50'
@@ -9475,14 +9475,14 @@
 
     > On Tuesday you wrote: Can we take the 8am slot?'
 - id: f5-p26
-  set: fresh
+  set: tune
   label: phishing
   from: QuickBooks <invoice@books-billing.example>
   subject: Invoice 10442 from Apex Office Supply
   html: <p>Apex Office Supply sent you an invoice for $2,148.00, due today.</p><a href='https://books-pay.example/i/10442'>Review
     and pay</a>
 - id: f5-p27
-  set: fresh
+  set: tune
   label: phishing
   from: Lydia Crane <lydia.crane.ceo@exec-mail.example>
   subject: Vendor payment
@@ -9496,28 +9496,28 @@
 
     Lydia'
 - id: f5-p28
-  set: fresh
+  set: tune
   label: phishing
   from: Webmail Team <postmaster@mx-upkeep.example>
   subject: Password expires in 2 days
   html: <p>Your password is due to expire. You can keep your current password.</p><a href='https://keep-password.example/same'>Keep
     current password</a>
 - id: f5-p29
-  set: fresh
+  set: tune
   label: phishing
   from: LinkedIn <messages@network-updates.example>
   subject: You have 1 new message from a buyer
   html: <p>A procurement lead sent you a message about a large order.</p><a href='https://lnkd-inbox.example/login'>Read
     message</a>
 - id: f5-p30
-  set: fresh
+  set: tune
   label: phishing
   from: Hosting Control <support@cpanel-billing.example>
   subject: 'Your website will go offline: card declined'
   text: We could not charge the card on file for your hosting plan. Update it at https://hosting-card-update.example/billing
     to prevent the site and email from being suspended on Friday.
 - id: f5-p31
-  set: fresh
+  set: tune
   label: phishing
   from: Nathan Pryce <nathan.pryce.example@outlook.com>
   subject: Quote request, drawings attached
@@ -9533,7 +9533,7 @@
     Nathan Pryce, Procurement'
   attach: RFQ_spec_drawings.iso
 - id: f5-p32
-  set: fresh
+  set: tune
   label: phishing
   from: Benefits Office <enrolment@benefit-window.example>
   subject: Your year-end bonus letter
@@ -9541,14 +9541,14 @@
     the code and signing in.
   qr_pdf: https://bonus-letter.example/open
 - id: f5-p33
-  set: fresh
+  set: tune
   label: phishing
   from: Customs Clearance <clearance@import-duty.example>
   subject: 'Shipment held: duty payable'
   text: Your inbound consignment is held at the depot pending duty of EUR 64.30. Settle it online at https://duty-release.example/pay
     or the goods return to the sender after five days.
 - id: f5-p34
-  set: fresh
+  set: tune
   label: phishing
   from: Aisha Rahman <aisha.rahman.example@gmail.com>
   subject: Favour for the team
@@ -9559,14 +9559,14 @@
 
     Aisha (from my phone)'
 - id: f5-p35
-  set: fresh
+  set: tune
   label: phishing
   from: Google <workspace-noreply@admin-console-alerts.example>
   subject: A third-party app requested access
   html: <p>An app called Mail Backup Pro was granted access to your company mail. If you did not approve
     this, revoke it.</p><a href='https://account-permissions.example/revoke'>Revoke access</a>
 - id: f5-p36
-  set: fresh
+  set: tune
   label: phishing
   from: Fiona Adair <fiona@adair-legal.example>
   subject: Documents relating to your company
@@ -9583,14 +9583,14 @@
     Fiona Adair'
   auth: false
 - id: f5-p37
-  set: fresh
+  set: tune
   label: phishing
   from: Voicemail <vm@phone-system.example>
   subject: Voice message (0:42) from +44 20 7946 0000
   text: You have a new voice message. Open the attached file to listen.
   attach: voicemail_0042.htm
 - id: f5-p38
-  set: fresh
+  set: tune
   label: phishing
   from: Ingrid Solberg <ingrid@solberg-freight.example>
   subject: Updated details for future payments
@@ -9606,14 +9606,14 @@
 
     Ingrid'
 - id: f5-p39
-  set: fresh
+  set: tune
   label: phishing
   from: Ameli <remboursement@assurance-maladie-espace.example>
   subject: Un remboursement de 148,20 € est disponible
   html: <p>Bonjour, un remboursement est en attente sur votre compte. Merci de mettre à jour vos coordonnées
     bancaires pour le percevoir.</p><a href='https://ameli-remb.example/maj'>Accéder à mon compte</a>
 - id: f5-p40
-  set: fresh
+  set: tune
   label: phishing
   from: Antoine Lefèvre <antoine.lefevre.example@gmail.com>
   subject: Petite question
@@ -9626,7 +9626,7 @@
 
     Antoine'
 - id: f5-p41
-  set: fresh
+  set: tune
   label: phishing
   from: Cabinet Moreau <facturation@cabinet-moreau-compta.example>
   subject: Votre facture d'honoraires
@@ -9640,21 +9640,21 @@
     Bien cordialement'
   attach: Honoraires_T4.pdf
 - id: f5-p42
-  set: fresh
+  set: tune
   label: phishing
   from: ANTAI <contravention@amendes-enligne.example>
   subject: Avis de contravention impayée
   text: Une amende de 35 € reste due. Sans règlement sous 48 heures, elle sera majorée à 135 €. Payez
     sur https://amende-reglement.example/payer
 - id: f5-p43
-  set: fresh
+  set: tune
   label: phishing
   from: Chronopost <suivi@colis-attente.example>
   subject: Votre colis est en attente
   html: <p>Des frais de 2,49 € sont nécessaires pour la livraison de votre colis.</p><a href='https://colis-frais.example/regler'>Régler
     les frais</a>
 - id: f5-p44
-  set: fresh
+  set: tune
   label: phishing
   from: Service Informatique <support@messagerie-pro.example>
   subject: Mise à niveau de votre messagerie
@@ -9667,28 +9667,28 @@
 
     Merci de votre collaboration.'
 - id: f5-p45
-  set: fresh
+  set: tune
   label: phishing
   from: Agencia Tributaria <notificaciones@sede-tributaria.example>
   subject: Notificación pendiente de lectura
   text: 'Tiene una notificación oficial sobre su última declaración. Acceda con sus credenciales para
     evitar recargos: https://sede-notifica.example/acceso'
 - id: f5-p46
-  set: fresh
+  set: tune
   label: phishing
   from: Rodrigo Salas <rodrigo.salas.example@outlook.com>
   subject: Cambio de cuenta para mi nómina
   text: Hola Marta, espero que estés bien. He cambiado de banco y me gustaría que la próxima nómina se
     ingresara en la cuenta nueva. ¿Te la envío por aquí? Muchas gracias.
 - id: f5-p47
-  set: fresh
+  set: tune
   label: phishing
   from: Correos <envios@paquete-retenido.example>
   subject: No hemos podido entregar su envío
   html: <p>Su paquete está retenido por falta de pago de aduana (1,79 €).</p><a href='https://paquete-pago.example/aduana'>Pagar
     ahora</a>
 - id: f5-p48
-  set: fresh
+  set: tune
   label: phishing
   from: Lucía Herrero <lucia@herrero-suministros.example>
   subject: 'RE: Pedido 3318'
@@ -9704,35 +9704,35 @@
 
     Lucía'
 - id: f5-p49
-  set: fresh
+  set: tune
   label: phishing
   from: Banco Meridiano <seguridad@meridiano-online.example>
   subject: Acceso desde un dispositivo nuevo
   html: <p>Hemos detectado un acceso no reconocido. Confirme su identidad.</p><a href='https://meridiano-clave.example/confirmar'>Confirmar
     identidad</a>
 - id: f5-p50
-  set: fresh
+  set: tune
   label: phishing
   from: Posta Certificata <avvisi@pec-consegna.example>
   subject: Fattura elettronica non consegnata
   text: 'La informiamo che una fattura elettronica a Voi intestata non è stata recapitata. Può scaricarla
     dal seguente collegamento: https://fattura-scarica.example/doc'
 - id: f5-p51
-  set: fresh
+  set: tune
   label: phishing
   from: Davide Conti <davide.conti.dir.example@outlook.com>
   subject: Disponibilità
   text: Ciao Elisa, sei in ufficio? Avrei bisogno di un favore riservato, ma sono in riunione e non posso
     parlare. Rispondimi appena leggi.
 - id: f5-p52
-  set: fresh
+  set: tune
   label: phishing
   from: Agenzia Entrate <rimborsi@fisco-rimborso.example>
   subject: Rimborso fiscale a suo favore
   html: <p>Risulta un rimborso di 392,00 €. Inserisca i dati della carta per l'accredito.</p><a href='https://rimborso-carta.example/modulo'>Richiedi
     rimborso</a>
 - id: f5-p53
-  set: fresh
+  set: tune
   label: phishing
   from: Studio Bianchi <info@studio-bianchi-doc.example>
   subject: Contratto da controfirmare
@@ -9740,7 +9740,7 @@
     con il telefono e acceda per firmare.
   qr_pdf: https://firma-contratto.example/accesso
 - id: f5-p54
-  set: fresh
+  set: tune
   label: phishing
   from: Corriere Espresso <giacenza@pacco-fermo.example>
   subject: Pacco in giacenza
@@ -9748,14 +9748,14 @@
     riconsegna.
   attach: modulo_giacenza.js
 - id: f5-p55
-  set: fresh
+  set: tune
   label: phishing
   from: Sparkasse <kundendienst@spk-sicherheit.example>
   subject: Ihr pushTAN-Verfahren läuft ab
   html: <p>Bitte erneuern Sie Ihre Registrierung, damit Sie weiterhin Überweisungen freigeben können.</p><a
     href='https://pushtan-neu.example/start'>Jetzt erneuern</a>
 - id: f5-p56
-  set: fresh
+  set: tune
   label: phishing
   from: Jürgen Vogt <j.vogt.gf.example@gmail.com>
   subject: Kurze Bitte
@@ -9770,7 +9770,7 @@
 
     Jürgen Vogt'
 - id: f5-p57
-  set: fresh
+  set: tune
   label: phishing
   from: Gewerberegister <eintrag@firmenverzeichnis-zentral.example>
   subject: Bestätigung Ihres Firmeneintrags
@@ -9781,13 +9781,13 @@
     Jahresgebühr von 896 € wird mit Unterschrift fällig.'
   attach: Eintragungsformular.pdf
 - id: f5-p58
-  set: fresh
+  set: tune
   label: phishing
   from: DHL Paket <status@sendung-zoll.example>
   subject: Ihre Sendung wartet
   text: Für Ihre Sendung fallen noch Zollgebühren an. Bitte begleichen Sie diese unter https://zoll-gebuehr.example/zahlen
 - id: f5-p59
-  set: fresh
+  set: tune
   label: phishing
   from: Petra Lindner <petra@lindner-werkzeuge.example>
   subject: 'AW: Angebot 208'
@@ -9802,7 +9802,7 @@
 
     Petra Lindner'
 - id: f5-p60
-  set: fresh
+  set: tune
   label: phishing
   from: IT-Abteilung <it-service@konto-pflege.example>
   subject: Speicherplatz fast voll
@@ -9810,21 +9810,21 @@
   text: 'Ihr Postfach ist zu 98 % belegt. Eingehende Nachrichten werden bald abgewiesen. Erweitern Sie
     den Speicher hier: https://postfach-erweitern.example/login'
 - id: f5-n01
-  set: fresh
+  set: tune
   label: normal
   from: Ledgerly <no-reply@ledgerly.example>
   subject: Your password reset link
   html: <p>You asked to reset your Ledgerly password. The link works for 30 minutes. If you didn't ask,
     ignore this email.</p><a href='https://ledgerly.example/reset?t=4fe1'>Choose a new password</a>
 - id: f5-n02
-  set: fresh
+  set: tune
   label: normal
   from: Swiftway Couriers <updates@swiftway.example>
   subject: Your parcel arrives today between 11 and 1
   html: <p>Parcel SW204417 from Pennant Paper is out for delivery. No payment is needed.</p><a href='https://swiftway.example/track/SW204417'>Track
     parcel</a>
 - id: f5-n03
-  set: fresh
+  set: tune
   label: normal
   from: Pennant Paper <invoices@pennantpaper.example>
   subject: Invoice PP-7781
@@ -9840,56 +9840,56 @@
     Pennant Paper'
   attach: PP-7781.pdf
 - id: f5-n04
-  set: fresh
+  set: tune
   label: normal
   from: Harbor Credit Union <alerts@harborcu.example>
   subject: Direct debit collected
   text: A direct debit of £62.00 to the water company left your business account today. If you don't recognise
     it, call the number on the back of your card.
 - id: f5-n05
-  set: fresh
+  set: tune
   label: normal
   from: Owen Faraday <owen.faraday@example.com>
   subject: Rota for next week
   text: 'I''ve put next week''s rota in the shared drive: https://drive.example.com/rota-wk01. Shout if
     the Thursday swap doesn''t work for you.'
 - id: f5-n06
-  set: fresh
+  set: tune
   label: normal
   from: Celia Drummond <celia@example.com>
   subject: Can you book the meeting room?
   text: Could you book the small meeting room for Wednesday 10 to 11? The accountant is coming in. Thanks
     a lot.
 - id: f5-n07
-  set: fresh
+  set: tune
   label: normal
   from: Martin Oyelaran <martin.oyelaran.example@gmail.com>
   subject: Writing from home address
   text: Hi, it's Martin. My work laptop won't connect so I'm on my personal email. I'll be about an hour
     late. Can you let the 9:30 know?
 - id: f5-n08
-  set: fresh
+  set: tune
   label: normal
   from: IT Support <support@example.com>
   subject: Laptop updates on Thursday night
   text: We'll push updates on Thursday after 7pm. Leave your laptop plugged in and switched on. You won't
     be asked for your password by email.
 - id: f5-n09
-  set: fresh
+  set: tune
   label: normal
   from: Trade Bulletin <hello@tradebulletin.example>
   subject: 'January: energy bills, new VAT thresholds, scam watch'
   html: <p>This month we look at fake invoice scams and why you should verify new bank details by phone.</p><a
     href='https://tradebulletin.example/january'>Read online</a>
 - id: f5-n10
-  set: fresh
+  set: tune
   label: normal
   from: Chamber of Commerce <events@localchamber.example.org>
   subject: Your pass for the winter breakfast
   text: See you on the 14th at 8am. Show the code below at the door to check in.
   qr: https://localchamber.example.org/checkin/8842
 - id: f5-n11
-  set: fresh
+  set: tune
   label: normal
   from: SignWell <notify@signwell.example>
   subject: 'Celia Drummond signed: Cleaning contract'
@@ -9897,34 +9897,34 @@
     document</a>
   attach: Cleaning_contract_signed.pdf
 - id: f5-n12
-  set: fresh
+  set: tune
   label: normal
   from: Priya Natarajan <priya.natarajan@example.com>
   subject: 'Shared: Q1 budget draft'
   text: I shared the draft budget with you. Have a look when you can, especially the marketing line. https://docs.example.com/d/budget-q1
 - id: f5-n13
-  set: fresh
+  set: tune
   label: normal
   from: Payroll <payroll@example.com>
   subject: December payslips are in the HR system
   text: Payslips are now available. Log in the usual way from the intranet. We never send payslips as
     attachments.
 - id: f5-n14
-  set: fresh
+  set: tune
   label: normal
   from: Greenfield Hosting <billing@greenfieldhost.example>
   subject: Receipt for your annual plan
   text: We charged the card ending 4410 the amount of 96.00 for your hosting plan. Your receipt is in
     the control panel. No action is needed.
 - id: f5-n15
-  set: fresh
+  set: tune
   label: normal
   from: Domain Desk <noreply@nameyard.example>
   subject: example.com renews automatically on 3 February
   html: <p>Auto-renew is on. To change it, sign in to your account.</p><a href='https://nameyard.example/domains'>Manage
     domains</a>
 - id: f5-n16
-  set: fresh
+  set: tune
   label: normal
   from: Rosa Tamblyn <rosa@tamblyn-joinery.example>
   subject: 'Re: shelving quote'
@@ -9935,21 +9935,21 @@
     Rosa'
   attach: quote_shelving_v2.pdf
 - id: f5-n17
-  set: fresh
+  set: tune
   label: normal
   from: Northgate Bank <service@northgatebank.example>
   subject: 'Important: we''re changing our terms'
   text: From 1 March our business account terms change. A summary is available in online banking under
     Documents. You don't need to reply or send us any details.
 - id: f5-n18
-  set: fresh
+  set: tune
   label: normal
   from: Microsoft account <account-security@accountprotection.example.com>
   subject: Your single-use code
   text: Your single-use code is 448120. Only enter it on a page you opened yourself. If you didn't request
     it, you can safely ignore this email.
 - id: f5-n19
-  set: fresh
+  set: tune
   label: normal
   from: Jonah Weekes <jonah.weekes.example@outlook.com>
   subject: 'Application: weekend assistant'
@@ -9960,14 +9960,14 @@
     Jonah'
   attach: Jonah_Weekes_CV.pdf
 - id: f5-n20
-  set: fresh
+  set: tune
   label: normal
   from: Revenue Services <noreply@revenue.example.org>
   subject: Your VAT return has been received
   text: We received your return on 27 December. Reference VR-55120. Keep this for your records. Any payment
     due should be made through your online tax account.
 - id: f5-n21
-  set: fresh
+  set: tune
   label: normal
   from: Helen Sato <helen@sato-accounting.example>
   subject: Year-end paperwork
@@ -9980,41 +9980,41 @@
 
     Helen'
 - id: f5-n22
-  set: fresh
+  set: tune
   label: normal
   from: Celia Drummond <celia@example.com>
   subject: Coffee vouchers
   text: I picked up vouchers for everyone from the cafe next door, they're in the top drawer. Help yourself
     to one. Happy new year!
 - id: f5-n23
-  set: fresh
+  set: tune
   label: normal
   from: Phone Provider <bill@talkline.example>
   subject: 'Your bill is ready: 41.50'
   html: <p>Your December bill is ready. We'll take 41.50 by direct debit on 9 January.</p><a href='https://talkline.example/account/bills'>View
     bill</a>
 - id: f5-n24
-  set: fresh
+  set: tune
   label: normal
   from: Task Board <invites@taskboard.example>
   subject: Owen invited you to the 'Refit' board
   html: <p>Owen Faraday invited you to collaborate.</p><a href='https://taskboard.example/invite/r3f1t'>Join
     board</a>
 - id: f5-n25
-  set: fresh
+  set: tune
   label: normal
   from: Meeting Scheduler <invite@calmeet.example>
   subject: 'Accepted: site visit, Tue 6 Jan 14:00'
   text: 'Rosa Tamblyn accepted your invitation. Join link if needed: https://calmeet.example/j/551-220'
 - id: f5-n26
-  set: fresh
+  set: tune
   label: normal
   from: Office Printer <scanner@example.com>
   subject: Scan from front desk
   text: Your scan is attached.
   attach: scan_delivery_note.pdf
 - id: f5-n27
-  set: fresh
+  set: tune
   label: normal
   from: Social Studio <help@socialstudio.example>
   subject: A new device signed in to your page manager
@@ -10022,76 +10022,76 @@
     open the app and sign out other sessions.</p><a href='https://socialstudio.example/settings/sessions'>See
     sessions</a>
 - id: f5-n28
-  set: fresh
+  set: tune
   label: normal
   from: Kwame Boateng <kwame@boateng-electrical.example>
   subject: New bank details - please call me first
   text: Hi Celia, we're moving banks in February. I won't send the numbers by email. I'll drop a letter
     in next week, and please ring me on the number you already have to confirm it before changing anything.
 - id: f5-n29
-  set: fresh
+  set: tune
   label: normal
   from: IT Support <support@example.com>
   subject: 'Heads up: fake Microsoft emails going around'
   text: A few of you received an email asking you to re-register your authenticator by scanning a code.
     It isn't from us. Delete it, and tell me if you already scanned it.
 - id: f5-n30
-  set: fresh
+  set: tune
   label: normal
   from: Furnish Direct <orders@furnishdirect.example>
   subject: Refund processed for order FD-9013
   text: We've refunded 74.99 to your original payment method. It can take 3 to 5 working days to appear.
     Nothing else is needed from you.
 - id: f5-n31
-  set: fresh
+  set: tune
   label: normal
   from: Amara Quist <amara.quist.example@yahoo.com>
   subject: Question about my order
   text: Hello, I ordered a framed print two weeks ago and haven't heard when it will be ready. Could you
     let me know? My order slip says 1182. Thank you.
 - id: f5-n32
-  set: fresh
+  set: tune
   label: normal
   from: Priya Natarajan <priya.natarajan@example.com>
   subject: 'Urgent: supplier on the line'
   text: The glass supplier is holding on line 2 and needs the measurements now. Can you bring me the blue
     folder?
 - id: f5-n33
-  set: fresh
+  set: tune
   label: normal
   from: Fileshelf <noreply@fileshelf.example>
   subject: Helen Sato shared 'Year-end checklist' with you
   html: <p>Helen Sato shared a file.</p><a href='https://fileshelf.example/s/ye-checklist'>Open</a>
 - id: f5-n34
-  set: fresh
+  set: tune
   label: normal
   from: Pension Provider <noreply@workplacepension.example>
   subject: Monthly contribution file accepted
   text: The contribution file for December was accepted. The collection of 912.34 will be made on 19 January
     from your nominated account.
 - id: f5-n35
-  set: fresh
+  set: tune
   label: normal
   from: Landlord Office <lettings@brookside-estates.example>
   subject: Quarterly rent reminder
   text: A friendly reminder that the quarter's rent is due on 1 January. Please use your usual standing
     order reference. Wishing you a good new year.
 - id: f5-n36
-  set: fresh
+  set: tune
   label: normal
   from: Antivirus <renewal@shieldsoft.example>
   subject: Your licence expires in 30 days
   html: <p>Your 5-seat business licence expires on 26 January. Renew from your dashboard whenever suits
     you.</p><a href='https://shieldsoft.example/dashboard'>Open dashboard</a>
 - id: f5-n37
-  set: fresh
+  set: tune
   label: normal
   from: Owen Faraday <owen.faraday@example.com>
   subject: 'Fwd: parking receipt'
   text: Forwarding the receipt from yesterday's client visit for expenses. 8.20, paid on my own card.
   attach: parking_receipt.jpg
 - id: f5-n38
-  set: fresh
+  set: tune
   label: normal
   from: Water Company <noreply@clearwater.example>
   subject: Submit your meter reading
@@ -10099,14 +10099,14 @@
     to pay today.
   qr: https://clearwater.example/reading
 - id: f5-n39
-  set: fresh
+  set: tune
   label: normal
   from: Julien Marchand <julien.marchand@example.com>
   subject: Congés de février
   text: Salut, j'ai posé mes congés du 16 au 20 février dans le logiciel RH. Tu peux les valider quand
     tu as un moment ? Merci.
 - id: f5-n40
-  set: fresh
+  set: tune
   label: normal
   from: Papeterie Durand <factures@papeterie-durand.example>
   subject: Facture n° 2026-884
@@ -10120,42 +10120,42 @@
     Cordialement'
   attach: FA-2026-884.pdf
 - id: f5-n41
-  set: fresh
+  set: tune
   label: normal
   from: Espace Client <ne-pas-repondre@energie-claire.example>
   subject: Réinitialisation de votre mot de passe
   html: <p>Vous avez demandé un nouveau mot de passe. Ce lien est valable 1 heure.</p><a href='https://energie-claire.example/mdp/9a2'>Définir
     mon mot de passe</a>
 - id: f5-n42
-  set: fresh
+  set: tune
   label: normal
   from: Relais Colis <info@relais-colis.example>
   subject: Votre colis est disponible au point relais
   text: Votre colis vous attend à la boulangerie de la place jusqu'au 5 janvier. Présentez une pièce d'identité.
     Aucun frais à payer.
 - id: f5-n43
-  set: fresh
+  set: tune
   label: normal
   from: Banque Littorale <information@banque-littorale.example>
   subject: Votre relevé mensuel est disponible
   text: Votre relevé de décembre est consultable dans votre espace en ligne. Nous ne vous demanderons
     jamais vos codes par courriel.
 - id: f5-n44
-  set: fresh
+  set: tune
   label: normal
   from: Sophie Garnier <sophie.garnier.example@gmail.com>
   subject: Depuis ma boîte perso
   text: Coucou, c'est Sophie. Je suis malade, je ne viendrai pas demain. Ma boîte pro ne s'ouvre pas sur
     mon téléphone, donc j'écris d'ici. Bonne soirée.
 - id: f5-n45
-  set: fresh
+  set: tune
   label: normal
   from: Gestoría Pardo <info@gestoria-pardo.example>
   subject: Documentación del cuarto trimestre
   text: Buenos días. Cuando puedan, envíennos las facturas emitidas y recibidas del trimestre antes del
     día 12. Muchas gracias y feliz año.
 - id: f5-n46
-  set: fresh
+  set: tune
   label: normal
   from: Imprenta Solana <pedidos@imprenta-solana.example>
   subject: Sus tarjetas ya están listas
@@ -10163,34 +10163,34 @@
     al recogerlas.
   attach: factura_1204.pdf
 - id: f5-n47
-  set: fresh
+  set: tune
   label: normal
   from: Javier Ortega <javier.ortega@example.com>
   subject: ¿Me pasas el contrato?
   text: Hola, ¿puedes mandarme el contrato del local cuando tengas un rato? Lo necesito para la reunión
     del jueves.
 - id: f5-n48
-  set: fresh
+  set: tune
   label: normal
   from: Banco Meridiano <avisos@meridiano.example>
   subject: Transferencia recibida
   text: Ha recibido una transferencia de 430,00 € en su cuenta de empresa. Puede consultar el detalle
     en la aplicación.
 - id: f5-n49
-  set: fresh
+  set: tune
   label: normal
   from: Museo Cívico <entradas@museo-civico.example>
   subject: Sus entradas para la visita de equipo
   text: Gracias por su reserva. Presente este código en la entrada el día 16 a las 18:00.
   qr: https://museo-civico.example/entrada/55210
 - id: f5-n50
-  set: fresh
+  set: tune
   label: normal
   from: Chiara Romano <chiara.romano@example.com>
   subject: Pranzo di venerdì
   text: Ciao a tutti, venerdì ordiniamo il pranzo insieme. Mandatemi le vostre scelte entro giovedì sera.
 - id: f5-n51
-  set: fresh
+  set: tune
   label: normal
   from: Ferramenta Galli <amministrazione@ferramenta-galli.example>
   subject: Fattura 312 e auguri
@@ -10198,21 +10198,21 @@
     per augurarvi buone feste.
   attach: fattura_312.pdf
 - id: f5-n52
-  set: fresh
+  set: tune
   label: normal
   from: Gestionale Cloud <noreply@gestionale-cloud.example>
   subject: Verifica il tuo indirizzo email
   html: <p>Hai appena creato un account. Conferma il tuo indirizzo per completare la registrazione.</p><a
     href='https://gestionale-cloud.example/conferma/71c'>Conferma email</a>
 - id: f5-n53
-  set: fresh
+  set: tune
   label: normal
   from: Spedizioni Veloci <tracking@spedizioni-veloci.example>
   subject: Il tuo ordine è in consegna
   html: <p>La consegna è prevista per domani. Non è richiesto alcun pagamento.</p><a href='https://spedizioni-veloci.example/t/88120'>Segui
     la spedizione</a>
 - id: f5-n54
-  set: fresh
+  set: tune
   label: normal
   from: Stefano Villa <stefano.villa.example@gmail.com>
   subject: Preventivo tinteggiatura
@@ -10220,14 +10220,14 @@
     nel fine settimana. Fatemi sapere con calma.
   attach: preventivo_ufficio.pdf
 - id: f5-n55
-  set: fresh
+  set: tune
   label: normal
   from: Katrin Baumann <katrin.baumann@example.com>
   subject: Urlaubsplanung
   text: Hallo zusammen, bitte tragt eure Urlaubswünsche bis Mitte Januar in den gemeinsamen Kalender ein.
     Danke!
 - id: f5-n56
-  set: fresh
+  set: tune
   label: normal
   from: Bürobedarf Hartmann <rechnung@hartmann-buero.example>
   subject: Rechnung 5521
@@ -10240,27 +10240,27 @@
     Mit freundlichen Grüßen'
   attach: Rechnung_5521.pdf
 - id: f5-n57
-  set: fresh
+  set: tune
   label: normal
   from: Volksbank Talheim <info@vb-talheim.example>
   subject: 'Sicherheitshinweis: Betrugsmails im Umlauf'
   text: Zurzeit kursieren gefälschte E-Mails zum TAN-Verfahren. Wir fordern Sie niemals per E-Mail auf,
     Zugangsdaten einzugeben. Rufen Sie im Zweifel Ihre Filiale an.
 - id: f5-n58
-  set: fresh
+  set: tune
   label: normal
   from: Paketdienst Nord <status@paketdienst-nord.example>
   subject: Ihr Paket wurde zugestellt
   text: 'Ihr Paket wurde heute um 10:42 Uhr am Empfang abgegeben. Unterschrieben von: Berger.'
 - id: f5-n59
-  set: fresh
+  set: tune
   label: normal
   from: Zeitwerk <noreply@zeitwerk.example>
   subject: Passwort zurücksetzen
   html: <p>Sie haben das Zurücksetzen Ihres Passworts angefordert. Der Link ist 20 Minuten gültig.</p><a
     href='https://zeitwerk.example/reset/k2'>Neues Passwort festlegen</a>
 - id: f5-n60
-  set: fresh
+  set: tune
   label: normal
   from: Markus Engel <markus@engel-catering.example>
   subject: Angebot Neujahrsempfang

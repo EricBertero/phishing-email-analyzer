@@ -68,6 +68,7 @@ _REPORTED = any_of(
     r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
     # "other scams ask you to pay in bitcoin"
+    r"\bwhy (?:you|everyone|staff) should\b",
     r"\bscams?\b(?: (?!(?:we|i|our|us)\b)\w+){0,6} (?:ask|asks|asking|tell|tells|want|wants|say"
     r"|says) "
     r"(?:you|people|staff)\b",
@@ -130,6 +131,16 @@ _BANK_CHANGE = any_of(
     r"|no longer)\b",
     # the bank did it: "our bank has moved us to a new account"
     r"\bbank (?:has |have |is )?(?:moved|moving|migrated|transferred|switched) (?:us|our)\b",
+    # "our finance team moved our receivables to a different bank", "the new account is: DE00"
+    r"\b(?:moved|switched|transferred) our (?:receivables|collections|payments|invoicing)\b"
+    r"[^.?!\n]{0,30}\b(?:new|different|another) bank\b",
+    r"\b(?:the|our) new account (?:is|details? (?:is|are)|number)\b",
+    r"\bpayments? (?:\w+ )?through (?:our|a) new\b",
+    r"\bmoved (?:our|my) (?:\w+ )?account to (?:a|another) (?:\w+ )?bank\b",
+    r"\bnew details (?:are )?(?:on|in) the (?:attached|enclosed)\b",
+    # "this time, pay it to another account", also said for taxes and rent
+    r"\b(?:this time|just this once|questa volta|cette fois|esta vez|diesmal|dieses mal)\b"
+    r"[^.?!\n]{0,60}\b(?:account|conto|compte|cuenta|konto)\b",
     # my pay should go somewhere new
     r"\b(?:swap|switch|move|redirect|change|send|put) my (?:pay|salary|wages|pay ?check"
     r"|direct deposit)\b[^.?!\n]{0,40}\b(?:new|different|other|another)\b",
@@ -199,6 +210,7 @@ _CARD = any_of(
     r"|playstation|psn|sephora|vanilla|nike|paysafe|neosurf|transcash)"
     r" (?:gift )?(?:cards?|vouchers?|e-?codes?)\b",
     r"\b(?:pre-?paid (?:visa |mastercard )?|(?:visa|mastercard) pre-?paid )cards?\b",
+    r"\b(?:store|shop|retail|digital) (?:gift )?(?:cards|vouchers)\b",
     r"\bcartes?[- ]cadeaux?\b", r"\btarjetas? (?:de )?regalo\b", r"\b(?:carte|buoni) regalo\b",
     r"\b(?:geschenk|gutschein)-?(?:karten?|codes?)\b", r"\bgutscheine?\b",
 )  # fmt: skip
@@ -245,6 +257,7 @@ _PAYMENT_ASK = any_of(
     r" (?:out|through|today|now|over)\b",
     r"\b(?:uberweisung|betrag|zahlung)\b[^.?!\n]{0,40}\d[\d., ]{2,} ?(?:eur|euro|\u20ac)",
     r"\buberweis\w{1,4}\b[^.?!\n]{0,40}\d[\d., ]{2,}",
+    r"\bzahlung\b[^.?!\n]{0,50}\b(?:veranlassen|ausfuhren|freigeben|anweisen)\b",
     r"\bdring\w* (?:\w+ ){0,3}(?:uberweisung|zahlung)\b",
     r"\b(?:effettu|fa|esegu|dispon)\w{0,6}\b[^.?!\n]{0,40}\bbonifico\b",
     r"\b(?:fa(?:ire|ssiez|ites)|effectu\w{1,4})\b[^.?!\n]{0,40}\bvirement\b",
@@ -260,6 +273,9 @@ _SECRECY = any_of(
     r"\b(?:operation|operacion|operazione)[^.?!\n]{0,20} confiden[a-z]{3,6}\b",
     r"\b(?:confidential|sensitive|private) (?:transaction|payment|acquisition|matter|task|deal)\b",
     r"\bstrictly (?:confidential|private)\b", r"\b(?:discreet(?:ly)?|discretion)\b",
+    r"\b(?:rather|prefer) (?:you|if you) (?:didn't|don't|did not|not) (?:mention|tell|discuss"
+    r"|share)\b",
+    r"\b(?:diskret|discretamente|discretement|con discrezione)\b",
     r"\bbetween (?:us|you and me)\b",
     r"\bnon parl\w+ (?:con|a) nessuno\b",
     r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",

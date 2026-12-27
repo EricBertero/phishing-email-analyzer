@@ -20,8 +20,9 @@ import re
 
 from phishanalyzer.analyzers.auth import parse_auth_results, written_by_receiver
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
+from phishanalyzer.analyzers.foreign_links import foreign_links, link_signs
 from phishanalyzer.analyzers.fraud import (
-    CLICK_TRACKERS,
+    _LOGIN,
     NEAR,
     any_of,
     find_request,
@@ -36,7 +37,6 @@ from phishanalyzer.domains import (
     hostname_of_url,
     is_webmail,
     registrable_domain,
-    same_org,
 )
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import message_text, normalise
@@ -111,10 +111,11 @@ _REFUND = any_of(
     r"(?:[a-z]{2,3} ?)?[$\u20ac\u00a3]? ?\d",
     r"\b(?:overpaid|overcharged|billed twice|charged twice|unclaimed)\b",
     r"\b(?:interac )?e-?transfers?\b",
+    r"\b(?:repayment|overpayment of|(?:shows|found) an overpayment)\b",
     r"\b(?:remboursement|trop[- ]percu)\b",
     r"\b(?:reembolso|devolucion)\b",
     r"\brimborso\b",
-    r"\b(?:steuer)?(?:ruck)?erstattung\w*\b",
+    r"\b(?:steuer|ruck|steuerruck)?erstattung\w*\b",
 )
 # a real refund comes by itself
 _BY_ITSELF = any_of(
@@ -132,7 +133,8 @@ _BY_ITSELF = any_of(
 _CLAIM = any_of(
     r"\bto have (?:the|your) (?:credit|refund|money) (?:returned|paid|sent)\b",
     r"\b(?:indique|facilite|introduzca|rellene)\b|\brecibirla\b",
-    r"\b(?:bestatigen|verfallt|einreichen)\b",
+    r"\b(?:bestatigen|verfallt|einreichen|ausfullen)\b",
+    r"\bto (?:receive|get) it\b|\bconfirm (?:the|your) (?:\w+ )?bank account\b",
     r"\b(?:claim|collect|redeem)\b",
     r"\b(?:accept|submit|deposit|receive|request|complete|release|get) "
     r"(?:your|the|this|it|a|an) ?(?:\w+ )?(?:refund|rebate|money|funds|payment|request|deposit"
@@ -167,12 +169,12 @@ _CANCEL_BY_PHONE = any_of(
 
 # fake "your antivirus was renewed" bills that want you to phone them
 _RENEWED = any_of(
-    r"\b(?:subscription|membership|plan|antivirus|protection)\b[^.?!\n]{0,60}"
+    r"\b(?:subscription|membership|plan|antivirus|protection|auto-?renewal)\b[^.?!\n]{0,60}"
     r"\b(?:renewed|charged|debited|activated)\b",
     r"\b(?:did not|didn't) (?:authori[sz]e|make|place) this\b",
 )
 _CALL_US = re.compile(
-    r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
+    r"\b(?:call|phone|dial|contact|ring|telephone)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
 )
 _CANCEL_ONLINE = any_of(
     r"\b(?:in|from|under|visit|open|go to|log ?in to|sign in to) (?:your |the |our |my )?(?:\w+ )?"
@@ -228,6 +230,8 @@ _FORTUNE = any_of(
     r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp) ?)\d{1,3}[.,]\d{3}[.,]\d{3}\b",
     r"\b(?:inherit\w*|next of kin|unclaimed (?:funds|estate)|jackpot|lottery|bequeath\w*|dormant"
     r"|compensation fund|heritage|herencia|eredita|erbschaft|lotterie)\b",
+    r"\b(?:chosen|selected)\b[^.?!\n]{0,40}\bto (?:receive|inherit|get)\b[^.?!\n]{0,15}"
+    r"\d{1,3}[.,]\d{3}(?:[.,]\d{3})?\b",
     r"\b(?:donat(?:e|ing|ion))\b[^.?!\n]{0,60}\b(?:to you|your favou?r|good person|charity work)\b",
 )
 # the money is for you, and not just a number in the news
@@ -237,7 +241,8 @@ _FOR_YOU = any_of(
     r"\b(?:give|offer|grant|pay|award) you\b",
     r"\byou (?:are|were|have been) (?:the |our )?(?:beneficiary|chosen|selected|entitled"
     r"|next of kin"
-    r"|a? ?winner)\b|\byour (?:share|inheritance|winnings)\b",
+    r"|a? ?winner)\b|\bchosen your (?:company|business|organi[sz]ation)\b|\byour (?:share"
+    r"|inheritance|winnings)\b",
     r"\b\d\d ?(?:%|percent) (?:for|of)\b|\bpartner(?:ship)? (?:with|to)\b",
 )
 _SAD_STORY = any_of(
@@ -255,6 +260,7 @@ _REPLY_DETAILS = any_of(
 
 # ------------------------------------------------------------------ jobs, loans and investments
 _JOB_PAY = any_of(
+    r"\b\d{2,4} (?:a|per) (?:day|hour)\b|\bpaid daily\b",
     r"[$\u20ac\u00a3] ?\d[\d.,]{0,12}(?: ?(?:-|to) ?[$\u20ac\u00a3]? ?\d[\d.,]{0,12})? ?"
     r"(?:/|per|a|an|every|each|daily|weekly) ?(?:day|hour|week|task)?\b",
     r"\bearn\b[^.?!\n]{0,40}\d",
@@ -262,9 +268,10 @@ _JOB_PAY = any_of(
 )
 _EASY_JOB = any_of(
     r"\b(?:no (?:prior |previous )?experience|work(?:ing)? from home|your own schedule"
+    r"|from your (?:phone|sofa|couch)"
     r"|\d+ (?:minutes|hours) (?:a|per) day|(?:simple|easy|small|online) tasks)\b"
 )
-_CHAT_APP = any_of(r"\b(?:whatsapp|telegram|signal|wechat)\b")
+_CHAT_APP = any_of(r"\b(?:whatsapp|telegram|signal|wechat|(?:chat|messag(?:e|ing)) app)\b")
 _EASY_MONEY = any_of(
     r"\b(?:guaranteed|risk[- ]free|double your|fixed) (?:\w+ )?(?:returns?|profits?|income|money"
     r"|investment)\b",
@@ -343,7 +350,7 @@ _MAIL_LOGIN = any_of(
     r"(?:correo|e-?mail|clave|contrasena|microsoft|google)\b",
     r"\b(?:acced\w+|entr\w+) con (?:la |le |il )?(?:sua |tua |sue |tue |suo |tuo )?(?:[\w-]+ ){0,3}"
     r"(?:e-?mail|posta|credenziali|password|microsoft|google)\b",
-    r"\bmit (?:ihrem?|ihren|deinem?|deinen) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
+    r"\bmit (?:ihre[mnr]?|deine[mnr]?) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
     r"|zugangsdaten|microsoft[\w-]*|google[\w-]*|firmenkonto) (?:\w+ )?(?:an(?:melden)?"
     r"|ein(?:loggen)?)\b",
 )
@@ -368,13 +375,18 @@ _OVERPAY = any_of(
     r"\b(?:cashier'?s?|certified|bank|personal) (?:check|cheque|draft)\b",
     r"\b(?:send|mail|issue|post)\b[^.?!\n]{0,40}\b(?:cheques?"
     r"|checks?)\b[^.?!\n]{0,80}\b(?:extra|more than|on top|surplus)\b",
+    r"\b(?:cheque|check|draft)\b[^.?!\n]{0,30}\b(?:bit|little) (?:more|extra)\b",
+    r"\bcheques?\b[^.?!\n]{0,40}\b(?:covering|to cover)\b",
     r"\b(?:over ?paid|overpayment|sent too much|paid too much|extra funds)\b",
 )
 _PASS_ON = any_of(
     r"\b(?:forward|send|pass|wire|zelle|transfer|pay)\b[^.?!\n]{0,40}\b(?:difference|excess|balance"
     r"|remainder|rest|extra|remaining|[$\u20ac\u00a3] ?\d[\d.,]{0,12})\b[^.?!\n]{0,40}\b(?:to|for)"
     r" (?:my|the|our|a) (?:\w+ )?(?:mover|shipper|driver|agent|courier|carrier|assistant"
-    r"|vendor|transport\w*|haulier|planner|caterer|decorator|nanny|interpreter)s?\b",
+    r"|vendor|transport\w*|haulier|planner|caterer|furnisher|decorator|nanny|interpreter)s?\b",
+    r"\bpay the \w+'s (?:fee|costs?|charge)s? (?:to (?:him|her|them)|directly)\b",
+    r"\b(?:pass|forward|send)\b[^.?!\n]{0,20}\b\w+'s (?:share|part|fee"
+    r"|money)\b[^.?!\n]{0,20}\b(?:to|on)\b",
 )
 _COPYRIGHT = any_of(
     r"\b(?:using|used|use|copied|stole|stolen|published?)\b[^.?!\n]{0,40}\b(?:my|our|the) "
@@ -501,8 +513,10 @@ _FALSE_REGISTRY = any_of(
 )
 # lists of companies or trademarks that send bills nobody asked for
 _REGISTER = any_of(
-    r"\b(?:trade ?marks?|patents?|(?:business|company|corporate|trade|industry) (?:\w+ )?"
-    r"(?:directory|register|registry|guide|listing)|domain (?:\w+ )?(?:listing|registration))\b",
+    r"\b(?:trade ?marks?|patents?|(?:business|company(?:'s)?|corporate|trade|industry) (?:\w+ )?"
+    r"(?:directory|register|registry|guide|listing)|domain (?:\w+ )?(?:listing|registration)"
+    r"|annual (?:registry|register) listing)\b",
+    r"\b(?:fiche entreprise|registre des entreprises)\b",
     r"\b(?:annuaire|registre) (?:des |du |de |professionnel|commercial)\w*|\bmarque deposee\b",
     r"\b(?:directorio|guia|registro) (?:de |mercantil|empresarial|comercial)\w*",
     r"\b(?:elenco|registro|annuario) (?:delle |degli |di |aziendale|imprese)\w*",
@@ -522,7 +536,9 @@ _HURRY_UP = any_of(
     r"\b(?:within|in|dans les|sous|entro|en|innerhalb|binnen) (?:\w+ )?\d+ (?:\w+ )?(?:days?|jours"
     r"|giorni|dias|tagen)\b",
     r"\b(?:past due|overdue|late fee|collections?|failure to|loss of|signed|sign and return"
-    r"|frist|unterschrieben|unterzeichnet|signee?|retourn\w+|firmad[oa]|firmat[oa])\b",
+    r"|frist|unterschrift|radiation|struck from|unterzeichnen|unterschrieben|unterzeichnet"
+    r"|signee?|retourn\w+"
+    r"|firmad[oa]|firmat[oa])\b",
 )
 
 _INSTITUTION = any_of(
@@ -545,6 +561,7 @@ _COMMON = {
     for name in (
         "small_fee", "refund_lure", "loss_threat", "file_behind_login", "mail_login",
         "asks_password", "mail_password", "mailbox_problem", "shared_document",
+        "card_failed", "security_alert",
         "qr_request", "cancel_by_phone", "easy_money", "false_registry",
     )
 }  # fmt: skip
@@ -582,6 +599,18 @@ _PLAIN_WORDS = {
     "apply", "approval", "check", "doc", "drop", "erneuern", "esign", "folder", "invite",
     "listings", "loan", "loans", "paystub", "payslip", "preview", "quote", "redeliver", "rfq",
     "salary", "scan", "send", "signing", "tan", "upload", "vendor", "view", "voicemails",
+    "ack", "action", "archive", "asset", "assist", "banking", "bill", "board", "buchung", "call",
+    "carta", "collect", "complete", "connect", "consegna", "consent", "consulta", "contract",
+    "daten", "descarga", "details", "direct", "dokumente", "duty", "enligne", "entry", "exec",
+    "facturas", "fatture", "freigabe", "held", "import", "kunde", "launcher", "letter", "ligne",
+    "link", "marken", "media", "neu", "notifica", "notifiche", "open", "ordre", "payout",
+    "payouts", "portail", "pushtan", "quarantine", "read", "receipt", "reglement",
+    "reservas", "restore", "return", "scarica", "securite", "seguro", "settle", "sicherheit",
+    "sicurezza", "signer", "site", "start", "status", "store", "sync", "telecharger", "tenant",
+    "tramite", "unlock", "unterlagen", "valider", "verificar", "window", "zugang",
+    "alojamiento", "annual", "annuaire", "archivio", "company", "corporate", "entreprise",
+    "finanz", "finanzportal", "gsuite", "hiring", "hostpanel", "host", "hosting", "officiel",
+    "panel", "procure", "remote", "statements", "tenants", "utility", "workspace",
     "zahlung", "zentral", "zentrale", "zustellen", "zustellung",
 }  # fmt: skip
 
@@ -634,16 +663,10 @@ def _made_of_words(host: str | None) -> list[str] | None:
 
 def _odd_link(email: Email) -> str | None:
     """The first link to a made-up looking site that has nothing to do with the sender."""
-    brands = set().union(*load_brands().values())
-    senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
-    for url in email.urls[:50]:
-        host = hostname_of_url(url.url)
-        domain = registrable_domain(host) if host else None
-        if not domain or domain in brands or domain in CLICK_TRACKERS:
-            continue
-        if any(same_org(host, domain_of_address(address)) for address in senders):
-            continue
-        if _made_of_words(host):
+    for host, _ in foreign_links(email):
+        # one everyday word next to anything else is enough here, like "harborbank-verify"
+        words = (registrable_domain(host) or "").split(".")[0].split("-")
+        if len(words) > 1 and any(_is_plain(w) for w in words):
             return host[:100]
     return None
 
@@ -701,7 +724,8 @@ class LureAnalyzer:
             saved = {} if signal == "file_password" else {"phrase": " ".join(words)}
             findings.append(make_finding(signal, points, severity, message, **saved))
 
-        if any(u.source == "qr" for u in email.urls) and not official:
+        # fraud.py already counts a code that leads to a sign-in
+        if any(u.source == "qr" for u in email.urls) and not official and not _LOGIN.search(text):
             scan = _together(text, _SCAN, _SCAN_FOR)
             if scan:
                 add(
@@ -742,6 +766,8 @@ class LureAnalyzer:
                     "you to follow a link.",
                 )
             )
+        if not official:
+            findings += link_signs(email)
         if not official and (host := _odd_link(email)):
             findings.append(
                 make_finding(

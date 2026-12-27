@@ -146,7 +146,12 @@ def build(case: dict) -> bytes:
     if "attach" in case:
         ending = case["attach"].lower().rsplit(".", 1)[-1]
         content = {"pdf": plain_pdf(), "docx": empty_zip(), "xlsx": empty_zip()}
-        content |= {"zip": empty_zip(), "xlsm": empty_zip(), "docm": empty_zip()}
+        content |= {
+            "zip": empty_zip(),
+            "xlsm": empty_zip(),
+            "docm": empty_zip(),
+            "jpg": b"\xff\xd8\xff\xe0" + b"\0" * 40,
+        }
         main, sub = {"html": ("text", "html"), "htm": ("text", "html")}.get(
             ending, ("application", "octet-stream")
         )
