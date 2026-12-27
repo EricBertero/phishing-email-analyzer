@@ -122,8 +122,9 @@ def test_todays_file_missing_is_normal_but_an_older_one_is_an_error(tmp_path):
 
 
 @respx.mock
-def test_server_that_fails_is_left_alone_for_a_while(tmp_path):
-    route = serve(status=503)
+@pytest.mark.parametrize(("status", "calls"), [(503, 8), (429, 1)])
+def test_server_that_fails_is_left_alone_for_a_while(tmp_path, status, calls):
+    route = serve(status=status)
 
     async def go():
         async with httpx.AsyncClient() as http:
@@ -133,7 +134,7 @@ def test_server_that_fails_is_left_alone_for_a_while(tmp_path):
                 assert error
 
     asyncio.run(go())
-    assert route.call_count == 1
+    assert route.call_count == calls
 
 
 @respx.mock
@@ -142,6 +143,61 @@ def test_broken_file_is_an_error_and_is_not_saved(tmp_path, body):
     respx.get(url__regex=FILES).respond(200, content=body)
     assert look_up(tmp_path, ["a.test"])[1]
     assert not list(tmp_path.glob("new-domains/*"))
+
+
+@respx.mock
+def test_one_bad_day_does_not_stop_the_older_ones(tmp_path):
+    serve({"2026-12-27": 503, "2026-12-26": 404, "2026-12-22": "new.test"})
+    ages, error = look_up(tmp_path, ["new.test"])
+    assert ages == {"new.test": 5}
+    assert "2 days missing" in str(error)
+
+
+@respx.mock
+def test_unfinished_day_that_can_not_be_completed_is_an_error(tmp_path):
+    clock = Clock()
+    serve()
+    look_up(tmp_path, ["a.test"], clock)
+    respx.reset()
+    respx.get(url__regex=FILES).mock(side_effect=httpx.ConnectError("down"))
+    # a short outage is fine, after a day the end of yesterday and all of today are missing
+    clock.now += 7 * HOUR
+    assert look_up(tmp_path, ["a.test"], clock)[1] is None
+    clock.now += 17 * HOUR
+    assert "2 days missing" in str(look_up(tmp_path, ["a.test"], clock)[1])
+
+
+@respx.mock
+def test_emptied_file_is_downloaded_again(tmp_path):
+    route = serve({"2026-12-24": "new.test"})
+    look_up(tmp_path, ["a.test"])
+    (tmp_path / "new-domains" / "2026-12-24.txt").write_bytes(b"")
+    assert look_up(tmp_path, ["new.test"]) == ({"new.test": 3}, None)
+    assert route.call_count == 9
+
+
+@respx.mock
+def test_todays_file_can_not_be_replaced_by_a_much_smaller_one(tmp_path):
+    clock = Clock()
+    serve({"2026-12-27": "\n".join(f"new{i}.test" for i in range(50))})
+    look_up(tmp_path, ["a.test"], clock)
+    respx.reset()
+    serve({"2026-12-27": "only.test"})
+    clock.now += 7 * HOUR
+    assert look_up(tmp_path, ["new7.test"], clock)[0] == {"new7.test": 0}
+
+
+@respx.mock
+def test_leftover_temp_file_is_removed(tmp_path):
+    serve()
+    folder = tmp_path / "new-domains"
+    folder.mkdir()
+    (folder / "2026-12-01.txt.99.tmp").write_text("x")
+    clock = Clock()
+    # the file was made now, by the computer's real clock
+    clock.now = max(clock.now, (folder / "2026-12-01.txt.99.tmp").stat().st_mtime) + 2 * HOUR
+    look_up(tmp_path, ["a.test"], clock)
+    assert not list(folder.glob("*.tmp"))
 
 
 # --- Scoring --------------------------------------------------------------------------------

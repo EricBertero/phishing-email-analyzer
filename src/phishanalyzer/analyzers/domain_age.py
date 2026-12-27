@@ -86,7 +86,8 @@ class DomainAgeAnalyzer:
                     evidence={
                         # the page shows the site for links and the domain for senders
                         **({"hosts": [youngest]} if names is links else {"domain": youngest}),
-                        "age_in_days": new,
+                        # the youngest ones, an email can have thousands
+                        "age_in_days": dict(sorted(new.items(), key=lambda n: n[1])[:10]),
                     },
                 )
             )

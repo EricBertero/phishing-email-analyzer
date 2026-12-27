@@ -63,9 +63,8 @@ On by default (`intel.new_domains`, needs `intel.blocklists`). The app downloads
 and link domains on the customer's computer. Nothing about the email is sent out. A match adds 40
 points, unless the domain is one of Chrome's most visited sites.
 
-- Terms: CC BY 4.0, "free for commercial and non-commercial use" with credit to smet.cz. **The
-  credit has to be visible in the app or its documentation**, so this page has it, and the app
-  needs it before the first sale.
+- Terms: CC BY 4.0, "free for commercial and non-commercial use" with credit to smet.cz. The credit is in
+  the README and has to be visible in the installed app too before the first sale.
 - Size: about 3 million domains, 55 MB on disk and almost no memory. The first download took 8
   seconds here. After that it's one new file a day, plus today's file every 6 hours.
 
@@ -82,7 +81,8 @@ What it can't do:
 - One person or a small group runs it, with no promise that it stays up. If a day is missing, the
   verdict is partial.
 - It doesn't say how it collects the names, so ask before the first sale.
-- A real business that writes in its first week is marked Suspicious.
+- A real business that writes in its first week is marked Suspicious. So is an old small one that
+  the list has by mistake, because only popular sites are skipped.
 
 ### Domain age
 
