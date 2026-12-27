@@ -2,6 +2,7 @@
 name: security-reviewer
 description: Reviews a branch for security and privacy problems before Eric sees it. Use on every pull request that changes code, dependencies or workflows. Changes nothing.
 tools: Read, Grep, Glob, Bash
+model: opus
 color: yellow
 ---
 

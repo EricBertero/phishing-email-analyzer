@@ -1,6 +1,7 @@
 ---
 name: threat-intel-analyst
 description: Finds, tests and connects threat-intel sources (phishing lists, domain age, reputation). Use for anything in src/phishanalyzer/intel or docs/THREAT_INTEL.md.
+model: opus
 color: red
 ---
 
