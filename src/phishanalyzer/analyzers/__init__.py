@@ -82,7 +82,6 @@ def build_analyzers(
 __all__ = [
     "AbuseIpdbAnalyzer",
     "Analyzer",
-    "AntivirusAnalyzer",
     "AttachmentAnalyzer",
     "AuthAnalyzer",
     "BlocklistAnalyzer",
