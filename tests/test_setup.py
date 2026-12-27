@@ -217,9 +217,24 @@ def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
 
 def test_dangerous_email_choice_can_be_changed_later(make, settings):
     _, services, client = make(lambda s, interactive: FakeProvider())
+    services.setup = None
+    client.post("/settings", data={"dangerous": "label", "csrf": services.csrf_token})
+    assert settings.quarantine_critical is False
     client.post("/settings", data={"dangerous": "move", "csrf": services.csrf_token})
     assert settings.quarantine_critical is True
     assert 'value="move" checked' in client.get("/settings").text
     # without the form token nothing changes
     client.post("/settings", data={"dangerous": "label", "csrf": "wrong"})
     assert settings.quarantine_critical is True
+
+
+def test_settings_cannot_skip_the_rest_of_setup(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    token = services.csrf_token
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+    wait_for(setup, "signed_in")
+    post = client.post(
+        "/settings", data={"dangerous": "move", "csrf": token}, follow_redirects=False
+    )
+    assert post.headers["location"] == "/setup" and is_half_done(settings)

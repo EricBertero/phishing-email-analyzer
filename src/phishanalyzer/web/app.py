@@ -237,13 +237,20 @@ def create_app(services: Services) -> FastAPI:
         services.scanner, services.watching = scanner, True
         return back("/", "watching")
 
+    def setting_up() -> bool:
+        # saving settings halfway through setup would skip the "Start checking" step
+        return services.setup is not None and services.setup.state != "watching"
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
         return page(
             request,
             "settings.html",
             nav="settings",
             quarantine=services.settings.quarantine_critical,
+            watching=services.watching,
         )
 
     @app.post("/settings")
@@ -254,6 +261,8 @@ def create_app(services: Services) -> FastAPI:
             return back("/settings", "bad-csrf")
         if dangerous not in ("move", "label"):
             raise HTTPException(400, "Unknown choice")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
         before = services.settings.quarantine_critical
         # the checker reads this same object, so it takes effect right away
         services.settings.quarantine_critical = dangerous == "move"

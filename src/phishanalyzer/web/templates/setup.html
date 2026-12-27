@@ -43,9 +43,9 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <fieldset class="choices">
       <legend class="sr-only">Dangerous emails</legend>
-      <label class="check"><input type="radio" name="dangerous" value="move" checked>
+      <label class="check"><input type="radio" name="dangerous" value="move" {% if setup.move_is_picked() %}checked{% endif %}>
         <span><strong>Move the worst ones out of my inbox</strong><br>So nobody opens one by accident. They aren't deleted.</span></label>
-      <label class="check"><input type="radio" name="dangerous" value="label">
+      <label class="check"><input type="radio" name="dangerous" value="label" {% if not setup.move_is_picked() %}checked{% endif %}>
         <span><strong>Leave them, but label them</strong><br>You'll see a warning label next to them.</span></label>
     </fieldset>
     <button class="btn primary">Start checking</button>

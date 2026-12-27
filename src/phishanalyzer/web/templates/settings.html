@@ -21,6 +21,6 @@
     </fieldset>
     <button class="btn primary">Save</button>
   </form>
-  <p class="muted">This applies to emails checked from now on. Emails already moved stay where they are.</p>
+  <p class="muted">{% if watching %}This applies to emails checked from now on.{% else %}This applies the next time checking starts.{% endif %} Emails already moved stay where they are.</p>
 </div>
 {% endblock %}
