@@ -70,24 +70,21 @@ def make_item(row: ScannedEmail) -> Item:
     )
 
 
-def newest_first(rows: list[ScannedEmail]) -> list[ScannedEmail]:
-    """Sort emails so the latest one is on top."""
-    return sorted(rows, key=lambda r: (r.scanned_at, r.id or 0), reverse=True)
-
-
 def build_home(store: Store, now: datetime | None = None, mailbox: str | None = None) -> Home:
     """Sort the last two weeks of email into the three groups on the Home page."""
     now = now or datetime.now(UTC)  # tests can pass in a fixed time
     since = now - timedelta(days=DAYS)  # anything older than this is left out
-    groups: dict[str, list[Item]] = {"danger": [], "careful": [], "unchecked": [], "fine": []}
-    for row in newest_first(store.rows_since(since, mailbox)):  # go through the newest email first
-        item = make_item(row)  # get its verdict
-        groups[item.x.kind].append(item)  # put it in the matching group
-    counts = {kind: len(items) for kind, items in groups.items()}  # count each group
+    counts = store.count_results(since, mailbox)  # how many emails got each verdict
+
+    def newest(result: str) -> list[Item]:
+        """The latest few emails with this verdict."""
+        rows, _ = store.search(result=result, since=since, limit=MAX_SHOWN, mailbox=mailbox)
+        return [make_item(row) for row in rows]  # only these need the full explanation
+
     return Home(
-        danger=groups["danger"][:MAX_SHOWN],  # only show the first few
-        careful=groups["careful"][:MAX_SHOWN],  # same here
-        unchecked=groups["unchecked"][:MAX_SHOWN],  # and here
+        danger=newest("danger"),  # only the first few
+        careful=newest("careful"),  # same here
+        unchecked=newest("unchecked"),  # and here
         counts=counts,  # the full counts, even the ones not shown
         checked=sum(counts.values()),  # everything that came in
         older=store.search(limit=1, mailbox=mailbox)[1] > 0,  # any email, however old

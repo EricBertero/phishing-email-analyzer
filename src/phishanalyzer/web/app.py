@@ -315,17 +315,15 @@ def create_app(services: Services) -> FastAPI:
         p = min(max(1, p), 100_000)
         q = q[:200] if q else q
         start = (p - 1) * PAGE_SIZE
-        if show:
-            # The verdict depends on the findings, so read every match and filter here
-            found, _ = store.search(None, q, limit=None, mailbox=shown_mailbox())
-            matches = [item for row in found if (item := make_item(row)).x.kind == show]
-            total, items = len(matches), matches[start : start + PAGE_SIZE]
-        else:
-            # No filter, so the database can do the paging
-            rows, total = store.search(
-                None, q, offset=start, limit=PAGE_SIZE, mailbox=shown_mailbox()
-            )
-            items = [make_item(row) for row in rows]
+        rows, total = store.search(
+            None,
+            q,
+            offset=start,
+            limit=PAGE_SIZE,
+            mailbox=shown_mailbox(),
+            result=show or None,
+        )
+        items = [make_item(row) for row in rows]
         pages = max(1, -(-total // PAGE_SIZE))
 
         def link(**changes) -> str:
