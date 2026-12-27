@@ -14,15 +14,13 @@ from typing import Any
 
 from phishanalyzer.analyzers.attachments import DANGEROUS_EXTENSIONS
 from phishanalyzer.domains import hostname_of_url, is_webmail
-from phishanalyzer.models import Level
+from phishanalyzer.results import counted, result_of
 from phishanalyzer.storage import ScannedEmail
 
 # Longest piece of an email we show in one row, so a huge name can't fill the page
 MAX_VALUE = 120
 # Findings worth fewer points than this stay in the technical details
 MIN_POINTS = 10
-# One finding worth this much is enough to say "Be careful", even if the total score is low
-SERIOUS_POINTS = 20
 # Most rows and most links we list, so an email with thousands of files can't bury the advice
 MAX_ROWS = 10
 MAX_LINKS = 5
@@ -478,23 +476,15 @@ def explain(row: ScannedEmail) -> Explanation:
             [],
         )
 
-    findings = [
-        f
-        for f in row.findings
-        if f.get("force_critical") or (f.get("points", 0) > 0 and not f.get("unavailable"))
-    ]
+    findings = counted(row.findings)
     # Emails someone forwarded have two senders: the forwarder and the person who wrote it
     forward = next((f for f in row.findings if f.get("signal") == "headers.forwarded"), None)
     evidence = forward.get("evidence") if forward else None
     first = clean((evidence or {}).get("original_from"), keep_end=True)
 
-    level = Level(row.level)
-    serious = any(f.get("force_critical") or f.get("points", 0) >= SERIOUS_POINTS for f in findings)
-    # A low score is only "fine" when no single finding is serious. A program hidden in a zip
-    # scores low when everything else about the email looks normal
-    if level.rank <= Level.LOW.rank and not serious:
-        # A check that didn't run must never make an email look safe
-        if row.partial:
+    result = result_of(row.level, row.partial, row.findings)
+    if result in ("unchecked", "fine"):
+        if result == "unchecked":
             return Explanation(
                 "unchecked",
                 "Not fully checked",
@@ -518,7 +508,7 @@ def explain(row: ScannedEmail) -> Explanation:
     # Weak signs stay in the details, unless weak signs are all there is
     strong = [f for f in findings if f.get("force_critical") or f.get("points", 0) >= MIN_POINTS]
     shown = strong or findings
-    danger = level.rank >= Level.HIGH.rank
+    danger = result == "danger"
     title, has_file = _title(shown, danger)
     rows = _collect(shown, row, forward is not None)
     if danger:
