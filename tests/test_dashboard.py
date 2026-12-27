@@ -127,7 +127,7 @@ def test_email_page_leads_with_what_to_do(env):
 def test_email_page_asks_before_sending_a_file_to_the_scanner(env):
     row = deliver_and_scan(env, "bad", PHISH)
     env.store.enqueue_job(
-        "gmail", "bad", "sha", "invoice\u202efdp.exe", 10, JobStatus.AWAITING_APPROVAL
+        row.provider, "bad", "sha", "invoice\u202efdp.exe", 10, JobStatus.AWAITING_APPROVAL
     )
     # Scanning is off by default, so there is nothing to approve
     page = env.client.get(f"/emails/{row.id}").text
