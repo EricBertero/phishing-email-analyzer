@@ -14,7 +14,7 @@ from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_some
 from phishanalyzer.parsing.forwarded import parse_forwarded
 from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
-from phishanalyzer.parsing.urls import extract_urls, hidden_urls, html_to_text, images_in_html
+from phishanalyzer.parsing.urls import add_hidden_urls, extract_urls, html_to_text, images_in_html
 from phishanalyzer.parsing.wrappers import unwrap
 
 
@@ -127,7 +127,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     email.urls = extract_urls(email.text_body, email.html_body)
     _read_qr_codes(email, pictures + images_in_html(email.html_body))
     # a link can carry another one, like google.com/url?q=https://bad.example
-    email.urls += hidden_urls(email.urls)
+    add_hidden_urls(email)
 
     email.received = parse_received(email.header_all("Received"))
     if origin := origin_hop(email.received):

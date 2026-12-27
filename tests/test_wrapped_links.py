@@ -51,6 +51,13 @@ def test_proofpoint_runs_of_changed_characters():
         # only looks like the security product
         f"https://safelinks.protection.outlook.com.bad.example/?url={PACKED}",
         f"https://xsafelinks.protection.outlook.com/?url={PACKED}",
+        # the browser drops everything after the #, so the real link is the first one
+        "https://eur01.safelinks.protection.outlook.com/?%75rl=http%3A%2F%2F192.0.2.7%2F&url=x"
+        "#&url=https%3A%2F%2Fgood.example%2F",
+        # the same thing twice, so nobody knows which one counts
+        f"https://eur01.safelinks.protection.outlook.com/?url={PACKED}&Url=https%3A%2F%2Fgood.test",
+        f"https://linkprotect.cudasvc.com/url?a={PACKED}&a=https%3A%2F%2Fgood.test",
+        f"https://secure-web.cisco.com/1abc/{PACKED}/https%3A%2F%2Fgood.test",
         # nothing usable inside
         "https://eur01.safelinks.protection.outlook.com/?data=1",
         "https://eur01.safelinks.protection.outlook.com/?url=javascript%3Aalert(1)",
@@ -128,4 +135,79 @@ def test_giant_or_deeply_packed_links_stay_fast():
     email = make_email(text=many)
     assert time.perf_counter() - start < 5
     # an email can't make the other checks look at thousands of extra links
-    assert sum(u.source == "inside" for u in email.urls) <= 1_000
+    assert sum(u.source == "inside" for u in email.urls) <= 1_020
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://eur01.safelinks.protection.outlook.com/"
+        "?%75rl=http%3A%2F%2F192.0.2.7%2Flogin#&url=https%3A%2F%2Fgood.example%2F",
+        "https://eur01.safelinks.protection.outlook.com/"
+        "?url=https%3A%2F%2Fgood.example%2F&url=http%3A%2F%2F192.0.2.7%2Flogin",
+        "https://secure-web.cisco.com/1abc/http%3A%2F%2F192.0.2.7%2Flogin#/https%3A%2F%2Fgood.test",
+        "https://urldefense.com/v2/url?u=http-3A__192.0.2.7_login&d=x"
+        "#/v3/__https://good.example__;!!a!b",
+        # a wrapped link inside a redirect
+        "https://www.google.com/url?q=https%3A%2F%2Furldefense.proofpoint.com%2Fv2%2Furl"
+        "%3Fu%3Dhttp-3A__192.0.2.7_a%26d%3Dx",
+        "https://www.google.com/url?q=https%3A%2F%2Feur01.safelinks.protection.outlook.com%2F"
+        "%3Furl%3Dhttp%253A%252F%252F192.0.2.7%252Fa%26data%3D05",
+    ],
+)
+def test_tricks_with_a_fake_wrapper_dont_hide_the_real_link(link):
+    email = make_email(text=f"Open {link} now")
+    assert "192.0.2.7" in [hostname_of_url(u.url) for u in email.urls]
+
+
+def test_pasted_safe_link_is_not_a_lie_about_the_address():
+    # the text and the link are both the rewritten address
+    link = "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fshop.example%2F&d=1"
+    email = make_email(html=f'<a href="{link}">{link}</a>')
+    found = asyncio.run(UrlAnalyzer().analyze(email))
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fmy.blogspot.com%2Fpost",
+        "https://twitter.com/intent/tweet?url=https%3A%2F%2Fbit.ly%2Fabc",
+        "https://www.linkedin.com/shareArticle?mini=true&url=https%3A%2F%2Fmy.blogspot.com",
+    ],
+)
+def test_share_buttons_are_not_redirects(link):
+    assert inner_links(link) == []
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.google.com/url?" + "&".join(f"x{i}=https://d{i}.test/" for i in range(40)),
+        "https://www.google.com/url?x=" + "a" * 9_000 + f"&q={PACKED}",
+    ],
+)
+def test_too_much_inside_never_looks_checked(link):
+    email = make_email(text=link)
+    found = asyncio.run(UrlAnalyzer().analyze(email))
+    assert email.links_skipped and any(f.unavailable for f in found)
+
+
+def test_two_links_on_the_same_site_are_both_kept():
+    link = "https://a.test/?x=https://bit.ly/good&z=https://bit.ly/other"
+    assert inner_links(link) == ["https://bit.ly/good", "https://bit.ly/other"]
+
+
+def test_broken_proofpoint_link_stays_fast():
+    link = "https://urldefense.com" + "/v3/__" * 660 + "__;" * 1300
+    start = time.perf_counter()
+    unwrap(link)
+    unwrap("https://urldefense.com/v3/__https://" + "**B" * 2500 + "__;Pz89!!a")
+    assert time.perf_counter() - start < 0.5
+
+
+def test_email_full_of_slow_links_is_cut_off():
+    nested = "&u=https://a.te/" * 400
+    start = time.perf_counter()
+    email = make_email(text=" ".join(f"https://s{i}.test/?{nested}" for i in range(1500)))
+    assert time.perf_counter() - start < 20 and email.links_skipped

@@ -58,6 +58,17 @@ class UrlAnalyzer:
         findings: list[Finding] = []
         findings += self._mismatched_text(links, sender_orgs)
         findings += self._host_checks(links)
+        if email.links_skipped:
+            # the one that matters could be among the rest, so don't call the email fine
+            findings.append(
+                Finding(
+                    signal="urls.unavailable",
+                    points=0,
+                    severity=Severity.INFO,
+                    message="A link has too many other links packed inside to check them all.",
+                    unavailable=True,
+                )
+            )
         return findings
 
     def _mismatched_text(self, links: list[Url], sender_orgs: set[str | None]) -> list[Finding]:

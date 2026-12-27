@@ -49,6 +49,8 @@ class Url(BaseModel):
     other_texts: list[str] = Field(default_factory=list)
     # "text" | "html" (link href) | "form" (form action) | "qr" | "inside" (part of another link)
     source: str = "text"
+    # The link as the email has it, when a security product had rewritten it
+    wrapped: str | None = None
 
 
 class ReceivedHop(BaseModel):
@@ -96,6 +98,8 @@ class Email(BaseModel):
     qr_codes: list[str] = Field(default_factory=list, exclude=True, repr=False)
     # True when an image or PDF couldn't be fully checked for QR codes.
     qr_skipped: bool = False
+    # True when a link had more links inside than we look at.
+    links_skipped: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 

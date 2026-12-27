@@ -15,26 +15,50 @@ from urllib.parse import unquote
 
 from phishanalyzer.domains import browser_url, hostname_of_url, registrable_domain, split_url
 
-# A link longer than this is cut before looking inside, so a giant one can't slow the scan down
+# Only this much of a link is read, so a giant one can't slow the scan down
 MAX_LINK = 8_000
-# How many links inside one link are kept, enough that decoys can't push out the real one
+# How many links inside one link are kept
 MAX_INSIDE = 20
 
 SAFE_LINKS = (".safelinks.protection.outlook.com", ".safelinks.protection.office365.us")
 PROOFPOINT = {"urldefense.proofpoint.com", "urldefense.com", "urldefense.us"}
+CISCO = "secure-web.cisco.com"
+BARRACUDA = "linkprotect.cudasvc.com"
+
+# "Share this" buttons. They open a window to write a post, they don't send the reader on.
+_SHARE = re.compile(
+    r"(?:www\.|m\.)?facebook\.com/(?:sharer|share|dialog/share)\b"
+    r"|(?:www\.)?(?:twitter|x)\.com/(?:intent|share)\b"
+    r"|(?:www\.)?linkedin\.com/(?:sharearticle|sharing|cws/share)\b"
+    r"|(?:www\.)?pinterest\.com/pin/create\b"
+    r"|(?:api\.whatsapp\.com/send|wa\.me/|t\.me/share)",
+    re.I,
+)
 
 # Proofpoint writes how many characters it changed in a row as one of these letters. A means 2.
 _RUN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 # the start of http in base64
 _BASE64_LINK = re.compile(r"aHR0c[A-Za-z0-9+/_-]{8,}")
-# a link, or //site.example right after a =
-_LINK = re.compile(r"https?:[/\\]+[^\s&\"'<>]+|(?<==)[/\\]{2}[^\s&\"'<>/\\]+\.[^\s&\"'<>]+", re.I)
+# A link, or //site.example right after a =. The ?= lets a link inside another one be found too
+_LINK = re.compile(
+    r"(?=(https?:[/\\]+[^\s&\"'<>/\\][^\s&\"'<>]{0,2000}))"
+    r"|(?<==)(?=([/\\]{2}[^\s&\"'<>/\\.]{1,63}\.[^\s&\"'<>]{1,2000}))",
+    re.I,
+)
 
 
-def _parameter(url: str, name: str) -> str:
+def is_wrapper(host: str | None) -> bool:
+    """True for the sites that security products put in front of a link."""
+    host = host or ""
+    return host.endswith(SAFE_LINKS) or host in PROOFPOINT or host in (CISCO, BARRACUDA)
+
+
+def _parameter(query: str, name: str) -> str:
     """One value after the ? of a link, exactly as it's written there."""
-    match = re.search(rf"[?&]{name}=([^&#]*)", url)
-    return match.group(1) if match else ""
+    pairs = [pair.partition("=") for pair in query.split("&")]
+    values = [value for key, _, value in pairs if unquote(key).lower() == name]
+    # a real one has it once. With two of them we can't tell which one the browser gets sent to
+    return values[0] if len(values) == 1 else ""
 
 
 def _from_base64(text: str) -> str:
@@ -48,39 +72,46 @@ def _from_base64(text: str) -> str:
         return ""
 
 
-def _proofpoint_v3(url: str) -> str:
+def _proofpoint_v3(packed: str) -> str:
     """Version 3 puts a * where a character was changed and lists the real ones at the end."""
-    match = re.search(r"/v3/__(.+?)__;([^!]*)!", url)
-    if not match:
+    link, end, rest = packed.partition("__;")
+    letters, mark, _ = rest.partition("!")
+    if not end or not mark:
         return ""
-    changed = iter(_from_base64(match.group(2)))
+    changed = iter(_from_base64(letters))
 
     def put_back(star: re.Match) -> str:
         # ** and a letter means several in a row
         count = _RUN.index(star.group(1)) + 2 if star.group(1) else 1
         return "".join(next(changed, "\n") for _ in range(count))
 
-    link = re.sub(r"\*(?:\*([A-Za-z0-9_-]))?", put_back, match.group(1))
+    link = re.sub(r"\*(?:\*([A-Za-z0-9_-]))?", put_back, link)
     # a line break means there weren't enough characters, so this isn't a real one
     return "" if "\n" in link else link
 
 
 def _original(url: str) -> str:
     """The link that a security product replaced, or nothing if it isn't one of theirs."""
-    host = hostname_of_url(url) or ""
-    if host.endswith(SAFE_LINKS):
-        return unquote(_parameter(url, "url"))
+    host = hostname_of_url(url)
+    if not is_wrapper(host):
+        return ""
+    whole = split_url(url)[1]
+    # version 3 can keep a # of the original link, so read it before that part is dropped
+    if host in PROOFPOINT and whole.startswith("/v3/__"):
+        return _proofpoint_v3(whole.removeprefix("/v3/__"))
+    # a browser never sends the part after the #, so what's in there is only a trick
+    path, _, query = whole.partition("#")[0].partition("?")
     if host in PROOFPOINT:
-        if "/v3/" in url:
-            return _proofpoint_v3(url)
-        packed = _parameter(url, "u")
-        # version 2 uses - for % and _ for /
-        return unquote(packed.replace("-", "%").replace("_", "/") if "/v2/" in url else packed)
-    if host == "secure-web.cisco.com":
-        return unquote(url.rpartition("/")[2])
-    if host == "linkprotect.cudasvc.com":
-        return unquote(_parameter(url, "a"))
-    return ""
+        packed = _parameter(query, "u")
+        if path == "/v2/url":
+            # version 2 uses - for % and _ for /
+            return unquote(packed.replace("-", "%").replace("_", "/"))
+        return unquote(packed) if path == "/v1/url" else ""
+    if host == CISCO:
+        # a code and then the whole link as one piece
+        match = re.fullmatch(r"/[^/]+/(https?%3A%2F%2F[^/]+)", path, re.I)
+        return unquote(match.group(1)) if match and not query else ""
+    return unquote(_parameter(query, "a" if host == BARRACUDA else "url"))
 
 
 def unwrap(url: str) -> str:
@@ -91,18 +122,24 @@ def unwrap(url: str) -> str:
     # mail that passes through two companies can be wrapped twice
     for _ in range(3):
         original = browser_url(_original(url)) if len(url) <= MAX_LINK else ""
-        if not original.lower().startswith(("http://", "https://")) or not hostname_of_url(
-            original
-        ):
+        is_link = original.lower().startswith(("http://", "https://"))
+        if not is_link or not hostname_of_url(original):
             break
         url = original
     return url
 
 
-def inner_links(url: str) -> list[str]:
-    """Other sites written inside a link, where a redirect could send the reader."""
+def look_inside(url: str) -> tuple[list[str], bool]:
+    """Links to other sites written inside a link, where a redirect could send the reader.
+
+    Also says True when there was more than we read.
+    """
     host = hostname_of_url(url) or ""
-    rest = split_url(url[:MAX_LINK])[1]
+    rest = split_url(url)[1]
+    if _SHARE.match(host + rest[:100]):
+        return [], False
+    skipped = len(rest) > MAX_LINK
+    rest = rest[:MAX_LINK]
     found: list[str] = []
     # Google Translate shows any site under its own name: - stands for a dot and -- for a -
     if host.endswith(".translate.goog"):
@@ -116,19 +153,27 @@ def inner_links(url: str) -> list[str]:
 
     # it can be packed more than once
     for _ in range(3):
-        found += [m.group(0) for m in _LINK.finditer(rest)]
-        for packed in _BASE64_LINK.findall(rest)[:MAX_INSIDE]:
-            found += _LINK.findall(_from_base64(packed))[:1]
+        found += [m.group(1) or m.group(2) for m in _LINK.finditer(rest)]
+        for packed in _BASE64_LINK.findall(rest):
+            found += [m.group(1) for m in _LINK.finditer(_from_base64(packed)) if m.group(1)][:1]
         if (plain := unquote(rest)) == rest:
             break
         rest = plain
 
-    links: dict[str, str] = {}
-    for link in found:
-        site = hostname_of_url(link := browser_url(link))
+    links: list[str] = []
+    # each one once, in the order they were found
+    for link in dict.fromkeys(found):
+        link = unwrap(browser_url(link))
+        site = hostname_of_url(link)
         # a link back to the same site is normal, like the page to show after a login
-        if site and "." in site and site != host:
-            links.setdefault(site, link)
+        if not site or "." not in site or site == host or link in links:
+            continue
         if len(links) == MAX_INSIDE:
-            break
-    return list(links.values())
+            return links, True
+        links.append(link)
+    return links, skipped
+
+
+def inner_links(url: str) -> list[str]:
+    """Only the links from `look_inside`."""
+    return look_inside(url)[0]
