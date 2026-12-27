@@ -28,6 +28,11 @@ def mailbox_key(name: str, account: str) -> str:
     return f"{name}:{account.strip().lower()}"
 
 
+def verdict_label(prefix: str, level: Level | None) -> str:
+    """Name of the label for a verdict. None means the email couldn't be checked."""
+    return f"{prefix}/{level.value.title() if level else 'Not checked'}"
+
+
 class MailProvider(Protocol):
     """Synchronous mailbox operations; the scanner runs them in a worker thread.
 
@@ -60,6 +65,9 @@ class MailProvider(Protocol):
 
     def get_raw(self, message_id: str) -> bytes: ...
 
-    def apply_level(self, message_id: str, level: Level, quarantine: bool = False) -> None:
-        """Label the message with its verdict (replacing any earlier verdict label)."""
+    def apply_level(self, message_id: str, level: Level | None, quarantine: bool = False) -> None:
+        """Label the message with its verdict (replacing any earlier verdict label).
+
+        A level of None labels it as not checked.
+        """
         ...

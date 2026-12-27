@@ -11,12 +11,24 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text, update
+from sqlalchemy import (
+    JSON,
+    Column,
+    UniqueConstraint,
+    and_,
+    delete,
+    event,
+    func,
+    inspect,
+    or_,
+    text,
+    update,
+)
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from phishanalyzer.domains import is_webmail, sender_domain
-from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.models import Email, Finding, Level, Verdict
 
 
 def utcnow() -> datetime:
@@ -28,7 +40,10 @@ def _to_utc(value: datetime | None) -> datetime | None:
         return None
     if value.tzinfo is None:  # e.g. "Date: ... -0000" means "UTC, origin unknown"
         return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # the sender wrote a date like the end of year 9999
+        return None
 
 
 class ScannedEmail(SQLModel, table=True):
@@ -53,6 +68,15 @@ class ScannedEmail(SQLModel, table=True):
     error: str | None = None
     # Times a partial verdict (some intel lookups unavailable) has been re-analysed.
     rechecks: int = 0
+
+    def verdict(self) -> Verdict:
+        """The saved verdict. Only for emails that could be checked."""
+        return Verdict(
+            score=self.score or 0,
+            level=Level(self.level),
+            findings=[Finding.model_validate(f) for f in self.findings],
+            partial=self.partial,
+        )
 
 
 class Sighting(SQLModel, table=True):
@@ -158,6 +182,10 @@ class IntelCacheEntry(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
 
 
+# How long to wait when another program is writing to the database
+BUSY_TIMEOUT_MS = 15_000
+
+
 class SqlIntelCache:
     """Persistent cache for threat-intel lookups, so restarts don't burn API quota."""
 
@@ -187,7 +215,8 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute("PRAGMA busy_timeout=15000")
+    cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    cursor.execute("PRAGMA secure_delete=ON")  # overwrite deleted rows with zeros
     cursor.close()
 
 
@@ -261,7 +290,7 @@ class Store:
         Older versions stored them that way. A row the mailbox already has is left alone.
         """
         with self.engine.begin() as conn:
-            for table in (ScannedEmail, SandboxJob, Report, PollState):
+            for table in (ScannedEmail, SandboxJob, Report, PollState, Sighting):
                 rows = table.__table__
                 conn.execute(
                     update(rows)
@@ -269,6 +298,30 @@ class Store:
                     .where(rows.c.provider == name)
                     .values(provider=mailbox)
                 )
+
+    def delete_before(self, before: datetime) -> int:
+        """Delete what was saved before this time. Returns how many emails were deleted."""
+        with self.engine.begin() as conn:
+            # Lookup answers say which sites and servers showed up in the user's mail
+            conn.execute(delete(IntelCacheEntry).where(IntelCacheEntry.expires_at < utcnow()))
+            conn.execute(delete(SandboxJob).where(SandboxJob.created_at < before))
+            conn.execute(delete(Report).where(Report.updated_at < before))
+            return conn.execute(
+                delete(ScannedEmail).where(ScannedEmail.scanned_at < before)
+            ).rowcount
+
+    def delete_all(self) -> bool:
+        """Empty every table, and clean the file so nothing can be recovered from it.
+
+        False means another program was reading, so old text can still be in the -wal file.
+        """
+        with self.engine.begin() as conn:
+            for table in SQLModel.metadata.sorted_tables:
+                conn.execute(delete(table))
+        with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text("VACUUM"))
+            busy = conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)")).scalar()
+        return not busy
 
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)
@@ -292,8 +345,23 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first() is not None
 
     def save_result(
-        self, provider: str, email: Email, verdict: Verdict, rechecks: int = 0
+        self,
+        provider: str,
+        email: Email,
+        verdict: Verdict,
+        rechecks: int = 0,
+        incomplete: bool = False,
     ) -> ScannedEmail:
+        """Save a verdict and return what is stored now.
+
+        An incomplete check never makes an email look safer: when a service is down, a lower
+        score can just mean that the bad news is missing. Then the earlier verdict stays.
+        `incomplete` says that checks were left out on purpose.
+        """
+        if verdict.partial or incomplete:
+            kept = self._keep_worse(provider, email, verdict, rechecks)
+            if kept:
+                return kept
         row = ScannedEmail(
             provider=provider,
             provider_id=email.provider_id or "",
@@ -313,8 +381,47 @@ class Store:
         self._remember_sender(saved)
         return saved
 
-    def save_error(self, provider: str, provider_id: str, error: str) -> ScannedEmail:
-        return self._upsert(ScannedEmail(provider=provider, provider_id=provider_id, error=error))
+    def _keep_worse(
+        self, provider: str, email: Email, new: Verdict, rechecks: int
+    ) -> ScannedEmail | None:
+        """Keep the saved verdict if it's worse than the new one. None if it isn't."""
+        with Session(self.engine) as s:
+            row = s.exec(self._by_id(provider, email.provider_id or "")).first()
+            if row is None or row.level is None:
+                return None
+            if (Level(row.level).rank, row.score or 0) <= (new.level.rank, new.score):
+                return None
+            # Marked partial, so the missing checks are tried again later
+            row.partial = row.partial or new.partial
+            row.rechecks, row.scanned_at, row.error = rechecks, utcnow(), None
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return row
+
+    def save_error(
+        self,
+        provider: str,
+        provider_id: str,
+        error: str,
+        rechecks: int = 0,
+        email: Email | None = None,
+    ) -> ScannedEmail:
+        """Record that a message couldn't be checked. An earlier verdict is kept, as partial."""
+        with Session(self.engine) as s:
+            row = s.exec(self._by_id(provider, provider_id)).first()
+            if row is None:
+                row = ScannedEmail(provider=provider, provider_id=provider_id)
+                if email:  # it was readable, so show which email this is
+                    row.subject, row.message_id = email.subject, email.message_id
+                    row.from_addr, row.from_display = email.from_addr, email.from_display
+                    row.sent_at = _to_utc(email.date)
+            row.error, row.rechecks, row.scanned_at = error, rechecks, utcnow()
+            row.partial = row.level is not None
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return row
 
     def mark_labeled(self, row_id: int) -> None:
         with Session(self.engine) as s:
@@ -325,10 +432,16 @@ class Store:
                 s.commit()
 
     def stop_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 1_000)
+
+    def reset_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 0)
+
+    def _set_rechecks(self, row_id: int | None, count: int) -> None:
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.rechecks = 1_000
+                row.rechecks = count
                 s.add(row)
                 s.commit()
 
@@ -338,7 +451,8 @@ class Store:
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
                 .where(ScannedEmail.labeled == False)  # noqa: E712 (SQL expression)
-                .where(ScannedEmail.level != None)  # noqa: E711
+                # Emails that couldn't be checked get a label too
+                .where(or_(ScannedEmail.level != None, ScannedEmail.error != None))  # noqa: E711
                 .order_by(ScannedEmail.id)
                 .limit(limit)
             )
@@ -348,19 +462,33 @@ class Store:
         self,
         provider: str,
         max_rechecks: int = 3,
+        max_error_retries: int = 6,
         min_age: timedelta = timedelta(minutes=10),
         max_age: timedelta = timedelta(days=2),
         limit: int = 20,
     ) -> list[ScannedEmail]:
-        """Partial verdicts old enough to retry the lookups that were unavailable."""
+        """Partial verdicts, and emails that couldn't be checked, old enough to try again."""
         now = utcnow()
+        partial = and_(
+            ScannedEmail.partial == True,  # noqa: E712 (SQL expression)
+            ScannedEmail.rechecks < max_rechecks,
+            ScannedEmail.scanned_at <= now - min_age,
+        )
+        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all
+        failed = [
+            and_(
+                ScannedEmail.level == None,  # noqa: E711
+                ScannedEmail.error != None,  # noqa: E711
+                ScannedEmail.rechecks == n,
+                ScannedEmail.scanned_at <= now - min_age * 2**n,
+            )
+            for n in range(max_error_retries)
+        ]
         with Session(self.engine) as s:
             query = (
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
-                .where(ScannedEmail.partial == True)  # noqa: E712 (SQL expression)
-                .where(ScannedEmail.rechecks < max_rechecks)
-                .where(ScannedEmail.scanned_at <= now - min_age)
+                .where(or_(partial, *failed))
                 .where(ScannedEmail.scanned_at >= now - max_age)
                 .order_by(ScannedEmail.id)
                 .limit(limit)

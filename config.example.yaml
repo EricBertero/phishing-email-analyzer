@@ -21,6 +21,9 @@ label_prefix: Phish
 # Outlook it goes to a "Phish Quarantine" folder.
 quarantine_critical: false
 
+# Results and reports older than this are deleted. 0 keeps them forever.
+keep_days: 90
+
 # Uploading a file to VirusTotal / Hybrid Analysis makes it visible to other users of
 # those services. Hash lookups are always private. never | ask | always
 sandbox_upload: never

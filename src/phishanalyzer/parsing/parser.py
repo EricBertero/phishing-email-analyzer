@@ -29,14 +29,16 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 
 def _decode_text(part: EmailMessage) -> str:
     try:
-        return part.get_content()
+        text = part.get_content()
     except Exception:
         # Unknown or lying charset: decode bytes leniently instead of losing the body.
         payload = part.get_payload(decode=True) or b""
         try:
-            return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-        except LookupError:
-            return payload.decode("utf-8", errors="replace")
+            text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+        except (LookupError, ValueError):  # some charsets fail even with errors="replace"
+            text = payload.decode("utf-8", errors="replace")
+    # Some charsets give half characters that can't be saved and crash the checks later
+    return text.encode("utf-8", errors="replace").decode("utf-8")
 
 
 def _is_attachment(part: EmailMessage) -> bool:

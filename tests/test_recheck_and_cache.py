@@ -3,12 +3,12 @@ import sqlite3
 from contextlib import closing
 from datetime import timedelta
 
-from conftest import build_eml
+from conftest import build_eml, make_email
 from fake_gmail import FakeGmail
 from sqlmodel import Session, select
 
 from phishanalyzer.analyzers import offline_analyzers
-from phishanalyzer.models import Finding, Severity
+from phishanalyzer.models import Finding, Level, Severity, Verdict
 from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ScannedEmail, Store
@@ -108,6 +108,65 @@ def test_partial_verdict_is_rechecked_and_relabelled(settings):
     assert not row.partial and row.level.value == "critical" and row.rechecks == 1
     assert gmail.label_names_of("m1") >= {"Phish/Critical"}
     assert "Phish/Clean" not in gmail.label_names_of("m1")
+
+
+class Reputation:
+    """Knows a bad link, until the service goes down."""
+
+    name = "reputation"
+
+    def __init__(self):
+        self.state = "bad"
+
+    async def analyze(self, email):
+        if self.state == "good":
+            return []
+        down = self.state == "down"
+        return [
+            Finding(
+                signal="urls.known_bad",
+                points=0 if down else 50,
+                severity=Severity.INFO if down else Severity.CRITICAL,
+                message="service is down" if down else "known bad link",
+                force_critical=not down,
+                unavailable=down,
+            )
+        ]
+
+
+def test_incomplete_second_check_never_lowers_the_verdict(settings):
+    gmail, store, service = FakeGmail(), Store(":memory:"), Reputation()
+    scanner = Scanner(settings, GmailProvider(gmail), store, [*offline_analyzers(), service])
+    gmail.deliver("m1", build_eml(subject="hello"))
+    asyncio.run(scanner.poll_once())
+    before = store.recent()[0]
+    assert before.level.value == "critical" and not before.partial
+
+    service.state = "down"
+    row = asyncio.run(scanner.scan_message("m1", rechecks=1))
+    assert row.level.value == "critical" and row.score == before.score
+    assert row.findings == before.findings
+    assert row.partial and row.rechecks == 1  # so the missing check is tried again
+    assert "Phish/Critical" in gmail.label_names_of("m1")
+
+    # A complete check is allowed to lower it
+    service.state = "good"
+    age_rows(store, minutes=15)
+    asyncio.run(scanner.poll_once())
+    [row] = store.recent()
+    assert row.level.value == "clean" and not row.partial
+    assert "Phish/Clean" in gmail.label_names_of("m1")
+    assert "Phish/Critical" not in gmail.label_names_of("m1")
+
+
+def test_incomplete_second_check_can_raise_the_verdict():
+    store, email = Store(":memory:"), make_email()
+    email.provider_id = "m1"
+    for score, level in ((10, Level.CLEAN), (65, Level.HIGH)):
+        store.save_result(
+            "gmail:a", email, Verdict(score=score, level=level, findings=[], partial=True)
+        )
+    assert store.recent()[0].level is Level.HIGH
 
 
 def test_rechecks_are_bounded(settings):

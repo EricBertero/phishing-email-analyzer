@@ -20,6 +20,7 @@ from fastapi.templating import Jinja2Templates
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -54,6 +55,7 @@ NOTICES = {
     "approved": ("ok", "Approved. `phish run` uploads it within one poll interval."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
+    "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
     "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
@@ -255,12 +257,21 @@ def create_app(services: Services) -> FastAPI:
             if write_report and services.reporter:
                 # Same as `phish report`: re-analyse once, store, report whatever the level.
                 raw = await asyncio.to_thread(scanner.provider.get_raw, row.provider_id)
-                email = parse_message(raw, provider_id=row.provider_id)
-                verdict = await analyze_email(email, services.settings, scanner.analyzers)
-                store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                try:
+                    email = parse_message(raw, provider_id=row.provider_id)
+                    verdict = await analyze_email(email, services.settings, scanner.analyzers)
+                    row = store.save_result(row.provider, email, verdict)
+                    verdict = row.verdict()  # can be the earlier one, if this check was incomplete
+                except Exception as exc:
+                    error = describe_error(exc)
+                    store.save_error(row.provider, row.provider_id, error, row.rechecks)
+                    return "unchecked"
                 await services.reporter.report(row.provider, email, verdict)
             else:
-                await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
+                # Starts the count of automatic rechecks again, because the user asked for this one
+                scanned = await scanner.scan_message(row.provider_id)
+                if scanned.error:
+                    return "unchecked"
         except MessageGone:
             return "gone"
         except AuthRequired:
@@ -354,9 +365,10 @@ def create_app(services: Services) -> FastAPI:
             return fail("That doesn't look like an email (.eml) file.")
         analyzers = offline_analyzers() if offline else services.upload_analyzers
         verdict = await analyze_email(email, services.settings, analyzers)
-        row = store.save_result("upload", email, verdict)
+        # A local check leaves out the online ones, so it can't clear an earlier warning
+        row = store.save_result("upload", email, verdict, incomplete=offline)
         if report and services.reporter:
-            await services.reporter.report("upload", email, verdict)
+            await services.reporter.report("upload", email, row.verdict())
         return RedirectResponse(f"/emails/{row.id}", status_code=303)
 
     def _report_file(report_id: int, pdf: bool) -> Path:

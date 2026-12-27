@@ -33,6 +33,7 @@ class FakeGmail:
         ]
         self.expired_before = 0  # history ids below this raise 404
         self.fail_next: dict[str, int] = {}  # operation -> HTTP status to raise once
+        self.broken: set[str] = set()  # messages that never download
         self.page_size = 2
         self.calls: list[str] = []
 
@@ -104,6 +105,8 @@ class _Messages:
     def get(self, userId, id, format):
         def run():
             self.g._maybe_fail("messages.get")
+            if id in self.g.broken:
+                raise http_error(500)
             if id not in self.g.messages_by_id:
                 raise http_error(404)
             raw = self.g.messages_by_id[id]["raw"]

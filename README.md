@@ -62,12 +62,13 @@ phish recent --level critical
 On the first run it scans the `backfill_count` most recent inbox messages. After that it
 reads Gmail's change history, so only new mail is scanned, and restarts don't rescan old
 mail. Each message gets one of the labels `Phish/Clean`, `Phish/Low`, `Phish/Suspicious`,
-`Phish/High` or `Phish/Critical`. Set `quarantine_critical: true` to also move Critical
-mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the scanner backs
-off and resumes from where it stopped. The database stores only headers, scores and
-findings, never full message bodies or attachments. A finding can include a link or the short
-phrase that triggered it. Results are stored per mailbox, but
-if you change account the dashboard still lists the old account's results too.
+`Phish/High` or `Phish/Critical`. An email that can't be checked gets `Phish/Not checked`, and
+the scanner tries it again for about 10 hours. Set `quarantine_critical: true` to also move
+Critical mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the
+scanner backs off and resumes from where it stopped. The database stores only headers, scores
+and findings, never full message bodies or attachments. A finding can include a link or the
+short phrase that triggered it. Results are stored per mailbox, but if you change account the
+dashboard still lists the old account's results too.
 
 ## Watching Outlook
 
@@ -288,6 +289,12 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 
 ## Privacy
 
+- Results and reports are deleted after 90 days while `phish run` is on. Change `keep_days` in
+  `config.yaml`, or set it to 0 to keep them. Sender addresses are kept longer, so the app can
+  tell strangers from people who wrote before.
+- `phish delete-data` deletes all results, reports and saved sign-ins from this computer. Your
+  emails and their labels stay. Close `phish run` and `phish serve` first.
+- The saved sign-in can only be read by your user account. On Windows it's encrypted.
 - Uploading a file to VirusTotal or Hybrid Analysis makes it visible to other users of
   those services. Uploads are **off by default** (`sandbox_upload: never`); hash lookups
   are always private.
