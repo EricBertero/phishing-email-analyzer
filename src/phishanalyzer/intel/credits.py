@@ -104,7 +104,8 @@ CREDITS = [
         name="Newly registered domains",
         what_for="Sites and senders whose domain is only days old",
         credit="smet.cz. Only the domain names are kept, sorted.",
-        url="https://smet.cz/nrd/",
+        # their terms ask for a link to the front page
+        url="https://smet.cz/",
         license_name="CC BY 4.0",
         license_url=CC_BY,
         lists=("new_domains",),
@@ -153,5 +154,14 @@ CREDITS = [
         license_name="IANA licensing terms",
         license_url="https://www.iana.org/help/licensing-terms",
         lists=("rdap_servers",),
+    ),
+    # this one comes inside the tldextract library, so it isn't in `lists`
+    Credit(
+        name="Public Suffix List",
+        what_for="Telling a company's domain apart from an ending such as co.uk",
+        credit="Mozilla Foundation and contributors, included with tldextract",
+        url="https://publicsuffix.org/",
+        license_name="MPL 2.0",
+        license_url="https://mozilla.org/MPL/2.0/",
     ),
 ]
