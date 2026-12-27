@@ -7,6 +7,7 @@ import logging
 
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Email, Finding, Severity, Verdict
 from phishanalyzer.scoring import score_findings
 
@@ -17,13 +18,14 @@ async def _run(analyzer: Analyzer, email: Email) -> list[Finding]:
     try:
         return await analyzer.analyze(email)
     except Exception as exc:  # one broken check must never lose the whole verdict
-        log.exception("analyzer %s failed on %s", analyzer.name, email.message_id)
+        error = describe_error(exc)
+        log.error("analyzer %s failed on %s: %s", analyzer.name, email.message_id, error)
         return [
             Finding(
                 signal=f"{analyzer.name}.error",
                 points=0,
                 severity=Severity.INFO,
-                message=f"The {analyzer.name} check failed: {exc}",
+                message=f"The {analyzer.name} check failed: {error}",
                 unavailable=True,
             )
         ]

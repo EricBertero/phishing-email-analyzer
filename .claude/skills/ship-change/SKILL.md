@@ -27,9 +27,15 @@ Skip both for a change that only touches documents. Start them fresh, once each:
 Give each one the branch, the base branch, the backlog ID and the list of changed files, so it
 doesn't have to search for them. Ask for problems only, not a description of the change.
 
+If a reviewer found a problem and you fixed it, the fix needs a second look. Send that same
+reviewer (with `SendMessage`, so it doesn't start over) only the diff of the fixes. Code added
+after the review goes in that diff too.
+
 ## Pull request
 
 1. Set your backlog row to `done` in the same pull request.
 2. Body, in this order and in a few lines each: what it does, what changed, how it was checked,
    what the reviewers found, what Eric should look at.
 3. Say plainly what you didn't test.
+4. The repo is public. For a security problem that's still in `main`, don't write in a commit
+   or pull request how to trigger it. Tell Eric the details in your thread.

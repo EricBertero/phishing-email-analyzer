@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
+from phishanalyzer.cleanup import delete_old
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -28,6 +31,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_BACKOFF_SECONDS = 15 * 60
+# After this many polls without getting an email, record it as not checked and move on
+MAX_FETCH_TRIES = 3
+CLEANUP_EVERY_SECONDS = 24 * 60 * 60
 
 
 @dataclass
@@ -37,6 +43,7 @@ class PollResult:
     failed: int = 0
     cursor_advanced: bool = False
     rechecked: int = 0
+    gave_up: int = 0  # could not be downloaded, recorded as not checked
 
 
 class Scanner:
@@ -56,6 +63,8 @@ class Scanner:
         store.claim_unowned(provider.name, self.mailbox)
         self.analyzers = analyzers if analyzers is not None else offline_analyzers()
         self.reporter = reporter
+        self._fetch_failures: dict[str, int] = {}  # message id -> failed tries so far
+        self._last_cleanup: float | None = None
 
     async def _call(self, fn, *args):
         # Provider SDKs are synchronous; keep the event loop responsive.
@@ -64,10 +73,12 @@ class Scanner:
     async def poll_once(self) -> PollResult:
         """Scan everything that arrived since the last poll.
 
-        The cursor only advances when every new message was fetched, so a network blip
-        never loses mail: the next poll lists the same changes and skips what's done.
+        The cursor only advances when every new message was fetched or recorded as not
+        checked, so a network blip never loses mail: the next poll lists the same changes
+        and skips what's done.
         """
         name = self.mailbox
+        await self._clean_up()
         await self.retry_labels()
         cursor = self.store.get_cursor(name)
         if cursor is None:
@@ -93,13 +104,24 @@ class Scanner:
             try:
                 await self.scan_message(message_id)
                 result.scanned += 1
+                self._fetch_failures.pop(message_id, None)
             except MessageGone:
                 log.info("Message %s was deleted before it could be scanned", message_id)
+                self._fetch_failures.pop(message_id, None)
             except AuthRequired:
                 raise
             except ProviderError as exc:
-                result.failed += 1
-                log.warning("Could not fetch message %s: %s", message_id, exc)
+                tries = self._fetch_failures.get(message_id, 0) + 1
+                log.warning("Could not fetch message %s (try %d): %s", message_id, tries, exc)
+                if tries < MAX_FETCH_TRIES:
+                    self._fetch_failures[message_id] = tries
+                    result.failed += 1
+                    continue
+                # One bad email must not hold back the rest. recheck_partial tries it again later.
+                self._fetch_failures.pop(message_id, None)
+                error = f"Could not download: {exc}"
+                await self._label(self.store.save_error(name, message_id, error))
+                result.gave_up += 1
 
         if result.failed == 0:
             self.store.set_cursor(name, new_cursor)
@@ -107,15 +129,30 @@ class Scanner:
         result.rechecked = await self.recheck_partial()
         return result
 
+    async def _clean_up(self) -> None:
+        """Once a day, delete results and reports that are too old."""
+        now = time.monotonic()
+        if self._last_cleanup is not None and now - self._last_cleanup < CLEANUP_EVERY_SECONDS:
+            return
+        self._last_cleanup = now
+        try:
+            await asyncio.to_thread(delete_old, self.settings, self.store)
+        except Exception:  # e.g. a report is open in another program. Scanning goes on.
+            log.exception("Could not delete old results and reports")
+
     async def recheck_partial(self) -> int:
-        """Re-analyse verdicts whose intel lookups were unavailable (quota, outage).
+        """Re-analyse verdicts whose intel lookups were unavailable (quota, outage), and
+        emails that couldn't be checked at all.
 
         A few attempts, spaced out; the verdict and label are updated if they change.
         """
         rechecked = 0
         for row in self.store.due_for_recheck(self.mailbox):
             try:
-                await self.scan_message(row.provider_id, rechecks=row.rechecks + 1)
+                again = await self.scan_message(row.provider_id, rechecks=row.rechecks + 1)
+                if row.level is None and again.partial:
+                    # Its first real verdict gets its own tries for the missing lookups
+                    self.store.reset_rechecks(again.id)
                 rechecked += 1
             except MessageGone:
                 self.store.stop_rechecks(row.id)
@@ -123,20 +160,30 @@ class Scanner:
                 raise
             except ProviderError as exc:
                 log.warning("Could not re-check %s: %s", row.provider_id, exc)
-                break  # provider trouble: try again next poll
+                # Count this try, so an email that never downloads doesn't hold back the others
+                error = f"Could not download: {exc}"
+                self.store.save_error(self.mailbox, row.provider_id, error, row.rechecks + 1)
         return rechecked
 
     async def scan_message(self, message_id: str, rechecks: int = 0) -> ScannedEmail:
         raw = await self._call(self.provider.get_raw, message_id)
+        email = None
         try:
             email = parse_message(raw, provider_id=message_id)
             verdict = await analyze_email(email, self.settings, self.analyzers)
+            row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
         except Exception as exc:
-            # A message we can't analyse must not block the queue; record it and move on.
-            log.exception("Failed to analyse message %s", message_id)
-            return self.store.save_error(self.mailbox, message_id, repr(exc))
+            # A message we can't analyse must not block the queue; record it, label it as not
+            # checked and move on. recheck_partial tries it again later.
+            error = describe_error(exc)
+            log.error("Failed to analyse message %s: %s", message_id, error)
+            try:
+                row = self.store.save_error(self.mailbox, message_id, error, rechecks, email)
+            except Exception:  # the subject or sender can't be saved, so leave them out
+                row = self.store.save_error(self.mailbox, message_id, error, rechecks)
+            await self._label(row)
+            return row
 
-        row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
         log.info(
             "[%s %d]%s %s: %s",
             verdict.level.upper(),
@@ -161,12 +208,17 @@ class Scanner:
             await self._label(row)
 
     async def _label(self, row: ScannedEmail) -> None:
-        if row.level is None or row.id is None:
+        # An email that failed again already has its label
+        if row.id is None or row.labeled:
             return
-        level = Level(row.level)
+        level = Level(row.level) if row.level else None  # None means it couldn't be checked
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
         if self.settings.dry_run:
-            log.info("dry-run: would label %s as %s", row.provider_id, level.value)
+            log.info(
+                "dry-run: would label %s as %s",
+                row.provider_id,
+                level.value if level else "not checked",
+            )
             return
         try:
             await self._call(self.provider.apply_level, row.provider_id, level, quarantine)
@@ -186,8 +238,13 @@ class Scanner:
         while not stop.is_set():
             try:
                 result = await self.poll_once()
-                if result.scanned or result.failed:
-                    log.info("Poll: %d scanned, %d failed", result.scanned, result.failed)
+                if result.scanned or result.failed or result.gave_up:
+                    log.info(
+                        "Poll: %d scanned, %d failed, %d given up",
+                        result.scanned,
+                        result.failed,
+                        result.gave_up,
+                    )
                 delay = (
                     self.settings.poll_interval_seconds
                     if result.failed == 0
