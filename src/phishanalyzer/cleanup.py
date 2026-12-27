@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy.exc import DatabaseError, OperationalError
 
 from phishanalyzer.config import Settings
-from phishanalyzer.storage import Store
+from phishanalyzer.storage import NewerDatabase, Store
 
 log = logging.getLogger(__name__)
 
@@ -86,8 +86,8 @@ def delete_everything(settings: Settings) -> tuple[int, list[str]]:
                 problems.append(f"{db}: another program is using it, so old text can remain")
         except OperationalError:
             problems.append(f"{db}: another program is using it")
-        except DatabaseError:
-            # Damaged, so it can't be emptied. Remove it with the two files SQLite keeps next to it.
+        except (DatabaseError, NewerDatabase):
+            # Damaged or from a newer version, so it can't be emptied. Remove it with the two files SQLite keeps next to it.
             for name in (db.name, f"{db.name}-wal", f"{db.name}-shm"):
                 problems += _delete_file(db.with_name(name))
     return reports, problems
