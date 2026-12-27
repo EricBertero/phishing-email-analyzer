@@ -54,7 +54,7 @@ NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
-    "approved": ("ok", "Approved. The file will be sent to the scanner shortly."),
+    "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
     "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
@@ -86,6 +86,8 @@ class Services:
     csrf_token: str = ""
     # Present when nobody is signed in yet, so the dashboard can do the sign-in
     setup: MailboxSetup | None = None
+    # True only while something is really checking new mail
+    watching: bool = False
 
     def __post_init__(self) -> None:
         self.csrf_token = self.csrf_token or new_csrf_token()
@@ -149,7 +151,10 @@ def create_app(services: Services) -> FastAPI:
     store = services.store
     if services.setup is not None:
         # if watching stops, forget the scanner so the pages stop saying "Watching"
-        services.setup.on_stopped = lambda: setattr(services, "scanner", None)
+        def stopped() -> None:
+            services.scanner, services.watching = None, False
+
+        services.setup.on_stopped = stopped
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
@@ -189,6 +194,7 @@ def create_app(services: Services) -> FastAPI:
             h=build_home(store),
             # Show a way back to setup if the mailbox isn't connected
             needs_setup=first_run,
+            watching=services.watching,
             # Only ask about the scanner when scanning is turned on
             scan_allowed=services.settings.sandbox_upload.value != "never",
         )
@@ -224,7 +230,7 @@ def create_app(services: Services) -> FastAPI:
             return back("/setup", "mailbox")
         if scanner is None:
             return RedirectResponse("/setup", status_code=303)
-        services.scanner = scanner
+        services.scanner, services.watching = scanner, True
         return back("/", "watching")
 
     @app.get("/emails", response_class=HTMLResponse)

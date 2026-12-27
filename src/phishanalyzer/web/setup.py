@@ -55,11 +55,9 @@ def load_choices(settings: Settings) -> None:
         settings.mailbox = MailboxKind(saved["mailbox"])
     if isinstance(saved.get("quarantine_critical"), bool):
         settings.quarantine_critical = saved["quarantine_critical"]
-
-
-def has_started(settings: Settings) -> bool:
-    """True once the person pressed "Start checking" in the app."""
-    return _read(settings).get("started") is True
+    if saved:
+        # say so, or someone editing config.yaml would wonder why nothing changes
+        log.info("Using the setup screen's choices from %s", _choices_file(settings))
 
 
 def is_half_done(settings: Settings) -> bool:
@@ -135,17 +133,19 @@ class MailboxSetup:
 
     def _connect(self, kind: MailboxKind) -> tuple[Any, str]:
         """Sign in and return the mailbox with its address."""
+        paths = self.settings.paths
+        # check before trying, because another click might delete the file meanwhile
+        had_token = paths.gmail_token.exists()
         try:
             provider = self.connector(self.settings, interactive=True)
             return provider, provider.account()
         except AuthRequired:
-            paths = self.settings.paths
             # a saved Gmail sign-in that Google cancelled gets reused and fails every time,
             # so throw it away once and ask the person again
-            stale = paths.gmail_token.exists() and paths.gmail_credentials.exists()
+            stale = had_token and paths.gmail_credentials.exists()
             if kind is not MailboxKind.GMAIL or not stale:
                 raise
-            paths.gmail_token.unlink()
+            paths.gmail_token.unlink(missing_ok=True)
             provider = self.connector(self.settings, interactive=True)
             return provider, provider.account()
 

@@ -18,7 +18,6 @@ from phishanalyzer.storage import Store
 from phishanalyzer.web.app import Services, create_app
 from phishanalyzer.web.setup import (
     MailboxSetup,
-    has_started,
     is_half_done,
     load_choices,
     save_choices,
@@ -133,7 +132,7 @@ def test_closing_before_step_two_is_remembered(make, settings):
     setup, services, client = make(lambda s, interactive: FakeProvider())
     client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
     wait_for(setup, "signed_in")
-    assert is_half_done(settings) and not has_started(settings)
+    assert is_half_done(settings)
 
 
 def test_dashboard_stops_saying_watching_when_the_watcher_dies(make, settings):
@@ -201,3 +200,16 @@ def test_home_says_it_is_checking_right_after_setup(make, settings):
         client.post("/setup/start", data={"dangerous": "move", "csrf": token})
         html = client.get("/").text
     assert "Checking your email" in html and 'http-equiv="refresh"' in html
+
+
+def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
+    monkeypatch, tmp_path, settings
+):
+    served, waited = [], []
+    monkeypatch.chdir(tmp_path)
+    settings.paths.db = tmp_path / "data" / "phishanalyzer.db"
+    save_choices(settings, started=False)
+    monkeypatch.setattr(cli, "_wait_for_mailbox", lambda s: waited.append(1))
+    monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(1))
+    assert CliRunner().invoke(cli.app, ["run"]).exit_code == 0
+    assert waited == [1] and served == [1]

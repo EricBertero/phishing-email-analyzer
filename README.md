@@ -52,6 +52,9 @@ One-time setup:
 The app asks only for the `gmail.modify` scope, which lets it read mail and change
 labels. It never sends or deletes mail.
 
+Answers given on the setup screen are saved in `data/choices.json` and win over `config.yaml`.
+Delete that file to go back to what the config says.
+
 ```bash
 phish run --dry-run --once   # scan the latest emails once, change nothing in Gmail
 phish run                    # keep watching and labelling; dashboard on http://127.0.0.1:8000
