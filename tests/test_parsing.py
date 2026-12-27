@@ -258,3 +258,15 @@ def test_a_fake_slash_is_not_cut_off():
     # that isn't a real slash, so the browser opens bad.example
     url = "https://bank.example\u2044login.bad.example"
     assert extract_urls(url, "")[0].url == url
+
+
+@pytest.mark.parametrize("filler", ["\u00ad" * 400, "%62" * 60])
+def test_a_padded_base_is_read_to_its_end(filler):
+    html = f'<base href="https://bank.example{filler}.evil.example/"><a href="login">x</a>'
+    assert hostname_of_url(extract_urls("", html)[0].url).endswith(".evil.example")
+
+
+def test_a_link_with_a_million_dots_is_quick():
+    start = time.monotonic()
+    extract_urls("https://evil.example/" + "." * 1_000_000, "")
+    assert time.monotonic() - start < 3
