@@ -10,6 +10,7 @@ import asyncio
 
 from conftest import build_eml, make_email
 from fake_gmail import FakeGmail
+from sqlalchemy import text
 
 from phishanalyzer.models import Level, Verdict
 from phishanalyzer.providers.gmail import GmailProvider
@@ -81,3 +82,18 @@ def test_report_files_never_overwrite_each_other():
     assert len(names) == 5
     # The address stays out of the file name
     assert not any("example" in name for name in names)
+
+
+def test_known_senders_survive_the_upgrade(tmp_path):
+    db = tmp_path / "old.db"
+    store, email = Store(db), make_email()
+    email.provider_id = "m1"
+    store.save_result("gmail", email, Verdict(score=0, level=Level.CLEAN, findings=[]))
+    with store.engine.begin() as conn:
+        # Older versions had no sender history, and this email came in two days ago
+        conn.execute(text("DROP TABLE sender_sightings"))
+        conn.execute(text("UPDATE scanned_emails SET scanned_at = datetime('now', '-2 days')"))
+    store = Store(db)
+    store.claim_unowned("gmail", "gmail:me@example.com")
+    assert store.knows_sender("gmail:me@example.com", email.from_addr)
+    assert not store.knows_sender("gmail:other@example.com", email.from_addr)

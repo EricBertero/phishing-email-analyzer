@@ -12,26 +12,18 @@
 {%- endif %}</svg>
 {%- endmacro %}
 
-{% macro level_badge(level, big=False) -%}
-{%- if level -%}
-<span class="level {{ level }}{% if big %} big{% endif %}">{{ level_labels[level] }}</span>
-{%- else -%}
-<span class="level">Error</span>
-{%- endif -%}
-{%- endmacro %}
-
-{% macro email_row(row) -%}
-<tr>
-  <td class="small muted" title="{{ row.scanned_at | stamp }}">{{ row.scanned_at | ago }}</td>
-  <td>{{ level_badge(row.level.value if row.level else None) }}</td>
-  <td class="num">{{ row.score if row.score is not none else "" }}</td>
-  <td>
-    <a class="subject" href="/emails/{{ row.id }}">{{ row.subject or row.error or "(no subject)" }}</a>
-    <div class="sender">{% if row.from_display %}{{ row.from_display }} &middot; {% endif %}{{ row.from_addr or "" }}</div>
-  </td>
-  <td>
-    {% if row.partial %}<span class="tag" title="Some lookups were unavailable; it will be re-checked">partial</span>{% endif %}
-    {% if row.provider == "upload" %}<span class="tag">uploaded</span>{% endif %}
-  </td>
-</tr>
+{# One email as a row: icon, subject, sender, then the verdict and why.
+   action adds the big button that the Home page uses #}
+{% macro email_item(item, action=False) -%}
+<li class="mail-item {{ item.x.kind }}">
+  {# The icon shape and the word both show the verdict, so color isn't needed #}
+  {{ icon(item.x.kind) }}
+  <div class="mail-main">
+    <a class="subject" href="/emails/{{ item.id }}">{{ item.subject or "(no subject)" }}</a>
+    <div class="sender">{% if item.sender %}<bdi>{{ item.sender }}</bdi>, {% endif %}{{ item.address }}</div>
+    <div><strong class="mail-word">{{ item.x.word }}.</strong> {% if item.x.kind != "fine" %}{{ item.reason }}{% endif %}</div>
+    <div class="small muted" title="{{ item.scanned_at | stamp }}">{{ item.scanned_at | ago }}{% if item.uploaded %} &middot; from a file you checked{% endif %}</div>
+  </div>
+  {% if action %}<a class="btn" href="/emails/{{ item.id }}">See what to do<span class="visually-hidden">: {{ item.subject }}</span></a>{% endif %}
+</li>
 {%- endmacro %}

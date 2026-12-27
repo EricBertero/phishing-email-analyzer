@@ -15,6 +15,7 @@ from phishanalyzer.domains import (
     looks_random,
     registrable_domain,
     same_org,
+    sender_domain,
 )
 from phishanalyzer.models import Email, Finding, Severity
 
@@ -70,6 +71,18 @@ class HeaderAnalyzer:
             )
             senders.append(
                 ("original sender", email.forwarded.from_display, email.forwarded.from_addr)
+            )
+
+        # Mail programs show only one sender, so two of them or a broken one hides who it's from
+        if len(email.header_all("From")) != 1 or not sender_domain(email.from_addr):
+            findings.append(
+                Finding(
+                    signal="headers.unclear_sender",
+                    points=10,
+                    severity=Severity.MEDIUM,
+                    message="The email doesn't clearly say who sent it: the From line is missing, "
+                    "broken or there more than once.",
+                )
             )
 
         for role, display, addr in senders:

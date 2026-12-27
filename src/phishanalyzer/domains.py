@@ -104,3 +104,37 @@ def levenshtein(a: str, b: str) -> int:
             current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
         previous = current
     return previous[-1]
+
+
+# Anyone can open an address at these, so the domain says nothing about who is writing.
+# The first group exists in many countries (yahoo.fr, gmx.at), so only the name is listed.
+_WEBMAIL_NAMES = {"aol", "gmail", "gmx", "googlemail", "hotmail", "outlook", "yahoo", "ymail"}
+_WEBMAIL_DOMAINS = {
+    "126.com", "163.com", "bluewin.ch", "btinternet.com", "comcast.net", "fastmail.com",
+    "fastmail.fm", "free.fr", "hey.com", "hushmail.com", "icloud.com", "laposte.net",
+    "libero.it", "live.ca", "live.co.uk", "live.com", "live.fr", "live.it", "live.nl", "mac.com",
+    "mail.com", "mail.ru", "me.com", "msn.com", "naver.com", "orange.fr", "outlook.com",
+    "pm.me", "proton.me", "protonmail.com", "qq.com", "rogers.com", "rediffmail.com", "sfr.fr",
+    "shaw.ca", "sympatico.ca", "t-online.de", "telus.net", "terra.com.br", "tiscali.it",
+    "tutanota.com", "uol.com.br", "verizon.net", "videotron.ca", "virgilio.it", "wanadoo.fr",
+    "web.de", "yandex.com", "yandex.ru", "zoho.com",
+}  # fmt: skip
+
+
+def is_webmail(address: str | None) -> bool:
+    """True for an address at a free or home internet provider, like gmail.com."""
+    domain = registrable_domain(domain_of_address(address))
+    if not domain:
+        return False
+    return domain in _WEBMAIL_DOMAINS or domain.split(".")[0] in _WEBMAIL_NAMES
+
+
+def sender_domain(address: str | None) -> str | None:
+    """Company domain of a normal address, or None for one that can't be read as one."""
+    domain = domain_of_address(address)
+    # an address has one @, a dot in the domain, no spaces and a sane length
+    if not domain or not address or len(address) > 320 or address.count("@") != 1:
+        return None
+    if "." not in domain or re.search(r"[\s\[\]<>]", address) or is_ip(domain):
+        return None
+    return registrable_domain(domain)

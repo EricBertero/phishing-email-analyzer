@@ -1,44 +1,49 @@
+{# Code Created by: Eric Bertero
+
+[2026-12-27]
+* emails.html
+* Every checked email, with the same three verdicts as the email page, and a search box. #}
 {% extends "base.html" %}
-{% from "_macros.html" import email_row, icon %}
-{% block title %}Emails · Phishing Email Analyzer{% endblock %}
+{# Bring in the email row and the arrow icons #}
+{% from "_macros.html" import email_item, icon %}
+{# Text for the browser tab #}
+{% block title %}All emails · Phishing Email Analyzer{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Emails</h1>
-    <div class="muted">{{ "{:,}".format(total) }} {{ "email" if total == 1 else "emails" }}{% if level %} rated {{ level_labels[level] | lower }}{% endif %}{% if q %} matching &ldquo;{{ q }}&rdquo;{% endif %}</div>
-  </div>
+<div class="reading">
+<div class="home-head">
+  <h1>All emails</h1>
+  {# How many emails match what was picked #}
+  <p class="muted">{{ "{:,}".format(total) }} {{ "email" if total == 1 else "emails" }}{% if q %} matching &ldquo;{{ q }}&rdquo;{% endif %}</p>
 </div>
 
 <div class="filters">
+  {# One button per verdict. The picked one is marked for screen readers too #}
   <div class="chips" role="group" aria-label="Filter by verdict">
-    <a class="chip" href="{{ link(level=None, p=1) }}" {% if not level %}aria-current="true"{% endif %}>All</a>
-    {% for lv in levels | reverse %}
-    <a class="chip" href="{{ link(level=lv, p=1) }}" {% if level == lv %}aria-current="true"{% endif %}>{{ level_labels[lv] }}</a>
+    {% for key, label in (("", "All"), ("danger", "Dangerous"), ("careful", "Be careful"), ("unchecked", "Not checked"), ("fine", "Looks fine")) %}
+    <a class="chip" href="{{ link(show=key, p=1) }}" {% if show == key %}aria-current="true"{% endif %}>{{ label }}</a>
     {% endfor %}
   </div>
+  {# The search keeps the picked verdict #}
   <form method="get" action="/emails" role="search">
-    {% if level %}<input type="hidden" name="level" value="{{ level }}">{% endif %}
+    {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="Search subject or sender" aria-label="Search subject or sender">
   </form>
 </div>
 
-<section class="card">
-  {% if rows %}
-  <div class="table-wrap">
-    <table class="data">
-      <thead><tr><th>Scanned</th><th>Verdict</th><th class="num">Score</th><th>Email</th><th></th></tr></thead>
-      <tbody>{% for row in rows %}{{ email_row(row) }}{% endfor %}</tbody>
-    </table>
-  </div>
-  {% if pages > 1 %}
-  <nav class="pager" aria-label="Pages">
-    {% if p > 1 %}<a href="{{ link(p=p - 1) }}">{{ icon("arrow-left") }}Newer</a>{% endif %}
-    <span>Page {{ p }} of {{ pages }}</span>
-    {% if p < pages %}<a href="{{ link(p=p + 1) }}">Older{{ icon("arrow-right") }}</a>{% endif %}
-  </nav>
-  {% endif %}
-  {% else %}
-  <p class="empty">{% if q or level %}No emails match these filters.{% else %}Nothing scanned yet. Start <span class="mono">phish run</span>, or <a href="/upload">upload an .eml file</a>.{% endif %}</p>
-  {% endif %}
-</section>
+{% if items %}
+<ul class="card mail-list">
+  {% for item in items %}{{ email_item(item) }}{% endfor %}
+</ul>
+{# Older and newer buttons when there's more than one page #}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if p > 1 %}<a href="{{ link(p=p - 1) }}">{{ icon("arrow-left") }}Newer</a>{% endif %}
+  <span>Page {{ p }} of {{ pages }}</span>
+  {% if p < pages %}<a href="{{ link(p=p + 1) }}">Older{{ icon("arrow-right") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="empty">{% if total %}This page is empty. <a href="{{ link(p=1) }}">Go to the first page</a>{% elif q or show %}No emails match this.{% else %}Nothing checked yet. You can <a href="/upload">check a saved email file</a>.{% endif %}</p>
+{% endif %}
+</div>
 {% endblock %}
