@@ -312,7 +312,7 @@ def test_a_typed_forward_does_not_hide_a_sign_in_page():
         ("fraud.bank_change", "Here is why you should send the payment to our new account."),
         (
             "fraud.bank_change",
-            "Could I ask you this time to pay it to our new bank account.",
+            "May I ask you this time to pay the invoice to our new bank account, please.",
         ),
         (
             "fraud.odd_payment",
