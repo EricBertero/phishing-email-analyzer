@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from conftest import make_email, run, signals
 
@@ -99,3 +101,15 @@ def test_sender_cannot_write_its_own_dmarc_result(header):
     raw = f"Authentication-Results: {header}\r\nFrom: a@bank.example\r\n\r\nhi".encode()
     hits = {f.signal for f in run(AuthAnalyzer(), parse_message(raw))}
     assert "auth.dmarc_fail" in hits and "auth.dmarc_pass" not in hits
+
+
+@pytest.mark.parametrize("ending", ["", "\\", "\\\n"])
+def test_header_full_of_quotes_is_quick(ending):
+    start = time.perf_counter()
+    parse_auth_results("spf=pass " + '"\\' * 100_000 + ending)
+    assert time.perf_counter() - start < 1
+
+
+def test_open_quote_cannot_hide_a_made_up_pass():
+    results = parse_auth_results('mx.example; spf=fail smtp.mailfrom="x; dmarc=pass')
+    assert "dmarc" not in results and results["spf"][0][0] == "fail"

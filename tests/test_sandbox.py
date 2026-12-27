@@ -77,7 +77,9 @@ class Env:
         self.settings = settings
         self.gmail, self.store, self.ha = FakeGmail(), Store(":memory:"), FakeHA()
         self.provider = GmailProvider(self.gmail)
-        analyzer = SandboxAnalyzer(self.ha, settings, self.store, "gmail", vt or FakeVT())
+        analyzer = SandboxAnalyzer(
+            self.ha, settings, self.store, self.provider.mailbox(), vt or FakeVT()
+        )
         self.scanner = Scanner(
             settings, self.provider, self.store, [*offline_analyzers(), analyzer]
         )
@@ -93,7 +95,7 @@ class Env:
         return asyncio.run(self.worker.run_once())
 
     def row(self, message_id="m1"):
-        return self.store.get_row("gmail", message_id)
+        return self.store.get_row("gmail:me@gmail.com", message_id)
 
     def signals(self, message_id="m1"):
         return {f["signal"] for f in self.row(message_id).findings}

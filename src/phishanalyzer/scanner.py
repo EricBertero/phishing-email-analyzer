@@ -50,7 +50,10 @@ class Scanner:
     ):
         self.settings = settings
         self.provider = provider
+        self.mailbox = provider.mailbox()
         self.store = store
+        # Results from before mailboxes were kept apart belong to this account.
+        store.claim_unowned(provider.name, self.mailbox)
         self.analyzers = analyzers if analyzers is not None else offline_analyzers()
         self.reporter = reporter
 
@@ -64,7 +67,7 @@ class Scanner:
         The cursor only advances when every new message was fetched, so a network blip
         never loses mail: the next poll lists the same changes and skips what's done.
         """
-        name = self.provider.name
+        name = self.mailbox
         await self.retry_labels()
         cursor = self.store.get_cursor(name)
         if cursor is None:
@@ -110,7 +113,7 @@ class Scanner:
         A few attempts, spaced out; the verdict and label are updated if they change.
         """
         rechecked = 0
-        for row in self.store.due_for_recheck(self.provider.name):
+        for row in self.store.due_for_recheck(self.mailbox):
             try:
                 await self.scan_message(row.provider_id, rechecks=row.rechecks + 1)
                 rechecked += 1
@@ -131,9 +134,9 @@ class Scanner:
         except Exception as exc:
             # A message we can't analyse must not block the queue; record it and move on.
             log.exception("Failed to analyse message %s", message_id)
-            return self.store.save_error(self.provider.name, message_id, repr(exc))
+            return self.store.save_error(self.mailbox, message_id, repr(exc))
 
-        row = self.store.save_result(self.provider.name, email, verdict, rechecks=rechecks)
+        row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
         log.info(
             "[%s %d]%s %s: %s",
             verdict.level.upper(),
@@ -145,7 +148,7 @@ class Scanner:
         await self._label(row)
         if self.reporter:
             try:
-                await self.reporter.maybe_report(self.provider.name, email, verdict)
+                await self.reporter.maybe_report(self.mailbox, email, verdict)
             except Exception:  # a report is a by-product; never let it stop scanning
                 log.exception("Could not write the report for %s", message_id)
         return row
@@ -154,7 +157,7 @@ class Scanner:
         """Label results whose labelling failed earlier (or that were scanned in dry-run)."""
         if self.settings.dry_run:
             return
-        for row in self.store.unlabeled(self.provider.name):
+        for row in self.store.unlabeled(self.mailbox):
             await self._label(row)
 
     async def _label(self, row: ScannedEmail) -> None:

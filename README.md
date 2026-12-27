@@ -63,10 +63,37 @@ On the first run it scans the `backfill_count` most recent inbox messages. After
 reads Gmail's change history, so only new mail is scanned, and restarts don't rescan old
 mail. Each message gets one of the labels `Phish/Clean`, `Phish/Low`, `Phish/Suspicious`,
 `Phish/High` or `Phish/Critical`. Set `quarantine_critical: true` to also move Critical
-mail out of the inbox. If Gmail can't be reached, nothing is skipped: the scanner backs
+mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the scanner backs
 off and resumes from where it stopped. The database stores only headers, scores and
 findings, never full message bodies or attachments. A finding can include a link or the short
-phrase that triggered it.
+phrase that triggered it. Results are stored per mailbox, but
+if you change account the dashboard still lists the old account's results too.
+
+## Watching Outlook
+
+Works with Microsoft 365 and Outlook.com. It hasn't been tried on a real mailbox yet.
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open **App
+   registrations** and choose **New registration**. For the account types, pick any
+   organizational directory and personal Microsoft accounts.
+2. Under **Authentication**, add the platform **Mobile and desktop applications** with the
+   redirect address `http://localhost`.
+3. Under **API permissions**, add the delegated Microsoft Graph permission `Mail.ReadWrite`.
+4. Copy the **Application (client) ID** into `config.yaml`:
+
+   ```yaml
+   mailbox: outlook
+   outlook:
+     client_id: 00000000-0000-0000-0000-000000000000
+   ```
+
+5. Run `phish auth` and sign in. In a company, a Microsoft 365 admin usually has to approve
+   the app first, because Microsoft's
+   [recommended settings](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-app-consent-policies)
+   don't let employees give an app access to their mail.
+
+Verdicts show up as categories such as `Phish/Critical`. With `quarantine_critical: true`,
+Critical mail moves to a folder called `Phish Quarantine`. The app can't send mail.
 
 ## Dashboard
 
