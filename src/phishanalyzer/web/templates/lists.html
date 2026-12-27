@@ -1,0 +1,40 @@
+{# Code Created by: Eric Bertero
+
+2026-12-27
+* lists.html
+* Shows who made the lists the app checks emails against, with their licenses #}
+{% extends "base.html" %}
+{% block title %}Lists we use · Phishing Email Analyzer{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Lists we use</h1>
+    <div class="muted">Emails are checked against these lists on this computer. Thank you to the people who make them.</div>
+  </div>
+</div>
+
+<section class="card">
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr><th>List</th><th>Used for</th><th>License</th></tr></thead>
+      <tbody>
+      {% for item in credits %}
+        <tr>
+          <td><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }}</a><div class="small muted">{{ item.credit }}</div></td>
+          <td>{{ item.what_for }}</td>
+          <td>{% if item.license_url %}<a href="{{ item.license_url }}" target="_blank" rel="noopener noreferrer">{{ item.license_name }}</a>{% else %}{{ item.license_name }}, full text below{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{# these licenses say their whole text has to come with the list #}
+{% for item in credits if item.license_text %}
+<section class="card">
+  <h2>{{ item.name }} license</h2>
+  <pre class="license small">{{ item.license_text }}</pre>
+</section>
+{% endfor %}
+{% endblock %}

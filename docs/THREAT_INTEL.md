@@ -25,8 +25,9 @@ it isn't.
 
 Measured on 2026-12-27 against 100,000 popular sites: 40 matched before the filter and 26 after,
 such as `getpocket.com` and `angelfire.com`. Those 26 get 25 points, which is Low by itself.
-The filter drops about 3,000 of the 393,281 domains. Listed names on 39 free hosts, such as
+The filter drops about 2,500 of the 393,281 domains. Listed names on 62 free hosts, such as
 `paypal-login.weebly.com`, are kept because each one belongs to a single customer.
+`app.link` stays out, because some listed names on it look like real companies.
 The three new files add about 170 MB of memory while the app runs.
 
 Senders aren't compared with this list. Many entries are small companies whose website was hacked,
@@ -64,7 +65,7 @@ and link domains on the customer's computer. Nothing about the email is sent out
 points, unless the domain is one of Chrome's most visited sites.
 
 - Terms: CC BY 4.0, "free for commercial and non-commercial use" with credit to smet.cz. The credit is in
-  the README and has to be visible in the installed app too before the first sale.
+  the README and on the app's "Lists we use" page.
 - Size: about 3 million domains, 55 MB on disk and almost no memory. The first download took 8
   seconds here. After that it's one new file a day, plus today's file every 6 hours.
 
@@ -151,5 +152,5 @@ They still work for people who run the code themselves. The list is `NON_COMMERC
   as `web.app`.
 - If a list is too old, stops being updated or has no copy, mark the verdict partial. A new
   download with less than half the entries is thrown away and the old copy stays.
-- Before the first sale, ship each list's license text and credit with the app. Today only the
-  credits are there, in `SOURCES` in `intel/blocklists.py`.
+- Every list has its credit and license in `intel/credits.py`, shown on the app's "Lists we use"
+  page. A test fails when a new list has no credit.
