@@ -23,6 +23,7 @@ from phishanalyzer.providers.base import (
     MessageGone,
     ProviderError,
     mailbox_key,
+    verdict_label,
 )
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ LABEL_COLORS = {
     Level.SUSPICIOUS: ("#fad165", "#000000"),
     Level.HIGH: ("#ffad47", "#000000"),
     Level.CRITICAL: ("#cc3a21", "#ffffff"),
+    None: ("#cccccc", "#000000"),  # could not be checked
 }
 
 
@@ -55,6 +57,8 @@ def load_credentials(credentials_path: Path, token_path: Path, interactive: bool
             creds.refresh(Request())
         except RefreshError:
             log.warning("Saved Gmail token was revoked or expired")
+        except TransportError as exc:
+            raise ProviderError(f"Network error signing in to Gmail: {exc}") from exc
         else:
             token_path.write_text(creds.to_json(), encoding="utf-8")
             return creds
@@ -80,7 +84,7 @@ class GmailProvider:
     def __init__(self, service: Any, label_prefix: str = "Phish"):
         self._service = service
         self._label_prefix = label_prefix
-        self._label_ids: dict[Level, str] | None = None
+        self._label_ids: dict[Level | None, str] | None = None
         self._mailbox: str | None = None
 
     @classmethod
@@ -172,7 +176,7 @@ class GmailProvider:
         raw = response["raw"]
         return base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
 
-    def apply_level(self, message_id: str, level: Level, quarantine: bool = False) -> None:
+    def apply_level(self, message_id: str, level: Level | None, quarantine: bool = False) -> None:
         label_ids = self._ensure_labels()
         remove = [label for lvl, label in label_ids.items() if lvl != level]
         if quarantine:
@@ -186,10 +190,10 @@ class GmailProvider:
             not_found=MessageGone,
         )
 
-    def label_name(self, level: Level) -> str:
-        return f"{self._label_prefix}/{level.value.title()}"
+    def label_name(self, level: Level | None) -> str:
+        return verdict_label(self._label_prefix, level)
 
-    def _ensure_labels(self) -> dict[Level, str]:
+    def _ensure_labels(self) -> dict[Level | None, str]:
         """Find or create `Phish` and `Phish/<Level>` labels; cached after the first call."""
         if self._label_ids is not None:
             return self._label_ids
@@ -199,7 +203,7 @@ class GmailProvider:
             self._create_label(self._label_prefix, None)
 
         ids = {}
-        for level in Level:
+        for level in LABEL_COLORS:
             name = self.label_name(level)
             ids[level] = existing.get(name.lower()) or self._create_label(name, LABEL_COLORS[level])
         self._label_ids = ids

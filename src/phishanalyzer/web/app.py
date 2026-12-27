@@ -52,6 +52,7 @@ NOTICES = {
     "approved": ("ok", "Approved. `phish run` uploads it within one poll interval."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
+    "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
     "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
@@ -236,7 +237,9 @@ def create_app(services: Services) -> FastAPI:
                 store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
                 await services.reporter.report(row.provider, email, verdict)
             else:
-                await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
+                scanned = await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
+                if scanned.error:
+                    return "unchecked"
         except MessageGone:
             return "gone"
         except AuthRequired:

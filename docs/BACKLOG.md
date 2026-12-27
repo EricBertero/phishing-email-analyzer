@@ -45,7 +45,7 @@ Made by Eric on 2026-12-27.
 | 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | todo |
 | 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
-| 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | todo |
+| 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | done |
 | 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
@@ -88,8 +88,8 @@ Made by Eric on 2026-12-27.
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
 | 502 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
-| 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
-| 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
+| 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | done |
+| 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | done |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |

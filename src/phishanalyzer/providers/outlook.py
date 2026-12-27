@@ -35,6 +35,7 @@ from phishanalyzer.providers.base import (
     MessageGone,
     ProviderError,
     mailbox_key,
+    verdict_label,
 )
 
 log = logging.getLogger(__name__)
@@ -307,16 +308,16 @@ class OutlookProvider:
         ).content
 
     # --- changing -------------------------------------------------------------------------
-    def label_name(self, level: Level) -> str:
-        return f"{self._label_prefix}/{level.value.title()}"
+    def label_name(self, level: Level | None) -> str:
+        return verdict_label(self._label_prefix, level)
 
-    def apply_level(self, message_id: str, level: Level, quarantine: bool = False) -> None:
+    def apply_level(self, message_id: str, level: Level | None, quarantine: bool = False) -> None:
         url = self._message_url(message_id)
         message = self._json(
             "GET", url, params={"$select": "categories,parentFolderId"}, gone=MessageGone
         )
         # Take off an older verdict but keep the user's own categories
-        ours = {self.label_name(lvl).lower() for lvl in Level}
+        ours = {self.label_name(lvl).lower() for lvl in (*Level, None)}
         old = message.get("categories") or []
         new = [c for c in old if c.lower() not in ours] + [self.label_name(level)]
         if new != old:
