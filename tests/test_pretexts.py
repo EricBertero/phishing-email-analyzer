@@ -214,3 +214,67 @@ def test_a_password_that_expires_in_other_languages():
         "Ihr Passwort lauft heute ab, bitte anmelden",
     ):
         assert "mailbox_problem" in found(f"{text}: {LINK}")
+
+
+# ------------------------------------------------------------------ where the links go
+@pytest.mark.parametrize(
+    ("signal", "link"),
+    [
+        ("foreign_sign_in", "https://pages.other.example/greenacre/login"),
+        ("foreign_sign_in", "https://pages.other.example/connexion?u=1"),
+        ("odd_link_domain", "https://harborcu-verify.example/cancel"),
+        ("hacked_site", "https://greenacre.example/wp-content/uploads/po/view.php?id=33"),
+        ("sender_name_in_link", "https://greenacre.pages.example/login"),
+    ],
+)
+def test_links_that_do_not_fit_the_sender(signal, link):
+    # the words say nothing, only the address gives it away
+    assert signal in found(f"Here it is: {link}", from_="Lena <lena@greenacre.example>")
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://greenacre.example/login",
+        "https://portal.greenacre.example/verify",
+        "https://greenacre.example/wp-content/uploads/2026/menu.pdf",
+        "https://greenacre.booking.example/table",
+        "https://news.example/story/how-to-login-safely",
+        "https://www.dropbox.com/login",
+    ],
+)
+def test_links_that_are_fine(link):
+    assert found(f"Here it is: {link}", from_="Lena <lena@greenacre.example>") == set()
+
+
+@pytest.mark.parametrize(
+    ("signal", "text"),
+    [
+        ("card_failed", f"We could not charge the card on file. Update your card: {LINK}"),
+        ("card_failed", f"Su pago fue rechazado, actualice los datos aqui: {LINK}"),
+        ("security_alert", f"A payee was added today. If it's not you, cancel it now: {LINK}"),
+        ("mail_password", f"Amplie el espacio accediendo con su contrasena actual: {LINK}"),
+        ("odd_payment", "Serve una caparra oggi con ricarica sulla carta prepagata."),
+        ("refund_lure", f"An overpayment of 1,284 was found. To receive it, confirm here: {LINK}"),
+    ],
+)
+def test_more_stories(signal, text):
+    assert signal in found(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We moved our business account to a new bank. New details are on the attached letter, "
+        "please use them for the invoice.",
+        "Questa volta il pagamento va fatto con bonifico sul conto dello studio.",
+        "Our finance team has moved our receivables to a different bank, see the invoice.",
+    ],
+)
+def test_more_soft_bank_changes(text):
+    assert "fraud.bank_change" in signals(run(FraudAnalyzer(), make_email(text=text)))
+
+
+def test_asking_for_the_company_balance():
+    text = "Pourrais-tu me communiquer le solde actuel du compte ? Je suis en deplacement."
+    assert "person_in_a_hurry" in found(text, from_=GMAIL)

@@ -27,9 +27,9 @@ from phishanalyzer.models import Email, Finding, Severity
 
 # a whole word of the path that means "sign in", in a few languages
 _SIGN_IN_PAGE = re.compile(
-    r"(?:^|[/.=&-])(?:log-?in|sign-?in|logon|auth|authenticate|sso|password|verify"
+    r"(?:^|[/.=&])(?:log-?in|sign-?in|logon|auth|authenticate|sso|password|verify"
     r"|verification|validate|kyc|connexion|identification|acceso|iniciar-sesion|accedi|accesso"
-    r"|verifica|anmelden|anmeldung|bestaetigen)(?:$|[/.?=&-])",
+    r"|verifica|anmelden|anmeldung|bestaetigen)(?:$|[/.?=&])",
     re.I,
 )
 # Folders of WordPress where no visitor page belongs. Pictures and PDFs there are normal.
