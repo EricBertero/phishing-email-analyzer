@@ -111,6 +111,10 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "They give a job title but write from a free email address.",
     ),
+    "people.name_used": (
+        SENDER,
+        "They use the name of somebody you know, but not that person's address.",
+    ),
     "fraud.bait_domain": (
         SENDER,
         "The address uses words like 'secure' or 'login' to look official.",

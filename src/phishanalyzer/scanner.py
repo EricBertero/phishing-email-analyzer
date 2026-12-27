@@ -61,7 +61,7 @@ class Scanner:
         self.store = store
         # Results from before mailboxes were kept apart belong to this account.
         store.claim_unowned(provider.name, self.mailbox)
-        self.analyzers = analyzers if analyzers is not None else offline_analyzers()
+        self.analyzers = analyzers if analyzers is not None else offline_analyzers(settings)
         self.reporter = reporter
         self._fetch_failures: dict[str, int] = {}  # message id -> failed tries so far
         self._last_cleanup: float | None = None

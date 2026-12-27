@@ -563,12 +563,26 @@ def _invented_name(email: Email) -> list[str] | None:
     return None
 
 
+def _known_domain(email: Email) -> bool:
+    """True when the sender writes from a domain of a known company or a government."""
+    # a forwarded block is text that anyone can type, so only the outer sender counts
+    domain = domain_of_address(email.from_addr)
+    if not domain or is_webmail(email.from_addr):
+        return False
+    known = any(registrable_domain(domain) in real for real in load_brands().values())
+    return known or bool(_GOVERNMENT.search(domain))
+
+
+def is_official(email: Email) -> bool:
+    """True when a known company or a government really sent this email."""
+    # the address alone proves nothing, the email has to pass DMARC too
+    results = parse_auth_results(email.header("Authentication-Results") or "")
+    passed = (results.get("dmarc") or [("none", "")])[0][0] == "pass"
+    return passed and _known_domain(email) and written_by_receiver(email)
+
+
 class LureAnalyzer:
     name = "lures"
-
-    def __init__(self) -> None:
-        # real domains of big brands, which do send parcel fees and refunds
-        self.official = set().union(*load_brands().values())
 
     async def analyze(self, email: Email) -> list[Finding]:
         own, everything = split_quotes(message_text(email))
@@ -582,23 +596,9 @@ class LureAnalyzer:
                 findings.append(finding)
         return findings
 
-    def _known_domain(self, email: Email) -> bool:
-        """True when the sender writes from a domain of a known company or a government."""
-        # a forwarded block is text that anyone can type, so only the outer sender counts
-        domain = domain_of_address(email.from_addr)
-        if not domain or is_webmail(email.from_addr):
-            return False
-        return registrable_domain(domain) in self.official or bool(_GOVERNMENT.search(domain))
-
-    def _is_official(self, email: Email) -> bool:
-        # the address alone proves nothing, the email has to pass DMARC too
-        results = parse_auth_results(email.header("Authentication-Results") or "")
-        passed = (results.get("dmarc") or [("none", "")])[0][0] == "pass"
-        return passed and self._known_domain(email) and written_by_receiver(email)
-
     def _stories(self, email: Email, text: str) -> list[Finding]:
         findings: list[Finding] = []
-        official = self._is_official(email)
+        official = is_official(email)
         senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
         webmail = any(is_webmail(address) for address in senders)
         # somewhere to click: a link, a QR code or a web page as a file
@@ -635,7 +635,7 @@ class LureAnalyzer:
         findings = [f for f in findings if f not in common[1:]]
 
         # the headers check gives points for the name, and a link makes it worse
-        if clicks and not self._known_domain(email) and _fakes_company(email):
+        if clicks and not _known_domain(email) and _fakes_company(email):
             findings.append(
                 make_finding(
                     "brand_link",
@@ -647,7 +647,7 @@ class LureAnalyzer:
             )
         # The rest only matters when the message also wants something from you
         wants = findings or find_request(CREDENTIAL_REQUEST, text)
-        if self._known_domain(email) or not clicks or not wants:
+        if _known_domain(email) or not clicks or not wants:
             return findings
         invented = _invented_name(email)
         if invented:

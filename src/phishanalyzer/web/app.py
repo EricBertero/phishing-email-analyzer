@@ -334,7 +334,8 @@ def create_app(services: Services) -> FastAPI:
             request,
             "upload.html",
             nav="upload",
-            intel_enabled=len(services.upload_analyzers) > len(offline_analyzers()),
+            intel_enabled=len(services.upload_analyzers)
+            > len(offline_analyzers(services.settings)),
             error=None,
         )
 
@@ -363,7 +364,7 @@ def create_app(services: Services) -> FastAPI:
         known = {"from", "to", "subject", "date", "message-id", "received"}
         if not any(name.lower() in known for name, _ in email.headers):
             return fail("That doesn't look like an email (.eml) file.")
-        analyzers = offline_analyzers() if offline else services.upload_analyzers
+        analyzers = offline_analyzers(services.settings) if offline else services.upload_analyzers
         verdict = await analyze_email(email, services.settings, analyzers)
         # A local check leaves out the online ones, so it can't clear an earlier warning
         row = store.save_result("upload", email, verdict, incomplete=offline)

@@ -287,6 +287,15 @@ for phishing or malware, a DBL-listed sender that also fails DMARC, or a malicio
 sandbox verdict.
 Thresholds and per-signal weights can be changed in `config.yaml`.
 
+Scammers like to write as the boss. List the people in your company with their real addresses under
+`people` in `config.yaml`, and an email that uses one of those names from another address gets flagged:
+
+```yaml
+people:
+  - name: Hannah Cole
+    emails: [hannah@example.com, hannah.cole@example.org]
+```
+
 ## Privacy
 
 - Results and reports are deleted after 90 days while `phish run` is on. Change `keep_days` in

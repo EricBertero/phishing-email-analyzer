@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,23 @@ class Secrets(BaseSettings):
     )
 
 
+class Person(BaseModel):
+    """Somebody in the company whose name scammers may use."""
+
+    name: str = Field(max_length=100)
+    # every address this person really writes from
+    emails: list[str] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def _usable(self) -> Person:
+        # one first name would match far too many people
+        if len(self.name.split()) < 2:
+            raise ValueError("people: give the first and last name")
+        if any(not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e) for e in self.emails):
+            raise ValueError("people: this is not an email address")
+        return self
+
+
 class Settings(BaseModel):
     mailbox: MailboxKind = MailboxKind.GMAIL
     poll_interval_seconds: int = Field(default=60, ge=10)
@@ -162,6 +180,8 @@ class Settings(BaseModel):
     dry_run: bool = False
     label_prefix: str = "Phish"
     quarantine_critical: bool = False
+    # Names that only these addresses may use (see analyzers/people.py).
+    people: list[Person] = Field(default_factory=list, max_length=200)
     # Delete results and reports after this many days. 0 keeps them forever.
     keep_days: int = Field(default=90, ge=0, le=3650, strict=True)
     sandbox_upload: SandboxUpload = SandboxUpload.NEVER

@@ -19,6 +19,7 @@ from phishanalyzer.analyzers.intel import (
     VirusTotalAnalyzer,
 )
 from phishanalyzer.analyzers.lures import LureAnalyzer
+from phishanalyzer.analyzers.people import PeopleAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
@@ -29,8 +30,10 @@ if TYPE_CHECKING:
     from phishanalyzer.storage import Store
 
 
-def offline_analyzers() -> list[Analyzer]:
+def offline_analyzers(settings: Settings | None = None) -> list[Analyzer]:
     """Checks that need no network access or API keys."""
+    # this one needs the list of people from the settings
+    people = [PeopleAnalyzer(settings.people)] if settings and settings.people else []
     return [
         AuthAnalyzer(),
         HeaderAnalyzer(),
@@ -40,6 +43,7 @@ def offline_analyzers() -> list[Analyzer]:
         LureAnalyzer(),
         UrlAnalyzer(),
         AttachmentAnalyzer(),
+        *people,
     ]
 
 
@@ -55,7 +59,7 @@ def build_analyzers(
     them the sandbox analyzer only looks up existing Hybrid Analysis reports (as in
     `scan-eml`).
     """
-    analyzers = offline_analyzers()
+    analyzers = offline_analyzers(settings)
     # a mailbox has history to compare with, a single uploaded email doesn't
     if store and provider:
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
@@ -97,6 +101,7 @@ __all__ = [
     "FraudAnalyzer",
     "HeaderAnalyzer",
     "LureAnalyzer",
+    "PeopleAnalyzer",
     "PsblAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",

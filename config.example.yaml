@@ -21,6 +21,13 @@ label_prefix: Phish
 # Outlook it goes to a "Phish Quarantine" folder.
 quarantine_critical: false
 
+# People in your company whose names scammers may use. An email with one of these names from any
+# other address gets flagged. List every address the person really uses, the private ones too.
+# people:
+#   - name: Hannah Cole
+#     emails: [hannah@example.com, hannah.cole@example.org]
+people: []
+
 # Results and reports older than this are deleted. 0 keeps them forever.
 keep_days: 90
 
