@@ -35,10 +35,18 @@ def urls_from_text(text: str) -> list[Url]:
     return [Url(url=_clean(m), source="text") for m in _URL_RE.findall(text or "")]
 
 
-def _soup(html: str) -> BeautifulSoup:
+def _parse(html: str) -> BeautifulSoup:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", MarkupResemblesLocatorWarning)
-        soup = BeautifulSoup(html, "html.parser")
+        return BeautifulSoup(html, "html.parser")
+
+
+def _soup(html: str) -> BeautifulSoup:
+    return _strip(_parse(html))
+
+
+def _strip(soup: BeautifulSoup) -> BeautifulSoup:
+    # these parts never show up on screen
     for tag in soup(["style", "script", "head"]):
         tag.decompose()
     return soup
@@ -79,26 +87,55 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
 
 
-_BASE = re.compile(r"<base\b[^>]{0,500}?\bhref\s{0,9}=\s{0,9}([\"']?)([^\"'\s>]{1,2000})", re.I)
+def _link_text(tag: Tag) -> str | None:
+    """The words of one link, up to the next link inside it.
+
+    Browsers never put a link in a link. Stopping there also means each word is read once, so
+    thousands of links that are never closed stay fast.
+    """
+    pieces: list[str] = []
+    todo = list(reversed(tag.contents))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, Tag):
+            if not (node.name in ("a", "area") and node.has_attr("href")):
+                todo += reversed(node.contents)
+        elif type(node) in (str, NavigableString):  # skips comments
+            pieces.append(str(node))
+    return " ".join(" ".join(pieces).split())[:1000] or None
+
+
+def _full_url(href: str, start: str) -> str:
+    """The address a click opens, when the page sets the start for all its short links."""
+    # with a start of the same kind, https:page means the same as page
+    kind = start.split(":", 1)[0]
+    if re.match(rf"{kind}:(?![/\\]{{2}})", href, re.I):
+        href = href[len(kind) + 1 :]
+    # every other address that names its own kind, like mailto:, stays as it is
+    elif re.match(r"[a-z][a-z0-9+.-]*:|#|$", href, re.I):
+        return href
+    with contextlib.suppress(ValueError):  # a broken start address
+        return urljoin(start, href.replace("\\", "/"))
+    return href
 
 
 def urls_from_html(html: str) -> list[Url]:
     if not html:
         return []
-    # a page can set the start for all its short links, usually in the head
-    base = _BASE.search(html)
-    start = browser_url(base.group(2)) if base else ""
-    soup = _soup(html)
+    soup = _parse(html)
+    # the first base tag sets the start, so read it before the head is removed
+    base = soup.find("base", href=True)
+    start = browser_url(base["href"]) if base else ""
+    _strip(soup)
     found: list[Url] = []
     # area is a clickable part of a picture
     for a in soup.find_all(["a", "area"], href=True):
-        href = browser_url(a["href"])
-        if _is_web_url(start) and href and not re.match(r"[a-z][a-z0-9+.-]*:|#", href, re.I):
-            with contextlib.suppress(ValueError):  # a broken base address
-                href = urljoin(start, href)
+        href = re.sub(r"[\t\r\n]", "", a["href"]).strip()
+        if _is_web_url(start):
+            href = _full_url(href, start)
+        href = browser_url(href)
         if _is_web_url(href):
-            text = " ".join(a.get_text(" ", strip=True).split()) or None
-            found.append(Url(url=_clean(href), display_text=text, source="html"))
+            found.append(Url(url=_clean(href), display_text=_link_text(a), source="html"))
     for form in soup.find_all("form"):
         action = (form.get("action") or "").strip()
         found.append(Url(url=_clean(action) if action else "", source="form"))

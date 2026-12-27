@@ -85,6 +85,7 @@ def test_unknown_tld_keeps_two_labels():
         ("https://m\u00fcnchen.example/", "xn--mnchen-3ya.example"),
         ("http://3221225985/", "192.0.2.1"),  # the same address written as one number
         ("http://0xc0.0.0x2.1/", "192.0.2.1"),
+        ("https://evil\ufe0f.example/", "evil.example"),  # invisible mark
         ("https://", None),
         ("https://[broken/", None),
     ],
@@ -103,6 +104,8 @@ def test_host_is_read_like_a_browser(url, host):
         ("xn--e1afmkfd.example", False),  # a normal Russian word
         ("xn--broken-!!.example", True),
         ("example.com", False),
+        ("xn--n1aahb.xn--p1ai", False),  # a Russian word in a Russian domain
+        ("xn--ll-0ea.example", False),  # Catalan
     ],
 )
 def test_hidden_letters(host, bad):

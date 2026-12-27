@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import re
 import unicodedata
@@ -37,6 +38,31 @@ LOOKALIKES = str.maketrans(
 )
 
 
+# characters nobody can see, which browsers drop
+_INVISIBLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\ufe00-\ufe0f\U000e0100-\U000e01ef]"
+)
+# Letters from other Latin alphabets that look like plain ones
+_ODD_LATIN = str.maketrans("\u0251\u0261\u0142\u00f8\u0111\u0127\u017f\u0269", "aglodhsi")
+
+
+def plain_letters(host: str, dotless: str = "i") -> str:
+    """The host with every letter swapped for the plain one it looks like.
+
+    An i without its dot can pass for an i or an l, so the caller picks which one.
+    """
+    labels = []
+    for label in host.split("."):
+        if label.startswith("xn--"):
+            with contextlib.suppress(UnicodeError, ValueError, OverflowError):
+                label = label[4:].encode("ascii").decode("punycode")
+        # split the accents from their letters and drop them
+        label = label.replace("\u0131", dotless).translate(LOOKALIKES).translate(_ODD_LATIN)
+        label = unicodedata.normalize("NFKD", label)
+        labels.append("".join(c for c in label if unicodedata.category(c) != "Mn"))
+    return ".".join(labels)
+
+
 def _old_ipv4(host: str) -> str | None:
     """Browsers also accept 192.0.2.1 written as one number or in hex, like 0xc0000201."""
     parts = host.split(".")
@@ -63,8 +89,10 @@ def browser_host(host: str) -> str | None:
     host = unquote(host)
     # full-width letters become normal ones, and other languages have their own dots
     host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
-    # soft hyphens and zero-width characters are invisible, so browsers drop them
-    host = "".join(c for c in host if unicodedata.category(c) != "Cf").lower().strip(".")
+    # soft hyphens and other invisible characters are dropped by browsers
+    host = _INVISIBLE.sub("", "".join(c for c in host if unicodedata.category(c) != "Cf"))
+    # one letter at a time, because lower() on a whole Greek word changes its last letter
+    host = "".join(c.lower() for c in host).strip(".")
     labels = []
     # cut first, turning a giant label into punycode is very slow
     for label in host[: MAX_HOST + 1].split("."):
@@ -119,11 +147,24 @@ def hidden_letters(host: str) -> bool:
         # two alphabets in one word, except Japanese, which mixes them all the time
         if "LATIN" in alphabets and alphabets & {"CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}:
             return True
-        # one foreign alphabet, but every letter has an English twin
-        if "LATIN" not in alphabets and name.translate(LOOKALIKES).isascii():
+        # One foreign alphabet, but every letter has an English twin. That's normal for a word
+        # in a Russian domain ending, and a trick in front of .com
+        foreign_ending = host.rsplit(".", 1)[-1].startswith("xn--")
+        if (
+            letters
+            and "LATIN" not in alphabets
+            and not foreign_ending
+            and name.translate(LOOKALIKES).isascii()
+        ):
             return True
-        # hidden symbols that look like a dot or a slash
-        if any(not (c.isalnum() or c == "-" or unicodedata.category(c)[0] == "M") for c in name):
+        # phonetic letters aren't used in real names, and neither are symbols, except the
+        # Catalan and Japanese middle dots
+        if re.search("[\u0250-\u02af]", name):
+            return True
+        if any(
+            not (c.isalnum() or c in "-\u00b7\u30fb" or unicodedata.category(c)[0] == "M")
+            for c in name
+        ):
             return True
     return False
 

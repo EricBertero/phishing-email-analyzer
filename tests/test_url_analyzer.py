@@ -2,6 +2,7 @@ import pytest
 from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers.urls import UrlAnalyzer
+from phishanalyzer.models import Url
 
 urls = UrlAnalyzer()
 
@@ -54,3 +55,24 @@ def test_normal_links_score_nothing():
         + html_link("https://example.com/unsubscribe", "Unsubscribe")
     )
     assert signals(run(urls, email)) == set()
+
+
+@pytest.mark.parametrize(
+    ("link", "bad"),
+    [
+        ("https://paypa\u0131.com/", True),  # an i without its dot
+        ("https://\u0251pple.com/", True),  # a phonetic a
+        ("https://p\u00e1ypal.com/", True),
+        ("https://caf\u00e9.example/", False),
+        ("https://m\u00fcnchen.example/", False),
+    ],
+)
+def test_letters_that_imitate_a_brand(link, bad):
+    html = f'<a href="{link}">x</a>'
+    assert ("urls.punycode" in signals(run(UrlAnalyzer(), make_email(html=html)))) is bad
+
+
+def test_a_broken_address_does_not_stop_the_link_checks():
+    email = make_email(html='<a href="http://192.0.2.1/">x</a>')
+    email.urls.append(Url(url="https://evil.example\\[x", source="qr"))
+    assert "urls.ip_address" in signals(run(UrlAnalyzer(), email))

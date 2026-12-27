@@ -110,6 +110,8 @@ def test_forwarded_original_sender_is_checked():
         ("Ledger", True),
         ("Ledger Live Support", True),
         ("Apple ID", True),
+        ("UPS Package", True),
+        ("Meta Verified", True),
         ("PayPal of the North", True),  # a name that is only ever the company
     ],
 )

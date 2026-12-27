@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
+from phishanalyzer.analyzers.headers import tricky_letters
 from phishanalyzer.domains import (
+    browser_url,
     domain_of_address,
-    hidden_letters,
     hostname_of_url,
     is_ip,
     registrable_domain,
@@ -38,6 +39,14 @@ _URLISH_TEXT = re.compile(
 
 def on_abused_hosting(host: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in ABUSED_HOSTING)
+
+
+def _has_user_part(url: str) -> bool:
+    # https://paypal.com@evil.example opens evil.example
+    try:
+        return "@" in urlsplit(browser_url(url)).netloc
+    except ValueError:  # not a real address
+        return False
 
 
 class UrlAnalyzer:
@@ -93,9 +102,9 @@ class UrlAnalyzer:
                 short.add(host)
             if on_abused_hosting(host):
                 hosted.add(host)
-            if hidden_letters(host):
+            if tricky_letters(host):
                 puny.add(host)
-            if "@" in (urlsplit(link.url).netloc or ""):
+            if _has_user_part(link.url):
                 userinfo.append(link.url)
 
         findings = []

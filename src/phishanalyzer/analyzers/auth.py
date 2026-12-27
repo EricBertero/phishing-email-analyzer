@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from phishanalyzer.domains import domain_of_address, is_public_ip, same_org
-from phishanalyzer.models import Email, Finding, ReceivedHop, Severity
+from phishanalyzer.models import Email, Finding, Severity
 
 # A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
 # some of the text later in a part (smtp.mailfrom=...), and could write "dmarc=pass" there.
@@ -42,20 +42,31 @@ def parse_auth_results(value: str) -> dict[str, list[tuple[str, str]]]:
     return results
 
 
-def written_by_receiver(header: str, hops: list[ReceivedHop]) -> bool:
-    """True when the server that took in the email also wrote its authentication results."""
-    # the hops down to the first outside address were added by the receiving side
-    receivers = []
-    for hop in hops:
-        receivers.append(hop.by_host or "")
-        if is_public_ip(hop.from_ip):
-            break
+def written_by_receiver(email: Email) -> bool:
+    """True when the server that took in the email also wrote its authentication results.
+
+    Each server adds its lines on top, so everything below the line of the first outside
+    server could have been written by the sender.
+    """
+    names = [name.lower() for name, _ in email.headers]
+    outside = next((i for i, h in enumerate(email.received) if is_public_ip(h.from_ip)), None)
+    if outside is None or "authentication-results" not in names:
+        return False
+    top = email.received[0].by_host or ""
+    # where the results are, counted in Received lines above them
+    place = names[: names.index("authentication-results")].count("received")
     # the header starts with the name of the server that wrote it
-    author = header.split(";")[0].split()
-    if author and "=" not in author[0]:
-        return any("." in host and same_org(author[0], host) for host in receivers)
-    # Microsoft is the one big provider that leaves its name out
-    return any(host.endswith(".outlook.com") for host in receivers)
+    author = (email.header("Authentication-Results") or "").split(";")[0].split()[:1]
+    if not author or "=" in author[0]:
+        # Microsoft is the one big provider that leaves its name out
+        return top.endswith((".outlook.com", ".office365.us")) and place <= outside
+    # Gmail writes its results right below its Received line, and always writes them. Its
+    # inside servers use an address starting with 2002:a as their name.
+    if author[0].lower() == "mx.google.com":
+        ours = top.endswith(".google.com") or top.startswith("2002:a")
+        receiver = email.received[outside].by_host == "mx.google.com"
+        return ours and receiver and place <= outside + 1
+    return "." in top and same_org(author[0], top) and place <= outside
 
 
 class AuthAnalyzer:
@@ -86,7 +97,7 @@ class AuthAnalyzer:
             *self._dkim(results.get("dkim", []), from_domain),
             *self._dmarc(results.get("dmarc", [])),
         ]
-        if written_by_receiver(header, email.received):
+        if written_by_receiver(email):
             return findings
         # The sender may have written this header, so a "pass" in it proves nothing. Bad
         # results still count, because nobody fakes a bad result for their own email.

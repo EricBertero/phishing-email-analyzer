@@ -15,6 +15,7 @@ from phishanalyzer.domains import (
     hidden_letters,
     levenshtein,
     looks_random,
+    plain_letters,
     registrable_domain,
     same_org,
     sender_domain,
@@ -42,6 +43,18 @@ def load_brands() -> dict[str, frozenset[str]]:
     return {brand.lower(): frozenset(domains) for brand, domains in yaml.safe_load(text).items()}
 
 
+def tricky_letters(host: str) -> bool:
+    """True for a domain that uses foreign letters or accents to look like another one."""
+    if "xn--" not in host:
+        return False
+    if hidden_letters(host):
+        return True
+    # an accent is normal, unless the name without it is a big brand
+    official = frozenset().union(*load_brands().values())
+    # an i without its dot can pass for an i or an l, so try both
+    return any(registrable_domain(plain_letters(host, dotless)) in official for dotless in "il")
+
+
 def _brand_in(display: str, brand: str) -> bool:
     # Whole-word match, treating punctuation as separators: "Your-Costco Gift" -> costco.
     normalised = " " + re.sub(r"[^a-z0-9]+", " ", display.lower()) + " "
@@ -54,6 +67,10 @@ _EVERYDAY_NAMES = {"apple", "ledger", "meta", "outlook", "poste", "ups"}
 _COMPANY_WORDS = {
     "care", "cloud", "delivery", "express", "for", "inc", "live", "ltd", "notification",
     "notifications", "no", "noreply", "of", "parcel", "platforms", "reply", "shipping", "store",
+    "ads", "billing", "ca", "canada", "card", "cards", "compliance", "copyright", "courier",
+    "department", "dept", "financial", "france", "gift", "invoice", "italia", "music", "nano",
+    "order", "orders", "package", "packages", "platform", "quest", "receipt", "recovery",
+    "refund", "rewards", "sales", "tv", "uk", "us", "usa", "verified", "warehouse",
     "the", "tracking", "your", "business", "italiane", "365", "admin", "administrator",
 }  # fmt: skip
 
@@ -212,7 +229,7 @@ class HeaderAnalyzer:
                     evidence={"brand": lookalike, "domain": domain},
                 )
             )
-        if hidden_letters(browser_host(domain) or ""):
+        if tricky_letters(browser_host(domain) or ""):
             findings.append(
                 Finding(
                     signal="headers.punycode_domain",

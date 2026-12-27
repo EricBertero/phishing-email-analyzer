@@ -1,4 +1,5 @@
 import hashlib
+import time
 
 import pytest
 from conftest import FIXTURES, build_eml, make_email
@@ -144,6 +145,12 @@ def test_non_ascii_subject_roundtrip():
         ('<map><area href="https://bad.example/"></map>', "https://bad.example/"),
         ('<head><base href="https://bad.example/"></head><a href="in">x</a>',
          "https://bad.example/in"),
+        # the first base in a comment isn't real
+        ('<!-- <base href="https://good.example/"> --><base href=" https://bad.example/">'
+         '<a href="in">x</a>', "https://bad.example/in"),
+        # the same kind as the base and no slashes, so this stays on the base's site
+        ('<base href="https://bad.example/"><a href="https:good.example/x">x</a>',
+         "https://bad.example/good.example/x"),
     ],
 )  # fmt: skip
 def test_links_a_browser_would_open(html, url):
@@ -153,3 +160,31 @@ def test_links_a_browser_would_open(html, url):
 @pytest.mark.parametrize("href", ["mailto:a@example.com", "#top", "page.html", "tel:123", ""])
 def test_other_hrefs_are_not_web_links(href):
     assert extract_urls("", f'<a href="{href}">x</a>') == []
+
+
+@pytest.mark.parametrize(
+    "tag", ["<a href=x>", "<a href=//e.example>", "<a href=https://e.example>"]
+)
+def test_thousands_of_open_links_do_not_freeze_the_parser(tag):
+    start = time.monotonic()
+    extract_urls("", '<base href="https://b.example/">' + tag * 8000)
+    assert time.monotonic() - start < 6
+
+
+@pytest.mark.parametrize(
+    ("html", "text"),
+    [
+        # tiny pieces in front can't push the real words out of reach
+        ('<a href="https://bad.example/">' + "<b>.</b>" * 150 + "bank.example</a>", "bank.example"),
+        # an anchor without an address isn't a link, so its words belong to the one around it
+        ('<a href="https://bad.example/"><a name="x">bank.example</a></a>', "bank.example"),
+    ],
+)
+def test_all_the_words_of_a_link_are_read(html, text):
+    assert text in extract_urls("", html)[0].display_text
+
+
+def test_a_link_inside_another_keeps_its_own_words():
+    # browsers never put a link in a link, the second one ends the first
+    html = '<a href="https://a.example/">one <a href="https://b.example/">two</a>'
+    assert [u.display_text for u in extract_urls("", html)] == ["one", "two"]

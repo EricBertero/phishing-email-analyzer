@@ -24,6 +24,7 @@ from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
 from phishanalyzer.analyzers.urls import on_abused_hosting
 from phishanalyzer.domains import (
+    browser_url,
     domain_of_address,
     hostname_of_url,
     is_webmail,
@@ -498,7 +499,7 @@ class FraudAnalyzer:
         if domain in CLICK_TRACKERS:
             return not trackers
         # google.com/url sends you on to any other site
-        if domain == "google.com" and urlsplit(url).path == "/url":
+        if domain == "google.com" and urlsplit(browser_url(url)).path == "/url":
             return True
         return domain not in self.brand_domains
 
