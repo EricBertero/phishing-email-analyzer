@@ -15,6 +15,10 @@ class AuthRequired(ProviderError):
     """No valid credentials; the user has to (re-)authorise the app."""
 
 
+class ApprovalNeeded(AuthRequired):
+    """The company doesn't let this person connect the app until an admin approves it."""
+
+
 class CursorExpired(ProviderError):
     """The saved change cursor is too old; a full resync is needed."""
 

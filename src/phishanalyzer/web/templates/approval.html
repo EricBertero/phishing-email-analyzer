@@ -1,0 +1,21 @@
+{# Code Created by: Eric Bertero
+
+[2026-12-27]
+* approval.html
+* What to do when the company has to approve the app: a message to send to the admin. #}
+{% extends "base.html" %}
+{# Text for the browser tab #}
+{% block title %}Ask your company · Phishing Email Analyzer{% endblock %}
+{% block content %}
+<div class="reading setup">
+  <h1>Your company has to approve this app</h1>
+  <p>Some companies don't let employees connect an app to their work email. Whoever manages your company's {{ company }} can approve it once, for everyone.</p>
+  <p>Send them this message:</p>
+  {# A normal text box, so it can be selected and copied without any script #}
+  <label class="sr-only" for="message">Message for your admin</label>
+  <textarea id="message" class="message" rows="17" readonly>{{ message }}</textarea>
+  <p class="muted">Click in the box, then press Ctrl+A and Ctrl+C to copy it.</p>
+  <p>When they say it's done, go back and connect your email again. {{ delay }}</p>
+  <p><a class="btn primary" href="/setup">Back to connect</a></p>
+</div>
+{% endblock %}

@@ -238,6 +238,8 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .promises { padding-left: 20px; margin: 20px 0 28px; }
 .promises li { margin-bottom: 8px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* the message for the admin, easy to select and copy */
+.message { width: 100%; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); color: var(--foreground); font: inherit; font-size: 14px; }
 .choices { border: 0; margin: 20px 0; padding: 0; }
 
 /* --- controls ----------------------------------------------------------------------------- */

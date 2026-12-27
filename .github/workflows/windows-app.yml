@@ -19,6 +19,14 @@ on:
       - .github/workflows/windows-app.yml
   # release.yml uses this too, so a release has the same tested installer
   workflow_call:
+    # Our app IDs for Google and Microsoft. Without them the Connect buttons stay off.
+    secrets:
+      GOOGLE_CLIENT_ID:
+        required: false
+      GOOGLE_CLIENT_SECRET:
+        required: false
+      MICROSOFT_CLIENT_ID:
+        required: false
 
 # The job only needs to read the code
 permissions:
@@ -55,6 +63,14 @@ jobs:
           Start-Sleep 20
       # The normal tests also have to pass on Windows, where the app is used
       - run: pytest -q
+      # Put our app IDs in, so people only have to sign in. Never for a pull request, because its
+      # code could be anyone's.
+      - if: github.event_name == 'push'
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+        run: python packaging/add_app_ids.py
       # Pack the app and Python into one folder
       - run: pyinstaller --noconfirm packaging/windows.spec
       # Make the installer with Inno Setup, which GitHub's machines already have

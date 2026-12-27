@@ -29,6 +29,10 @@ Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
    folder** and **Quit**. To look around first, start **Phishing Email Analyzer (example data)**
    from the Start menu.
 
+On the first screen, connect Gmail or Outlook by signing in. The buttons need our app IDs, which are
+added when the installer is built ([how](docs/REGISTER_APPS.md)). A company's admin may have to
+approve the app once, and [COMPANY_SETUP.md](docs/COMPANY_SETUP.md) explains that.
+
 Settings, results and sign-ins are in `%LOCALAPPDATA%\Phishing Email Analyzer`. Put
 `credentials.json`, `config.yaml` and `.env` there if you use them. If something goes wrong, the
 reason is in `app.log` in the same folder.

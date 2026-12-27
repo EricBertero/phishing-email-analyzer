@@ -30,6 +30,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
 from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
+from phishanalyzer.web.approval import admin_message
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
@@ -242,6 +243,23 @@ def create_app(services: Services) -> FastAPI:
         if services.setup is None:
             return RedirectResponse("/", status_code=303)
         return page(request, "setup.html", nav="home", setup=services.setup)
+
+    @app.get("/setup/approval", response_class=HTMLResponse)
+    def setup_approval(request: Request, mailbox: MailboxKind):
+        # The message has our app's ID in it, so there is none without an ID
+        message = admin_message(services.settings, mailbox)
+        if services.setup is None or message is None:
+            return RedirectResponse("/setup", status_code=303)
+        google = mailbox is MailboxKind.GMAIL
+        return page(
+            request,
+            "approval.html",
+            nav="home",
+            message=message,
+            company="Google Workspace" if google else "Microsoft 365",
+            # Google's own help says a change can take this long
+            delay="Google can take up to 24 hours to apply it." if google else "",
+        )
 
     @app.post("/setup/sign-in")
     def setup_sign_in(mailbox: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None):
