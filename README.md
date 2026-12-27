@@ -294,6 +294,9 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep
   everything local.
+- On Windows, the antivirus already on your computer checks attachments. The app uploads
+  nothing, but the antivirus follows its own settings, and some send suspicious files to their
+  maker. Turn the check off with `intel.antivirus: false`.
 - The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
   `never`). It never gets message text. See [Sandbox](#sandbox).
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,

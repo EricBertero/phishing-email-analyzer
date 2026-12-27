@@ -4,7 +4,10 @@
 # * test_antivirus.py
 # * Tests asking the computer's own antivirus about attachments
 
+import asyncio
 import sys
+import threading
+import time
 
 import pytest
 from conftest import make_email, run, signals
@@ -14,7 +17,8 @@ from phishanalyzer.analyzers.antivirus import AntivirusAnalyzer
 from phishanalyzer.config import Secrets, Settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.intel.antivirus import TEST_FILE, Answer, WindowsAntivirus
-from phishanalyzer.intel.base import IntelUnavailable
+from phishanalyzer.intel.base import IntelUnavailable, MemoryCache
+from phishanalyzer.intel.doctor import run_checks
 
 
 class FakeAmsi:
@@ -84,7 +88,7 @@ class FakeAntivirus:
 
 def check(files, **answers):
     antivirus = FakeAntivirus({k.replace("_", "."): v for k, v in answers.items()})
-    found = run(AntivirusAnalyzer(antivirus), make_email(attachments=files))
+    found = run(AntivirusAnalyzer(antivirus, MemoryCache()), make_email(attachments=files))
     return found, antivirus
 
 
@@ -113,6 +117,70 @@ def test_one_failed_scan_is_partial_and_the_other_still_counts():
     )
     assert "attachments.antivirus_malware" in signals(found)
     assert any(f.unavailable for f in found)
+
+
+def test_unexpected_error_in_one_scan_keeps_the_other_result():
+    found, _ = check([("a.bin", b"1"), ("b.bin", b"2")], a_bin=OSError("odd"), b_bin=Answer.MALWARE)
+    assert "attachments.antivirus_malware" in signals(found)
+    assert any(f.unavailable for f in found)
+
+
+def test_known_malware_stays_known_when_the_antivirus_is_turned_off():
+    # a partial verdict is checked again later, and that must not turn Critical into Clean
+    antivirus = FakeAntivirus({"a.bin": Answer.MALWARE})
+    analyzer = AntivirusAnalyzer(antivirus, MemoryCache())
+    email = make_email(attachments=[("a.bin", b"1")])
+    run(analyzer, email)
+    antivirus.answers["a.bin"] = IntelUnavailable("off")
+    assert "attachments.antivirus_malware" in signals(run(analyzer, email))
+
+
+def test_stuck_antivirus_does_not_stop_the_scan(monkeypatch):
+    monkeypatch.setattr("phishanalyzer.analyzers.antivirus.SCAN_SECONDS", 0.1)
+    release = threading.Event()
+
+    class Stuck(FakeAntivirus):
+        def scan(self, data, name):
+            self.asked.append(name)
+            release.wait(20)
+            return Answer.CLEAN
+
+    antivirus = Stuck({})
+    analyzer = AntivirusAnalyzer(antivirus, MemoryCache())
+    email = make_email(attachments=[(f"{i}.bin", bytes([i])) for i in range(1, 9)])
+    start = time.monotonic()
+    try:
+        for _ in range(3):
+            assert any(f.unavailable for f in run(analyzer, email))
+        # no new scans are started while the old ones hang
+        assert len(antivirus.asked) <= 2
+        assert time.monotonic() - start < 5
+    finally:
+        release.set()
+
+
+def test_email_with_a_huge_number_of_files_is_partial():
+    files = [(f"{i}.bin", str(i).encode()) for i in range(300)]
+    found, antivirus = check(files)
+    assert len(antivirus.asked) == 100
+    assert any(f.unavailable for f in found)
+
+
+@pytest.mark.parametrize(
+    ("answer", "ok"), [(Answer.MALWARE, True), (Answer.CLEAN, False), (OSError("odd"), False)]
+)
+def test_doctor_tries_the_test_file(answer, ok):
+    intel = Intel(Settings(intel={"blocklists": False}, secrets=Secrets(_env_file=None)))
+    intel.antivirus = FakeAntivirus({"eicar.com": answer})
+
+    async def go():
+        try:
+            return await run_checks(intel)
+        finally:
+            await intel.aclose()
+
+    (result,) = asyncio.run(go())
+    assert result.ok is ok
 
 
 def test_same_file_twice_and_empty_files_are_not_scanned_again():

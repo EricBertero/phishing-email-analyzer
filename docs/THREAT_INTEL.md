@@ -21,7 +21,7 @@ so run `phish doctor` with it turned on first.
 
 ### The computer's own antivirus
 
-On Windows, every attachment is checked by the antivirus that's already installed, through
+On Windows, attachments (up to 100 per email) are checked by the antivirus that's already installed, through
 [AMSI](https://learn.microsoft.com/en-us/windows/win32/amsi/antimalware-scan-interface-portal), the
 scan service Microsoft made for other apps to use. It's on by default (`intel.antivirus`), free, and
 covers far more than the hash list. A file it calls malware forces Critical.
@@ -33,6 +33,8 @@ real malware.
 
 - The app keeps the file in memory. The antivirus follows its own settings, and some send
   suspicious files to their maker. Windows may also show its own alert.
+- A file it called malware is remembered for 7 days, so turning the antivirus off doesn't clear the
+  verdict.
 - `phish doctor` checks it with the EICAR test file.
 - Mac and Linux have no such service, so nothing is checked there.
 

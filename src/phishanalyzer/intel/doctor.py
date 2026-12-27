@@ -68,7 +68,11 @@ async def run_checks(intel: Intel) -> list[CheckResult]:
 
         async def probe_antivirus() -> str:
             # EICAR is a harmless test file, so a missing alarm means the antivirus is off
-            answer = await asyncio.to_thread(antivirus.scan, TEST_FILE, "eicar.com")
+            try:
+                async with asyncio.timeout(60):
+                    answer = await asyncio.to_thread(antivirus.scan, TEST_FILE, "eicar.com")
+            except (OSError, TimeoutError) as exc:
+                raise IntelUnavailable(f"antivirus: {type(exc).__name__}") from exc
             if answer is not Answer.MALWARE:
                 raise IntelUnavailable("the antivirus did not flag the EICAR test file")
             return "the antivirus flags the EICAR test file"

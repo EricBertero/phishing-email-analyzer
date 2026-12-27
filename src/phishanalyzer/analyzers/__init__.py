@@ -61,7 +61,7 @@ def build_analyzers(
     if intel.domain_age:
         analyzers.append(DomainAgeAnalyzer(intel.domain_age))
     if intel.antivirus:
-        analyzers.append(AntivirusAnalyzer(intel.antivirus))
+        analyzers.append(AntivirusAnalyzer(intel.antivirus, intel.cache))
     if intel.urlhaus:
         analyzers.append(UrlhausAnalyzer(intel.urlhaus, settings))
     if intel.spamhaus:
