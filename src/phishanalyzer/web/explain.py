@@ -14,6 +14,7 @@ from typing import Any
 
 from phishanalyzer.analyzers.attachments import DANGEROUS_EXTENSIONS
 from phishanalyzer.domains import hostname_of_url, is_webmail
+from phishanalyzer.models import Level
 from phishanalyzer.results import counted, result_of
 from phishanalyzer.storage import ScannedEmail
 
@@ -508,7 +509,7 @@ def explain(row: ScannedEmail) -> Explanation:
     # Weak signs stay in the details, unless weak signs are all there is
     strong = [f for f in findings if f.get("force_critical") or f.get("points", 0) >= MIN_POINTS]
     shown = strong or findings
-    danger = result == "danger"
+    danger = Level(row.level).rank >= Level.HIGH.rank
     title, has_file = _title(shown, danger)
     rows = _collect(shown, row, forward is not None)
     if danger:
