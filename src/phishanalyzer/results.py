@@ -29,8 +29,9 @@ def counted(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def result_of(level: Level | str | None, partial: bool, findings: list[dict[str, Any]]) -> str:
     """The group an email belongs to on the dashboard.
 
-    The answer is saved with every email. If these rules change, raise SCHEMA_VERSION in
-    storage/db.py, so the saved answers are worked out again.
+    The answer is saved with every email. If these rules change, give the trigger in
+    storage/db.py a new name and empty every saved answer when it is made, so they are all
+    worked out again.
     """
     if level is None:
         return "unchecked"  # the check failed, so nothing is known about it

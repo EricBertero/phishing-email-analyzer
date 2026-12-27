@@ -85,8 +85,8 @@ class ScannedEmail(SQLModel, table=True):
     restored: bool = False
     # True once we really asked the mailbox to move it out of the inbox
     quarantined: bool = False
-    # Dangerous, careful, not checked or fine. Filled in by _save_result_group, so lists can
-    # filter and count without reading the findings of every email
+    # Dangerous, careful, not checked or fine, so lists can filter and count without reading the
+    # findings of every email. Empty means not worked out yet, see Store._fill_results
     result: str | None = None
 
     def verdict(self) -> Verdict:
@@ -99,18 +99,13 @@ class ScannedEmail(SQLModel, table=True):
         )
 
 
-def _group(level: Level | None, partial: bool, findings: Any) -> str:
-    try:
-        return result_of(level, partial, findings)
-    except (ValueError, TypeError, AttributeError):
-        return "unchecked"  # a damaged result must not look safe
-
-
-@event.listens_for(ScannedEmail, "before_insert")
-@event.listens_for(ScannedEmail, "before_update")
-def _save_result_group(_mapper, _connection, row: ScannedEmail) -> None:
-    """Runs every time an email is saved, so the group always matches the verdict."""
-    row.result = _group(row.level, row.partial, row.findings)
+# Empties the saved result whenever a verdict changes, so it can never be out of date. It lives
+# in the database, so it also works when an older copy of the app is still running.
+_TRIGGER = "scanned_emails_verdict_changed"
+_CREATE_TRIGGER = f"""
+CREATE TRIGGER {_TRIGGER} AFTER UPDATE OF level, partial, findings ON scanned_emails
+BEGIN UPDATE scanned_emails SET result = NULL WHERE id = NEW.id; END
+"""
 
 
 class Sighting(SQLModel, table=True):
@@ -227,9 +222,7 @@ class IntelCacheEntry(SQLModel, table=True):
 
 # Goes up when a new version changes the tables in a way older versions can't work with. The
 # number is saved in the database, so an older app refuses to open it instead of damaging it.
-#
-# 2: every email has its result saved. An older app would change a verdict without it.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 1
 
 # How long to wait when another program is writing to the database
 BUSY_TIMEOUT_MS = 15_000
@@ -299,6 +292,9 @@ def _missing_parts(conn) -> list[str]:
             for index in sorted(table.indexes, key=lambda index: index.name)
             if index.name not in indexes
         ]
+    trigger = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?"
+    if not conn.exec_driver_sql(trigger, (_TRIGGER,)).scalar():
+        statements.append(_CREATE_TRIGGER)
     return statements
 
 
@@ -321,14 +317,13 @@ def _upgrade(engine) -> None:
                 )
             return number
 
-        before = version()
-        if before == SCHEMA_VERSION and not (
+        if version() == SCHEMA_VERSION and not (
             set(tables) - set(inspect(conn).get_table_names()) or _missing_parts(conn)
         ):
             return  # nothing to do, so don't wait for another program that is saving something
         conn.exec_driver_sql("BEGIN IMMEDIATE")
         try:
-            before = version()  # another program could have upgraded it while we waited
+            version()  # a newer app could have upgraded it while we waited
             # Old enough to have results, but no list of known senders yet
             fill = not inspect(conn).has_table(Sighting.__tablename__)
             SQLModel.metadata.create_all(conn)
@@ -336,8 +331,6 @@ def _upgrade(engine) -> None:
                 conn.exec_driver_sql(statement)
             if fill:
                 _fill_sightings(conn)
-            if before < SCHEMA_VERSION:
-                _fill_results(conn)
             conn.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.exec_driver_sql("COMMIT")
         except BaseException:
@@ -363,25 +356,6 @@ def _fill_sightings(conn) -> None:
     found = [sighting.model_dump() for sighting in found if sighting]
     if found:
         conn.execute(insert(Sighting.__table__), found)
-
-
-def _fill_results(conn) -> None:
-    """Work out the result of every saved email again, from its saved verdict."""
-    # Read as plain text, because one damaged row would stop the normal way of reading
-    rows = conn.exec_driver_sql("SELECT id, level, partial, findings FROM scanned_emails").all()
-    groups: dict[str, list[int]] = {name: [] for name in RESULTS}
-    for number, level, partial, findings in rows:
-        try:
-            # the database saves the name of the level, like "HIGH"
-            group = result_of(level and Level[level], bool(partial), json.loads(findings))
-        except (ValueError, LookupError, TypeError, AttributeError):
-            group = "unchecked"  # a damaged result must not look safe
-        groups[group].append(number)
-    for group, numbers in groups.items():
-        conn.exec_driver_sql(
-            "UPDATE scanned_emails SET result = ? WHERE id IN (SELECT value FROM json_each(?))",
-            (group, json.dumps(numbers)),
-        )
 
 
 def _shown(provider, mailbox: str | None) -> list:
@@ -894,7 +868,8 @@ class Store:
         if level is not None:
             conditions.append(ScannedEmail.level == level)
         if result is not None:
-            conditions.append(ScannedEmail.result == result)
+            self._fill_results()
+            conditions.append(self._has_result(result))
         if since is not None:
             conditions.append(ScannedEmail.scanned_at >= since)
         if query:
@@ -919,13 +894,54 @@ class Store:
 
     def count_results(self, since: datetime, mailbox: str | None = None) -> dict[str, int]:
         """How many emails since then are dangerous, careful, not checked and fine."""
+        self._fill_results()
         with Session(self.engine) as s:
             query = (
                 select(ScannedEmail.result, func.count())
                 .where(ScannedEmail.scanned_at >= since, *_shown(ScannedEmail.provider, mailbox))
                 .group_by(ScannedEmail.result)
             )
-            return dict.fromkeys(RESULTS, 0) | {str(name): n for name, n in s.exec(query)}
+            counts = dict.fromkeys(RESULTS, 0)
+            for result, number in s.exec(query):
+                counts[result or "unchecked"] += number  # empty if it changed just now
+            return counts
+
+    @staticmethod
+    def _has_result(result: str):
+        """The condition for one result. An email without one yet counts as not checked."""
+        same = ScannedEmail.result == result
+        return or_(same, ScannedEmail.result.is_(None)) if result == "unchecked" else same  # type: ignore[union-attr]
+
+    def _fill_results(self) -> None:
+        """Work out the result of every email that is new or whose verdict changed."""
+        # Read the findings as plain bytes, because one damaged row would stop the normal way
+        read = text(
+            "SELECT id, level, partial, CAST(findings AS BLOB) AS findings FROM scanned_emails "
+            "WHERE result IS NULL AND id > :last ORDER BY id LIMIT 5000"
+        )
+        # Another program can change the verdict while we work it out. Then nothing here
+        # matches, the result stays empty and the next page view tries again
+        write = text(
+            "UPDATE scanned_emails SET result = :result WHERE id = :id AND level IS :level "
+            "AND partial IS :partial AND CAST(findings AS BLOB) IS :findings"
+        )
+        last = -1
+        while True:
+            with self.engine.connect() as conn:
+                rows = [dict(row) for row in conn.execute(read, {"last": last}).mappings()]
+            if not rows:
+                return
+            for row in rows:
+                try:
+                    # the database saves the name of the level, like "HIGH"
+                    level = Level[row["level"]] if row["level"] is not None else None
+                    findings = json.loads(row["findings"])
+                    row["result"] = result_of(level, bool(row["partial"]), findings)
+                except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
+                    row["result"] = "unchecked"  # a damaged result must not look safe
+            with self.engine.begin() as conn:
+                conn.execute(write, rows)
+            last = rows[-1]["id"]
 
     def jobs_for_message(self, provider: str, provider_id: str) -> list[SandboxJob]:
         with Session(self.engine) as s:
