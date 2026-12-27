@@ -125,7 +125,8 @@ def test_parse_real_fixtures():
     assert test1.sender_ip == "51.210.183.120"
     assert test1.sender_rdns == "syn-051-210-183-120.res.spectrum.com"
     # every link to click goes there, and the other address is decoy text nobody can see
-    assert all("storage.googleapis.com" in u.url for u in test1.urls if u.source == "html")
+    hosts = {hostname_of_url(u.url) for u in test1.urls if u.source == "html"}
+    assert hosts == {"storage.googleapis.com"}
 
     test4 = parse_file(FIXTURES / "test4.eml")
     assert test4.forwarded is not None
@@ -258,3 +259,15 @@ def test_a_fake_slash_is_not_cut_off():
     # that isn't a real slash, so the browser opens bad.example
     url = "https://bank.example\u2044login.bad.example"
     assert extract_urls(url, "")[0].url == url
+
+
+@pytest.mark.parametrize("filler", ["\u00ad" * 400, "%62" * 60])
+def test_a_padded_base_is_read_to_its_end(filler):
+    html = f'<base href="https://bank.example{filler}.evil.example/"><a href="login">x</a>'
+    assert hostname_of_url(extract_urls("", html)[0].url).endswith(".evil.example")
+
+
+def test_a_link_with_a_million_dots_is_quick():
+    start = time.monotonic()
+    extract_urls("https://evil.example/" + "." * 1_000_000, "")
+    assert time.monotonic() - start < 3
