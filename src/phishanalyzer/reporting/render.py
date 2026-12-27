@@ -14,6 +14,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from phishanalyzer import __version__
 from phishanalyzer.domains import domain_of_address, hostname_of_url, registrable_domain
 from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.reporting import fonts
 from phishanalyzer.reporting.ai_summary import AiSummary
 from phishanalyzer.reporting.redact import defang
 
@@ -155,7 +156,8 @@ SCREEN_FONTS_END = "/* screen-fonts:end */"
 
 def without_screen_fonts(html: str) -> str:
     """Drop the template's web-font block: xhtml2pdf would try to fetch the dashboard's
-    /static URLs, which don't exist on disk. The PDF uses Helvetica instead."""
+    /static URLs, which don't exist on disk. The PDF uses Helvetica instead, plus the
+    fonts from with_extra_fonts()."""
     start = html.find(SCREEN_FONTS_START)
     end = html.find(SCREEN_FONTS_END)
     if start == -1 or end < start:
@@ -163,17 +165,56 @@ def without_screen_fonts(html: str) -> str:
     return html[:start] + html[end + len(SCREEN_FONTS_END) :]
 
 
+MISSING_LETTERS = (
+    '<p class="muted small">This computer has no font for some of the characters in this '
+    "email. They show as a question mark here. The HTML report shows them.</p>"
+)
+
+
+def with_extra_fonts(html: str) -> tuple[str, list[Path]]:
+    """Add the fonts this report needs for letters that Helvetica doesn't have."""
+    html, extra_fonts, some_missing = fonts.prepare(html)
+    if some_missing:
+        # Email text is escaped, so the first real <h1> is the one from our template
+        html = html.replace("<h1>", MISSING_LETTERS + "<h1>", 1)
+    paths = []
+    if extra_fonts:
+        names = []
+        css = ""
+        for font in extra_fonts:
+            name = f"extra-{font.path.stem.lower()}"
+            names.append(f'"{name}"')
+            for path, weight in ((font.path, "normal"), (font.bold, "bold")):
+                if path:
+                    paths.append(path)
+                    css += f'@font-face {{ font-family: "{name}"; font-weight: {weight}; '
+                    css += f'src: url("{path.as_uri()}"); }}\n'
+        extra = ", ".join(names)
+        # Each letter uses the first font in the list that has it
+        css += f"body {{ font-family: Helvetica, {extra}; }}\n"
+        css += f".mono {{ font-family: Courier, {extra}; }}\n"
+        html = html.replace("</style>", css + "</style>", 1)
+    return html, paths
+
+
 def render_pdf(html: str) -> bytes:
     import logging
 
-    from xhtml2pdf import pisa  # heavy import, only when a PDF is wanted
+    # heavy imports, only when a PDF is wanted
+    from xhtml2pdf import pisa
+    from xhtml2pdf.config.resources import ResourceAccessPolicy
 
     # xhtml2pdf warns about every CSS property it can't render (the browser-only ones
     # in the shared template); that is expected and just noise in the CLI.
     logging.getLogger("xhtml2pdf").setLevel(logging.ERROR)
 
     buffer = io.BytesIO()
-    result = pisa.CreatePDF(without_screen_fonts(html), dest=buffer, encoding="utf-8")
+    html, paths = with_extra_fonts(without_screen_fonts(html))
+    # The report holds text from an attacker, so it may only read our fonts and never go online
+    policy = ResourceAccessPolicy(
+        allow_remote=False, base_dir=None, extra_roots=tuple(path.resolve() for path in paths)
+    )
+    result = pisa.CreatePDF(html, dest=buffer, encoding="utf-8", resource_policy=policy)
     if result.err:
         raise RuntimeError(f"PDF rendering failed ({result.err} errors)")
     return buffer.getvalue()
