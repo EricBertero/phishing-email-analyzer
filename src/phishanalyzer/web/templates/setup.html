@@ -1,0 +1,60 @@
+{# Code Created by: Eric Bertero
+
+[2026-12-27]
+* setup.html
+* The first run screens: connect your email, then pick what happens to dangerous mail. #}
+{% extends "base.html" %}
+{# Text for the browser tab #}
+{% block title %}Set up · Phishing Email Analyzer{% endblock %}
+{# While we wait for the sign-in, reload the page every few seconds to see if it finished #}
+{% block head %}{% if setup.state == "waiting" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<div class="reading setup">
+{% if setup.error %}<div class="notice error" role="alert">{{ setup.error }}</div>{% endif %}
+
+{% if setup.state in ("start", "waiting") %}
+  <p class="muted">Step 1 of 2</p>
+  <h1>Connect your email</h1>
+  {% if setup.state == "waiting" %}
+  <p role="status">Finish signing in on the page that opened in your browser. This page moves on by itself.</p>
+  <p class="muted">Closed it by mistake? Pick your email again below.</p>
+  {% else %}
+  <p>A sign-in page from Google or Microsoft opens in your browser. Your password goes to them, never to this app.</p>
+  {% endif %}
+  <ul class="promises">
+    <li>It reads new emails, labels them and can move dangerous ones.</li>
+    <li>It never sends or deletes email.</li>
+    <li>Your emails are checked on this computer. We don't run a server that receives them.</li>
+  </ul>
+  {# Say up front what this copy can't do, so nobody clicks a button that won't work #}
+  {% for message in setup.missing() %}<p class="notice info">{{ message }}</p>{% endfor %}
+  <form method="post" action="/setup/sign-in" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn primary" name="mailbox" value="gmail" {% if not setup.available_name("gmail") %}disabled{% endif %}>Connect Gmail</button>
+    <button class="btn primary" name="mailbox" value="outlook" {% if not setup.available_name("outlook") %}disabled{% endif %}>Connect Outlook</button>
+  </form>
+  <p class="muted">Not ready? <a href="/upload">Check a saved email file</a> without connecting.</p>
+
+{% elif setup.state == "signed_in" %}
+  <p class="muted">Step 2 of 2</p>
+  <h1>What should happen to dangerous emails?</h1>
+  <p>Signed in as {{ setup.account | clean(keep_end=True) }}.</p>
+  <form method="post" action="/setup/start">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <fieldset class="choices">
+      <legend class="sr-only">Dangerous emails</legend>
+      <label class="check"><input type="radio" name="dangerous" value="move" checked>
+        <span><strong>Move the worst ones out of my inbox</strong><br>So nobody opens one by accident. They aren't deleted.</span></label>
+      <label class="check"><input type="radio" name="dangerous" value="label">
+        <span><strong>Leave them, but label them</strong><br>You'll see a warning label next to them.</span></label>
+    </fieldset>
+    <button class="btn primary">Start checking</button>
+  </form>
+
+{% else %}
+  <h1>Your email is being checked</h1>
+  <p>New emails are checked while this computer is on.</p>
+  <p><a class="btn primary" href="/">Go to Home</a></p>
+{% endif %}
+</div>
+{% endblock %}
