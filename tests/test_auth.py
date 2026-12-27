@@ -106,7 +106,7 @@ def test_sender_cannot_write_its_own_dmarc_result(header):
 def results(header, received):
     # Gmail puts its results below its Received line, Microsoft above it
     lines = [f"Received: {received}"] if received else []
-    lines.insert(0 if "outlook.com" in received else 1, f"Authentication-Results: {header}")
+    lines.insert(0 if received == MICROSOFT else 1, f"Authentication-Results: {header}")
     raw = "\r\n".join([*lines, "From: a@bank.example", "", "hi"])
     return {f.signal for f in run(auth, parse_message(raw.encode()))}
 
