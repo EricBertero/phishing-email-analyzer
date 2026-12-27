@@ -105,6 +105,38 @@ def test_popular_sites_cover_the_whole_domain_but_not_similar_names():
     assert not sites.covers("ig.example") and not sites.covers("other.tes")
 
 
+def test_looking_up_many_sites_at_once_gives_the_same_answers():
+    text = "https://www.big.example,1000\nhttps://a.b.other.test,5000\nhttp://x.test:81,1\n"
+    names = ["big.example", "other.test", "b.other.test", "ig.example", "x.test", "no.test"]
+    one_by_one = {n for n in names if PopularSites(text).covers(n)}
+    many = PopularSites(text)
+    many.look_up(names)
+    assert {n for n in names if many._known[n]} == one_by_one
+
+
+def test_the_same_packed_email_again_doesnt_read_the_list_again():
+    sites = PopularSites("https://www.big.example,1000\n")
+    sites.look_up(["big.example", "no.test"])
+    # without the text, only the saved answers can be right
+    sites.text = None
+    sites.look_up(["big.example", "no.test"])
+    assert sites.covers("big.example") and not sites.covers("no.test")
+
+
+def test_email_packed_with_popular_links_is_checked_in_one_go(monkeypatch):
+    hosts = [f"site{i}.test" for i in range(200)]
+    popular = "".join(f"https://{h},1000\n" for h in hosts)
+    searches = []
+    original = PopularSites.look_up
+    monkeypatch.setattr(
+        PopularSites, "look_up", lambda self, names: searches.append(1) or original(self, names)
+    )
+    email = make_email(text=" ".join(f"https://{h}/" for h in [*hosts, "bad.example"]))
+    found = check(email, second="\n".join([*hosts, "bad.example"]), popular=popular)
+    assert signals(found) == {"urls.second_phishing_list"}
+    assert searches == [1]
+
+
 # --- Downloading and keeping a copy ---------------------------------------------------------
 
 
