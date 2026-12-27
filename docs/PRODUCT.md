@@ -9,7 +9,8 @@ impersonation, misleading links, risky attachments, and phishing lists from repu
 sources. Each email gets a label from Clean to Critical. Critical ones also get a report with
 an optional AI-written summary, and can be moved out of the inbox automatically.
 
-Email bodies and attachments are never stored, and attachments are checked on the computer.
+Full email bodies and attachments are never stored, and attachments are checked on the
+computer. The text for the product page is in [WEBSITE.md](WEBSITE.md).
 
 ## Goal
 

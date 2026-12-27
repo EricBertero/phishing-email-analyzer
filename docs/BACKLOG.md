@@ -78,7 +78,7 @@ Made by Eric on 2026-12-27.
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
-| 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | todo |
+| 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
 
 ## Parked: only for a hosted version
 
