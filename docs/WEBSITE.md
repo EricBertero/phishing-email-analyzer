@@ -31,7 +31,13 @@ Each new email is checked for the signs phishing leaves behind:
   an unrelated domain
 - a link that shows one address and opens another
 - attachments that can run code or hide what they are
-- wording that pushes you to hurry, share a password or claim a prize, in English and Italian
+- wording that pushes you to hurry, share a password or claim a prize
+- common scams with no bad link at all, like a fake boss asking for gift cards or a supplier
+  with new bank details
+- QR codes that lead to a sign-in page
+- links and files that appear on published lists of known threats
+
+The wording checks work in English, Italian, French and Spanish.
 
 The result is a Gmail label, so you see it wherever you read your mail. A dashboard on your
 computer shows the points behind every score.
@@ -51,10 +57,10 @@ moved out of your inbox too. They stay in All Mail and nothing is deleted.
 
 ## What it can't do yet
 
-- It misses scams that are only words. In our own tests with the online checks off, a fake
-  boss asking for gift cards and a supplier with "new bank details" were both rated Clean.
-- It doesn't read QR codes, and its wording checks don't cover languages other than English
-  and Italian.
+- It still misses some scams, especially ones that are only words and worded in ways we
+  haven't seen.
+- It can flag an honest email. A real change of bank details looks the same as a fake one, so
+  both get a warning.
 - It works with Gmail only. Outlook support is planned.
 - It checks mail only while your computer is on and the app is running. An email can sit in
   your inbox for a minute or so before it gets its label.
@@ -76,7 +82,10 @@ and its attachments aren't saved.
 A report for a Critical email is saved too. It also lists who the email was sent to, its links
 and its attachment names.
 
-Some checks use outside services. Each needs its own key, and without a key it stays off:
+The app also downloads free lists of known threats and compares them on your computer, so
+nothing from your mail is sent for that check.
+
+Other checks use outside services. They stay off until you set them up:
 
 | If you turn on | What it receives |
 |---|---|

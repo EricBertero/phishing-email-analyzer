@@ -112,7 +112,8 @@ Forwarded emails work too: the original sender in the forwarded block is analyse
 | Sender identity | brand impersonation in the display name, lookalike domains (`paypa1`, `paypal-secure`), display name showing another address, Reply-To to another organisation, machine-generated domains, abused TLDs, punycode |
 | Origin | real sending IP taken from the trusted `Received` hop; residential/dynamic IPs |
 | Spam filters | SpamAssassin/rspamd `X-Spam-*` and Exchange SCL verdicts (spam-positive only) |
-| Content | credential requests, urgency, prize lures, payment lures (English and Italian); HTML forms |
+| Content | credential requests, urgency, prize lures, payment lures (English, Italian, French and Spanish); HTML forms |
+| Scams with no bad link | gift card requests, changed bank details, fake bosses, account threats, blackmail, QR code logins |
 | Links | shown vs. real destination, raw IPs, shorteners, free hosting used for phishing pages, punycode, `user@host` tricks. Links are never opened |
 | Attachments | executables and scripts, double extensions, content that doesn't match its extension, Office macros, HTML/SVG pages, archives containing executables, password-protected archives |
 | Threat intel | see below: link, domain, IP and attachment reputation; a real spam score |
