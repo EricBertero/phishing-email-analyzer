@@ -18,6 +18,7 @@ from phishanalyzer.analyzers.intel import (
     UrlhausAnalyzer,
     VirusTotalAnalyzer,
 )
+from phishanalyzer.analyzers.lures import LureAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
@@ -36,6 +37,7 @@ def offline_analyzers() -> list[Analyzer]:
         SpamHeaderAnalyzer(),
         ContentAnalyzer(),
         FraudAnalyzer(),
+        LureAnalyzer(),
         UrlAnalyzer(),
         AttachmentAnalyzer(),
     ]
@@ -94,6 +96,7 @@ __all__ = [
     "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
+    "LureAnalyzer",
     "PsblAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",
