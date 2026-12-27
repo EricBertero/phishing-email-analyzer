@@ -417,7 +417,7 @@ class FraudAnalyzer:
         # A reply can quote a scam somebody asked about. Still, a scammer could put > in front
         # of the whole message, so words that are only in the quote count for half.
         found = {f.signal for f in findings}
-        for finding in self._requests(everything, webmail):
+        for finding in self._requests(everything, webmail) if everything != own else []:
             if finding.signal not in found:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."

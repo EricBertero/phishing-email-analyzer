@@ -106,7 +106,8 @@ class UrlAnalyzer:
             findings.append(
                 Finding(
                     signal="urls.ip_address",
-                    points=15,
+                    # enough on its own that the email never gets called fine
+                    points=20,
                     severity=Severity.MEDIUM,
                     message="A link points to a raw IP address instead of a domain name.",
                     evidence={"urls": ip_links[:5]},
