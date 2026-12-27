@@ -29,6 +29,9 @@ APP_NAME = "Phishing Email Analyzer"
 MAX_LOG_BYTES = 2_000_000
 # Ports to try, in case another program already uses the first one
 PORTS = range(8000, 8020)
+# The example data has its own, because it needs some seconds before it takes its port, and the
+# real app could pick the same one meanwhile
+DEMO_PORTS = range(8020, 8040)
 # How long to wait for the dashboard before giving up on opening it. It's this long because the
 # dashboard starts after the mailbox answers, and the internet can be slow right after startup.
 START_SECONDS = 600
@@ -80,9 +83,9 @@ class LogFile(io.TextIOBase):
         super().close()
 
 
-def free_port(host: str = "127.0.0.1") -> int:
+def free_port(ports: range = PORTS, host: str = "127.0.0.1") -> int:
     """The first port nobody else is using."""
-    for port in PORTS:
+    for port in ports:
         with socket.socket() as test:
             # Windows lets two programs share a port unless we ask for it to be ours alone
             if sys.platform == "win32":
@@ -90,7 +93,7 @@ def free_port(host: str = "127.0.0.1") -> int:
             with contextlib.suppress(OSError):
                 test.bind((host, port))
                 return port
-    raise RuntimeError(f"Ports {PORTS[0]} to {PORTS[-1]} are all used by other programs.")
+    raise RuntimeError(f"Ports {ports[0]} to {ports[-1]} are all used by other programs.")
 
 
 def is_up(url: str) -> bool:
@@ -260,7 +263,7 @@ def _start(options: argparse.Namespace, folder: Path) -> int:
         # These write down full web addresses, and a link from an email can be private
         for name in ("httpx", "httpcore"):
             logging.getLogger(name).setLevel(logging.WARNING)
-        port = free_port()
+        port = free_port(DEMO_PORTS if options.demo else PORTS)
         url = f"http://127.0.0.1:{port}/"
         address.write_text(url, encoding="utf-8")
         os.environ["PHISH_DASHBOARD_PORT"] = str(port)  # read by load_settings
