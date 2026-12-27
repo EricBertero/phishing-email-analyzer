@@ -28,16 +28,20 @@ from phishanalyzer.models import Email, Finding, Severity
 link_host = hostname_of_url
 
 
-# Website builders and free hosts where anyone picks their own name in front of the domain.
-# The host is popular, but a listed name on it belongs to one customer.
+# Website builders, free hosts and free names (mooo.com) where anyone picks their own name in
+# front of the domain. The host is popular, but a listed name on it belongs to one customer.
 FREE_HOSTS = (
-    "42web.io", "beget.tech", "creatorlink.net", "ct.ws", "easy.co", "epizy.com", "filesusr.com",
-    "flazio.com", "free.nf", "gitbook.io", "godaddysites.com", "great-site.net",
-    "hostingersite.com", "infinityfreeapp.com", "jimdofree.com", "kesug.com", "mystrikingly.com",
-    "mytemp.website", "neocities.org", "netlify.com", "page.link", "rf.gd", "site123.me",
-    "squarespace.com", "start.page", "studio.site", "surge.sh", "teachable.com", "tilda.ws",
-    "tumblr.com", "typeform.com", "unaux.com", "web.core.windows.net", "webador.com",
-    "webnode.page", "weebly.com", "work.gd", "wpengine.com", "wuaze.com",
+    "22web.org", "42web.io", "b-cdn.net", "beget.tech", "cloudlets.zone", "codesandbox.io",
+    "creatorlink.net", "ct.ws", "easy.co", "epizy.com", "eu.cc", "filesusr.com", "flazio.com",
+    "free.nf", "free.site.pro", "gitbook.io", "godaddysites.com", "goorm.io", "great-site.net",
+    "hostingersite.com", "infinityfreeapp.com", "jimdofree.com", "kesug.com", "mooo.com",
+    "myclickfunnels.com", "myddns.me", "mystrikingly.com", "mytemp.website", "neocities.org",
+    "netlify.com", "ocry.com", "page.link", "publicvm.com", "rf.gd", "run.place", "short.gy",
+    "site123.me", "somee.com", "squarespace.com", "sslip.io", "start.page", "strangled.net",
+    "studio.site", "surge.sh", "systeme.io", "teachable.com", "tilda.ws", "tumblr.com",
+    "typeform.com", "ucoz.net", "unaux.com", "up.railway.app", "wasmer.app",
+    "web.core.windows.net", "webador.com", "webnode.com", "webnode.page", "weebly.com", "work.gd",
+    "wpengine.com", "wuaze.com", "x10.mx",
 )  # fmt: skip
 
 

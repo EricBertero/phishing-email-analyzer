@@ -596,6 +596,23 @@ def test_other_sites_on_free_hosting_are_not_flagged(url):
     assert second(url, **FREE_HOSTING) == []
 
 
+@pytest.mark.parametrize(
+    "host", ["bank-login.mooo.com", "x1.run.goorm.io", "pay.up.railway.app", "2k8k.short.gy"]
+)
+def test_listed_site_on_dynamic_names_and_app_hosts_is_flagged(host):
+    popular = "".join(f"https://www.{h},1000\n" for h in ("mooo.com", "goorm.io", "short.gy"))
+    popular += "https://other.up.railway.app,1000\n"
+    assert signals(second(f"https://{host}/", second=host, popular=popular)) == {
+        "urls.second_phishing_list"
+    }
+
+
+def test_app_links_of_real_companies_are_still_skipped():
+    # the list has ChowNow and HSN on app.link by mistake, so that host stays out
+    lists = {"second": "shop.app.link", "popular": "https://food.app.link,1000\n"}
+    assert second("https://shop.app.link/x", **lists) == []
+
+
 def test_the_hosts_own_mail_links_are_not_a_customer():
     # Teachable sends its course emails with links through these
     lists = {"second": "email.m.teachable.com", "popular": "https://www.teachable.com,1000\n"}
