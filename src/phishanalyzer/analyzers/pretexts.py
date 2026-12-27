@@ -22,7 +22,6 @@ from phishanalyzer.analyzers.fraud import (
     _SECRECY,
     any_of,
     find_request,
-    find_requests,
 )
 
 Add = Callable[[str, int, str, re.Match[str]], None]
@@ -56,7 +55,7 @@ _ONLY_WRITE = any_of(
     r"\b(?:par|via) (?:mail|e-?mail) (?:seulement|uniquement)\b|\buniquement par (?:e-?)?mail\b",
     r"\b(?:nur|bitte nur|ausschliesslich) (?:per|via) (?:e-?)?mail\b",
     r"\b(?:solo|soltanto|solamente) (?:via|per|por|tramite) (?:e-?mail|mail|correo)\b",
-    r"\b(?:e-?mail|mail) is (?:easiest|best|better|easier)\b",
+    r"\b(?:e-?mail|mail) is (?:easiest|best)\b",
     _NO_CALLS.pattern,
 )
 _HELP = any_of(
@@ -91,7 +90,7 @@ _WANTS_MONEY = any_of(
     r"(?:[\w-]+ ){0,3}(?:payment|transfer|wire)\b",
     r"\b(?:buy|get|pick up|order|for the|about)\b[^.?!\n]{0,40}\b(?:client|customer"
     r"|staff) gifts?\b",
-    r"\bzahlung\b[^.?!\n]{0,60}\bveranlassen\b|\breglement a preparer\b",
+    r"\bzahlung\b[^.?!\n]{0,60}\bveranlassen\b",
     r"\bpour les cadeaux\b|\bcadeaux? (?:clients?|du personnel)\b",
     r"\b(?:serve|servono|fare|fai|faccia|besoin|faire|fais|faites|brauche|machen|necesito|hacer"
     r"|haz|haga)\b[^.?!\n]{0,60}\b(?:virement|bonifico|uberweisung|transferencia)\b",
@@ -107,6 +106,7 @@ _LATER = any_of(
     r"\b(?:te|le|les) (?:mando|envio|paso|enviare) (?:los |el )?(?:datos|detalles|iban)\b",
     r"\b(?:schicke|sende) (?:ich )?(?:ihnen|dir) (?:\w+ ){0,3}(?:daten|details|iban)\b",
 )
+_QUIETLY = any_of(r"\b(?:diskret|discretamente|discretement|con discrezione)\b", _SECRECY.pattern)
 # only somebody planning a theft asks what is on the account
 _BALANCE = any_of(
     r"\b(?:how much|what)\b[^.?!\n]{0,40}\b(?:available|left|have)\b[^.?!\n]{0,30}"
@@ -316,7 +316,8 @@ _UNTRACEABLE = any_of(
     r"|ukash|usdt|bitcoin)\b",
     r"\b(?:payer|regler|pagar|pagare|abonar|bezahlen|zahlen)\b[^.?!\n]{0,60}\b(?:western union"
     r"|moneygram|paysafe\w*|neosurf|transcash|bitcoin|coupon prepaye)\b",
-    r"\b(?:ricarica|recarga|recharge|aufladung)\b[^.?!\n]{0,40}\b(?:cart[ae]|tarjeta|postepay"
+    r"\b(?:con|tramite|via|par|por|per|mit) (?:una? |une )?(?:ricarica|recarga|recharge"
+    r"|aufladung)\b[^.?!\n]{0,40}\b(?:cart[ae]|tarjeta|postepay"
     r"|prepagat\w+|prepago|prepayee|karte)\b",
 )
 _OWED = any_of(
@@ -369,7 +370,7 @@ def soft_stories(
         if clicks and failed and find_request(_NEW_CARD, text, near=_CARD_FAILED):
             add(
                 "card_failed",
-                15,
+                10,
                 "The message says a payment failed and wants your card again through a link. Open "
                 "the company's site yourself and check there.",
                 failed,
@@ -424,7 +425,7 @@ def soft_stories(
                 secret,
             )
 
-    code = find_request(_CODE, text) and _wanted(_GIVE_CODE, text, _CODE)
+    code = find_request(_CODE, text) and find_request(_GIVE_CODE, text, near=_CODE, but=_NOT_WANTED)
     if code:
         add(
             "asks_code",
@@ -453,7 +454,7 @@ def soft_stories(
             "school's or company's name for this. Call the buyer on the number from its site.",
             credit,
         )
-    untraceable = _wanted(_UNTRACEABLE, text, _OWED)
+    untraceable = find_request(_UNTRACEABLE, text, near=_OWED, but=_NOT_WANTED)
     if untraceable and not official and find_request(_PRESSED, text):
         add(
             "odd_payment",
@@ -462,14 +463,6 @@ def soft_stories(
             "office, police or real company asks for that.",
             untraceable,
         )
-
-
-def _wanted(pattern: re.Pattern[str], text: str, near: re.Pattern[str]) -> re.Match[str] | None:
-    """The first request that isn't "don't do this". One such sentence must not hide the rest."""
-    for match in find_requests(pattern, text, near=near):
-        if not _NOT_WANTED.search(text[max(0, match.start() - 40) : match.start()]):
-            return match
-    return None
 
 
 def _known_person(text: str, webmail: bool, add: Add) -> None:
@@ -482,7 +475,7 @@ def _known_person(text: str, webmail: bool, add: Add) -> None:
     wish = money or help_me or balance
     if not wish:
         return
-    others = (_AVAILABLE, _BUSY, _ONLY_WRITE, _EXCUSE, _LATER, _SECRECY, _ASKS_NUMBER)
+    others = (_AVAILABLE, _BUSY, _ONLY_WRITE, _EXCUSE, _LATER, _QUIETLY, _ASKS_NUMBER)
     signs = [m for m in (money, help_me, balance, *(find_request(p, text) for p in others)) if m]
     # "are you free, I need a hand" is a normal message from a friend
     # nobody outside has to know what the company has in the bank
@@ -491,7 +484,13 @@ def _known_person(text: str, webmail: bool, add: Add) -> None:
         add(
             "person_in_a_hurry",
             # three signs can still be a friend who wants 20 for dinner
-            40 if balance or (sure and len(signs) >= 4) else 30 if sure else 25,
+            40
+            if balance or (sure and len(signs) >= 4)
+            else 30
+            if sure
+            else 25
+            if len(signs) >= 4
+            else 20,
             "Someone writes from a free email address, wants a favour or money, and gives "
             "reasons why you can't reach them the usual way. Call them on a number you already "
             "have.",

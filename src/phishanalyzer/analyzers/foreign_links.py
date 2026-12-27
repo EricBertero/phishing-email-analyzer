@@ -12,9 +12,12 @@ doesn't help a scammer.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from urllib.parse import unquote
 
 from phishanalyzer.analyzers.fraud import CLICK_TRACKERS
 from phishanalyzer.analyzers.headers import load_brands
+from phishanalyzer.analyzers.urls import on_abused_hosting
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
@@ -32,28 +35,57 @@ _SIGN_IN_PAGE = re.compile(
     r"|verifica|anmelden|anmeldung|bestaetigen)(?:$|[/.?=&])",
     re.I,
 )
-# Folders of WordPress where no visitor page belongs. Pictures and PDFs there are normal.
-_HACKED_PAGE = re.compile(
-    r"/wp-(?:content|includes|admin)/[^?#]{0,300}(?:\.php\d?|\.html?|/)(?:[?#]|$)", re.I
-)
+# WordPress folders that only hold pictures, documents and program parts. A page that runs from
+# there was put in by somebody who broke in.
+_HACKED_PAGE = re.compile(r"/wp-(?:content|includes)/[^?#]{0,1000}\.php\d?(?:[?#/]|$)", re.I)
+# how many different links to look at, and how much of each path
+_MANY = 200
+_MAX_URL = 5000
+_LONG = 500
 
 
-def foreign_links(email: Email) -> list[tuple[str, str]]:
-    """Host and path of each link that belongs to neither the sender nor a known company."""
+@dataclass(frozen=True)
+class ForeignLink:
+    """A link that belongs to neither the sender nor a known company."""
+
+    host: str
+    path: str
+    # true when it belongs to the sender of a forwarded message, which anyone can type
+    typed_sender: bool = False
+
+    def points(self, full: int) -> int:
+        return full // 2 if self.typed_sender else full
+
+
+def _path(url: str) -> str:
+    # %6C is just a hidden "l"; a long path is cut in the middle, so padding hides nothing
+    path = unquote(split_url(url[:_MAX_URL])[1])
+    return path if len(path) <= 2 * _LONG else f"{path[:_LONG]} {path[-_LONG:]}"
+
+
+def foreign_links(email: Email) -> list[ForeignLink]:
     known = set().union(*load_brands().values()) | CLICK_TRACKERS
-    senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
-    domains = [domain_of_address(address) for address in senders]
-    links = []
-    for url in email.urls[:50]:
-        host = hostname_of_url(url.url)
-        if not host or registrable_domain(host) in known:
+    outer = domain_of_address(email.from_addr)
+    typed = domain_of_address(email.forwarded.from_addr) if email.forwarded else None
+    links: dict[tuple[str, str], ForeignLink] = {}
+    for url in email.urls:
+        host = hostname_of_url(url.url[:_MAX_URL])
+        # links to the sender's own site don't count, so they can't push out the others
+        if not host or same_org(host, outer):
             continue
-        if not any(same_org(host, domain) for domain in domains):
-            links.append((host, split_url(url.url)[1]))
-    return links
+        path = _path(url.url)
+        domain = registrable_domain(host)
+        # google.com/url sends you on to any other site, and free hosting is open to anyone
+        sends_on = domain == "google.com" and re.match(r"/url(?:[?#]|$)", path)
+        if domain in known and not sends_on and not on_abused_hosting(host):
+            continue
+        links.setdefault((host, path), ForeignLink(host, path, same_org(host, typed)))
+        if len(links) >= _MANY:
+            break
+    return list(links.values())
 
 
-def link_signs(email: Email) -> list[Finding]:
+def link_signs(email: Email, links: list[ForeignLink]) -> list[Finding]:
     findings = []
 
     def add(signal: str, points: int, message: str, host: str) -> None:
@@ -67,35 +99,35 @@ def link_signs(email: Email) -> list[Finding]:
             )
         )
 
-    links = foreign_links(email)
-    page = next((host for host, path in links if _SIGN_IN_PAGE.search(path[:500])), None)
+    page = next((link for link in links if _SIGN_IN_PAGE.search(link.path)), None)
     if page:
+        # shared folders and staff portals look like this too, so it needs a second sign
         add(
             "foreign_sign_in",
-            20,
+            page.points(15),
             "The link opens a sign-in page on a site that belongs to neither the sender nor a "
             "company we know.",
-            page,
+            page.host,
         )
     name = _sender_name(email)
     # companies often own a second domain, so this only counts next to a sign-in page
-    copy = next((host for host, _ in links if name and name in host), None)
+    copy = next((link for link in links if name and name in link.host), None)
     if copy and page:
         add(
             "sender_name_in_link",
-            10,
+            5,
             "The link goes to somebody else's site that has the sender's name in its address.",
-            copy,
+            copy.host,
         )
-    # the sender's own site can be the hacked one
-    for url in email.urls[:50]:
-        if _HACKED_PAGE.search(split_url(url.url)[1][:500]) and (host := hostname_of_url(url.url)):
+    # the sender's own site can be the hacked one, so this looks at every link
+    for url in email.urls[:2000]:
+        if "wp" in url.url[:_MAX_URL].lower() and _HACKED_PAGE.search(_path(url.url)):
             add(
                 "hacked_site",
                 25,
                 "The link opens a page from a folder of a website where no page belongs. Hacked "
                 "websites are used like this, also those of real companies.",
-                host,
+                hostname_of_url(url.url[:_MAX_URL]) or "",
             )
             break
     return findings

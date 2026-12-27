@@ -20,7 +20,7 @@ import re
 
 from phishanalyzer.analyzers.auth import parse_auth_results, written_by_receiver
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
-from phishanalyzer.analyzers.foreign_links import foreign_links, link_signs
+from phishanalyzer.analyzers.foreign_links import ForeignLink, foreign_links, link_signs
 from phishanalyzer.analyzers.fraud import (
     _LOGIN,
     NEAR,
@@ -260,7 +260,6 @@ _REPLY_DETAILS = any_of(
 
 # ------------------------------------------------------------------ jobs, loans and investments
 _JOB_PAY = any_of(
-    r"\b\d{2,4} (?:a|per) (?:day|hour)\b|\bpaid daily\b",
     r"[$\u20ac\u00a3] ?\d[\d.,]{0,12}(?: ?(?:-|to) ?[$\u20ac\u00a3]? ?\d[\d.,]{0,12})? ?"
     r"(?:/|per|a|an|every|each|daily|weekly) ?(?:day|hour|week|task)?\b",
     r"\bearn\b[^.?!\n]{0,40}\d",
@@ -271,7 +270,7 @@ _EASY_JOB = any_of(
     r"|from your (?:phone|sofa|couch)"
     r"|\d+ (?:minutes|hours) (?:a|per) day|(?:simple|easy|small|online) tasks)\b"
 )
-_CHAT_APP = any_of(r"\b(?:whatsapp|telegram|signal|wechat|(?:chat|messag(?:e|ing)) app)\b")
+_CHAT_APP = any_of(r"\b(?:whatsapp|telegram|signal|wechat)\b")
 _EASY_MONEY = any_of(
     r"\b(?:guaranteed|risk[- ]free|double your|fixed) (?:\w+ )?(?:returns?|profits?|income|money"
     r"|investment)\b",
@@ -555,7 +554,14 @@ _INSTITUTION = any_of(
 
 # Stories that honest companies also tell. They only raise a warning when something else is off.
 # the words around these can hold a real password or code
-_SECRETS = {"asks_password", "asks_card_details", "mail_password", "asks_code"}
+_SECRETS = {
+    "asks_password",
+    "asks_card_details",
+    "mail_password",
+    "asks_code",
+    "card_failed",
+    "security_alert",
+}
 _COMMON = {
     f"fraud.{name}"
     for name in (
@@ -647,9 +653,11 @@ def _is_plain(word: str) -> bool:
     )
 
 
-def _invented_name(email: Email) -> list[str] | None:
+def _invented_name(email: Email, with_links: bool = True) -> list[str] | None:
     """The words, when the sender's or a link's domain is nothing but everyday words."""
-    hosts = [domain_of_address(email.from_addr), *(hostname_of_url(u.url) for u in email.urls[:50])]
+    hosts = [domain_of_address(email.from_addr)]
+    if with_links:
+        hosts += [hostname_of_url(u.url) for u in email.urls[:50]]
     return next((words for host in hosts if (words := _made_of_words(host))), None)
 
 
@@ -661,13 +669,13 @@ def _made_of_words(host: str | None) -> list[str] | None:
     return None
 
 
-def _odd_link(email: Email) -> str | None:
+def _odd_link(links: list[ForeignLink]) -> ForeignLink | None:
     """The first link to a made-up looking site that has nothing to do with the sender."""
-    for host, _ in foreign_links(email):
+    for link in links:
         # one everyday word next to anything else is enough here, like "harborbank-verify"
-        words = (registrable_domain(host) or "").split(".")[0].split("-")
+        words = (registrable_domain(link.host) or "").split(".")[0].split("-")
         if len(words) > 1 and any(_is_plain(w) for w in words):
-            return host[:100]
+            return link
     return None
 
 
@@ -694,17 +702,18 @@ class LureAnalyzer:
 
     async def analyze(self, email: Email) -> list[Finding]:
         own, everything = split_quotes(message_text(email))
-        findings = self._stories(email, own)
+        links = foreign_links(email)
+        findings = self._stories(email, own, links)
         # like in fraud.py, a story that is only in the quoted part counts for half
         found = {f.signal for f in findings}
-        for finding in self._stories(email, everything) if everything != own else []:
+        for finding in self._stories(email, everything, links) if everything != own else []:
             if finding.signal not in found:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."
                 findings.append(finding)
         return findings
 
-    def _stories(self, email: Email, text: str) -> list[Finding]:
+    def _stories(self, email: Email, text: str, links: list[ForeignLink]) -> list[Finding]:
         findings: list[Finding] = []
         official = is_official(email)
         senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
@@ -767,16 +776,17 @@ class LureAnalyzer:
                 )
             )
         if not official:
-            findings += link_signs(email)
-        if not official and (host := _odd_link(email)):
+            findings += link_signs(email, links)
+        odd = None if official else _odd_link(links)
+        if odd:
             findings.append(
                 make_finding(
                     "odd_link_domain",
-                    20,
+                    odd.points(20),
                     Severity.MEDIUM,
                     "The link doesn't go to the sender's site or to a company we know. Its address "
                     "is made of everyday words, like the ones scammers register.",
-                    host=host,
+                    host=odd.host[:100],
                 )
             )
         # The rest only matters when the message also wants something from you
@@ -784,7 +794,8 @@ class LureAnalyzer:
         calls = any(f.signal == "fraud.bank_callback" for f in findings)
         if _known_domain(email) or not (clicks or calls) or not wants:
             return findings
-        invented = _invented_name(email)
+        # the odd link was counted above, so now only the sender's own domain matters
+        invented = _invented_name(email, with_links=not odd)
         if invented:
             findings.append(
                 make_finding(

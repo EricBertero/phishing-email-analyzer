@@ -68,7 +68,6 @@ _REPORTED = any_of(
     r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
     # "other scams ask you to pay in bitcoin"
-    r"\bwhy (?:you|everyone|staff) should\b",
     r"\bscams?\b(?: (?!(?:we|i|our|us)\b)\w+){0,6} (?:ask|asks|asking|tell|tells|want|wants|say"
     r"|says) "
     r"(?:you|people|staff)\b",
@@ -135,7 +134,7 @@ _BANK_CHANGE = any_of(
     r"\b(?:moved|switched|transferred) our (?:receivables|collections|payments|invoicing)\b"
     r"[^.?!\n]{0,30}\b(?:new|different|another) bank\b",
     r"\b(?:the|our) new account (?:is|details? (?:is|are)|number)\b",
-    r"\bpayments? (?:\w+ )?through (?:our|a) new\b",
+    r"\bwe(?:'ll| will| now)? (?:be )?receiv(?:e|ing) payments through (?:our|a) new\b",
     r"\bmoved (?:our|my) (?:\w+ )?account to (?:a|another) (?:\w+ )?bank\b",
     r"\bnew details (?:are )?(?:on|in) the (?:attached|enclosed)\b",
     # "this time, pay it to another account", also said for taxes and rent
@@ -257,7 +256,6 @@ _PAYMENT_ASK = any_of(
     r" (?:out|through|today|now|over)\b",
     r"\b(?:uberweisung|betrag|zahlung)\b[^.?!\n]{0,40}\d[\d., ]{2,} ?(?:eur|euro|\u20ac)",
     r"\buberweis\w{1,4}\b[^.?!\n]{0,40}\d[\d., ]{2,}",
-    r"\bzahlung\b[^.?!\n]{0,50}\b(?:veranlassen|ausfuhren|freigeben|anweisen)\b",
     r"\bdring\w* (?:\w+ ){0,3}(?:uberweisung|zahlung)\b",
     r"\b(?:effettu|fa|esegu|dispon)\w{0,6}\b[^.?!\n]{0,40}\bbonifico\b",
     r"\b(?:fa(?:ire|ssiez|ites)|effectu\w{1,4})\b[^.?!\n]{0,40}\bvirement\b",
@@ -275,7 +273,6 @@ _SECRECY = any_of(
     r"\bstrictly (?:confidential|private)\b", r"\b(?:discreet(?:ly)?|discretion)\b",
     r"\b(?:rather|prefer) (?:you|if you) (?:didn't|don't|did not|not) (?:mention|tell|discuss"
     r"|share)\b",
-    r"\b(?:diskret|discretamente|discretement|con discrezione)\b",
     r"\bbetween (?:us|you and me)\b",
     r"\bnon parl\w+ (?:con|a) nessuno\b",
     r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",
@@ -362,15 +359,19 @@ def find_requests(
     text: str,
     mine: bool = False,
     near: re.Pattern[str] | None = None,
+    but: re.Pattern[str] | None = None,
 ) -> Iterator[re.Match[str]]:
     """Every match that is a real request, and not a warning or a story about scams.
 
     With `mine`, phrases about someone else's things ("your new IBAN") are skipped too. With
-    `near`, a match only counts when that pattern is close to it.
+    `near`, a match only counts when that pattern is close to it. With `but`, it doesn't count
+    when that pattern comes right before it.
     """
     # find every place of the second pattern once, so repeated words stay fast to check
     spots = [m.start() for m in near.finditer(text)] if near else []
-    for match in pattern.finditer(text):
+    position, skipped = 0, 0
+    while match := pattern.search(text, position):
+        position = max(match.end(), match.start() + 1)
         # a harmless mention earlier in the message must not hide the real one
         if near:
             nearest = bisect_left(spots, match.start() - NEAR)
@@ -378,9 +379,18 @@ def find_requests(
                 continue
         # look at the words before the match, but only in the same sentence
         before = re.split(r"[.!?\n]\s", text[max(0, match.start() - 90) : match.start()])[-1]
-        if _REPORTED.search(before) or (mine and _NOT_MINE.search(before)):
-            continue
-        if _is_example(text, match.start()) or _ABOUT.match(text, match.end()):
+        if (
+            _REPORTED.search(before)
+            or (mine and _NOT_MINE.search(before))
+            or (but and but.search(before))
+            or _is_example(text, match.start())
+            or _ABOUT.match(text, match.end())
+        ):
+            # A long match can cover the start of a real request, so look inside it too. The
+            # limit keeps this fast on a message that repeats itself.
+            skipped += 1
+            if skipped < 50:
+                position = match.start() + 1
             continue
         yield match
 
