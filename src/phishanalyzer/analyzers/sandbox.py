@@ -20,7 +20,7 @@ from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.hybrid_analysis import HybridAnalysisClient
 from phishanalyzer.intel.virustotal import VirusTotalClient
 from phishanalyzer.models import Attachment, Email, Finding, Severity
-from phishanalyzer.parsing.filetype import risky_ending, sniff
+from phishanalyzer.parsing.filetype import WEB_PAGES, risky_ending, sniff
 from phishanalyzer.storage import JobStatus, SandboxJob, Store
 
 MAX_ATTACHMENTS_PER_EMAIL = 5
@@ -40,7 +40,8 @@ def worth_sandboxing(att: Attachment) -> bool:
     kind = sniff(att.data)
     if not att.filename:
         # a part with no name can be a piece of the message, so only send what is clearly a file
-        risky = att.content_type != "text/html" and risky_ending(att.content_type) is not None
+        page = att.content_type in WEB_PAGES or att.content_type == "image/svg+xml"
+        risky = not page and risky_ending(att.content_type) is not None
         return risky or (kind is not None and kind not in _SKIP_KINDS)
     extension = att.filename.rsplit(".", 1)[-1].lower() if "." in att.filename else ""
     return kind not in _SKIP_KINDS and extension not in _SKIP_EXTENSIONS

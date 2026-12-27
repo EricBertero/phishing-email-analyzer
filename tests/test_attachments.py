@@ -1,5 +1,6 @@
 import base64
 import io
+import time
 import zipfile
 
 import pytest
@@ -170,11 +171,46 @@ def test_type_counts_when_the_name_has_no_ending():
         (b'<svg><use xlink:href="#logo"/></svg>', False),
         (b"<svg><script>x</script></svg>", True),
         (b'<svg><a href="https://evil.example">x</a></svg>', True),
+        # what drawing programs really write
+        (b'<svg><image xlink:href="data:image/png;base64,iVBO"/></svg>', False),
+        (b'<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;"/>', False),
+        (b'<?xml version="1.0" encoding="UTF-8"?><svg><style>.a{fill:red}</style></svg>', False),
+        # ways to hide something that runs
+        ("<svg><script>x</script></svg>".encode("utf-16"), True),
+        (b'<?xml version="1.0" encoding="UTF-7"?><svg/>', True),
+        (b'<svg><set attributeName="href" to="https://evil.example"/></svg>', True),
+        (b"<svg><a.b:script>x</a.b:script></svg>", True),
+        (b'<svg onload="x()"/>', True),
+        (b'<!DOCTYPE svg [<!ENTITY a "<script>x</script>">]><svg>&a;</svg>', True),
+        (b'<!DOCTYPE svg [<!ENTITY a "javascript:x">]><svg><use href="&a;"/></svg>', True),
+        (b'<svg><use href="data:image/svg+xml,x"/></svg>', True),
     ],
 )
 def test_a_drawing_shown_in_the_message(svg, bad):
     email = bare_part("image/svg+xml", svg, "Content-ID: <logo>\r\n")
     assert ("attachments.html" in signals(run(AttachmentAnalyzer(), email))) is bad
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        b"<svg href=" + b" " * 300_000 + b"#",
+        b"<" * 300_000,
+        b" on" * 100_000,
+        b"<!entity " * 40_000,
+        b"<a" + b'"' * 300_000,
+        b"href" * 80_000,
+        b"<!--" * 80_000,
+    ],
+)
+def test_a_strange_drawing_or_page_is_quick(piece):
+    start = time.monotonic()
+    bare_part("image/svg+xml", piece, "Content-ID: <logo>\r\n")
+    page = b"--b\r\nContent-Type: text/html\r\n\r\n" + piece + b"\r\n"
+    parse_message(
+        b'Content-Type: multipart/mixed; boundary="b"\r\n\r\n' + page + page + b"--b--\r\n"
+    )
+    assert time.monotonic() - start < 5
 
 
 def test_a_text_that_starts_like_a_program_stays_a_text():
@@ -196,13 +232,38 @@ def test_a_message_with_broken_parts_is_read_as_text(kind):
     assert email.attachments == [] and "my secret" in email.text_body
 
 
-@pytest.mark.parametrize(("first", "bad"), [("text/html", True), ("text/plain", False)])
-def test_a_second_web_page_with_a_script_counts_as_a_file(first, bad):
-    # Outlook shows it as a file to open, but the only web page is just the message
+@pytest.mark.parametrize(
+    ("first", "page", "bad"),
+    [
+        ("text/html", "<script>location='x'</script>", True),
+        ("text/html", "<img src=x onerror=go()>", True),
+        ("text/html", "<img/onerror=go() src=x>", True),
+        ("text/html", '<meta http-equiv="refresh" content="0;url=https://evil.example">', True),
+        # facts for the mail program about an order or a flight, nothing runs
+        ("text/html", '<script type="application/ld+json">{}</script>', False),
+        ("text/html", "<p>This list is run by example.com, online=yes</p>", False),
+        # the only web page is just the message
+        ("text/plain", "<script>location='x'</script>", False),
+    ],
+)
+def test_a_second_web_page_that_runs_something_is_a_file(first, page, bad):
+    # Outlook shows it as a file to open
     raw = (
         'From: a@example.com\r\nContent-Type: multipart/mixed; boundary="b"\r\n\r\n'
         f"--b\r\nContent-Type: {first}\r\n\r\nhello\r\n"
-        "--b\r\nContent-Type: text/html\r\n\r\n<script>location='x'</script>\r\n--b--\r\n"
+        f"--b\r\nContent-Type: text/html\r\n\r\n{page}\r\n--b--\r\n"
     )
     hits = signals(run(AttachmentAnalyzer(), parse_message(raw.encode())))
     assert ("attachments.html" in hits) is bad
+
+
+def test_an_xhtml_message_is_read_like_html():
+    email = bare_part(
+        "application/xhtml+xml", b'<p>my secret <a href="https://a.example">x</a></p>'
+    )
+    assert email.attachments == [] and "my secret" in email.html_body
+    assert [u.url for u in email.urls] == ["https://a.example"]
+
+
+def test_a_disk_image_that_starts_like_a_picture():
+    assert sniff(b"GIF89a" + ISO[6:]) == "iso"

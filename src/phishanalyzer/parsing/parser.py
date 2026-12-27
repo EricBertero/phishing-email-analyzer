@@ -10,7 +10,7 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
-from phishanalyzer.parsing.filetype import is_unnamed_file
+from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
 from phishanalyzer.parsing.forwarded import parse_forwarded
 from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
@@ -29,15 +29,18 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 
 
 def _decode_text(part: EmailMessage) -> str:
+    content = None
+    with contextlib.suppress(Exception):
+        content = part.get_content()
+    if isinstance(content, str):
+        return content
+    # Unknown or lying charset, or a type Python keeps as bytes: decode leniently instead of
+    # losing the body.
+    payload = part.get_payload(decode=True) or b""
     try:
-        return part.get_content()
-    except Exception:
-        # Unknown or lying charset: decode bytes leniently instead of losing the body.
-        payload = part.get_payload(decode=True) or b""
-        try:
-            return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-        except LookupError:
-            return payload.decode("utf-8", errors="replace")
+        return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+    except LookupError:
+        return payload.decode("utf-8", errors="replace")
 
 
 def _is_attachment(part: EmailMessage, data: bytes) -> bool:
@@ -99,7 +102,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         kind = part.get_content_type()
         named = part.get_content_disposition() == "attachment" or bool(part.get_filename())
         # Outlook shows a second web page as a file to open, and there its scripts run
-        second_page = kind == "text/html" and html_parts and b"<script" in payload.lower()
+        second_page = kind in WEB_PAGES and html_parts and runs_something(payload)
         if _is_attachment(part, payload) or second_page:
             email.attachments.append(
                 Attachment(
@@ -113,7 +116,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         if named:
             continue
         # A part can be both, so a fake file mark in front of a text doesn't hide the text
-        if kind == "text/html":
+        if kind in WEB_PAGES:
             html_parts.append(_decode_text(part))
         elif kind == "text/plain" or kind.startswith("multipart/"):  # damaged, but still words
             text_parts.append(_decode_text(part))

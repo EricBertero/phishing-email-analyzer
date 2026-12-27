@@ -31,11 +31,27 @@ PROGRAMS = {"pe", "elf", "lnk", "iso"}
 # A CD image has its mark in this place instead of at the start
 _ISO_MARK = slice(0x8001, 0x8006)
 
-# A drawing that can run code or open a page. Prefixes like svg:script count too.
-_ACTIVE_SVG = re.compile(
-    rb"<(?:[\w-]+:)?(?:script|foreignobject)|<!entity|\son\w+\s*=|href\s*=\s*[\"']?\s*[^#\"'\s>]",
-    re.I,
-)
+# A message can be written in either of these
+WEB_PAGES = {"text/html", "application/xhtml+xml"}
+
+# An attribute like onerror="..." runs code
+_HANDLER = rb"<[^<>]*[\s\"']on\w+\s*=|<\w+/on\w+\s*="
+# Facts for the mail program about an order or a flight. Nothing in there runs.
+_FACTS = re.compile(rb"<script type=[\"']application/ld\+json[\"']\s*>", re.I)
+_ACTIVE_PAGE = re.compile(rb"<script|http-equiv\s*=\s*[\"']?refresh|" + _HANDLER, re.I)
+
+# The name of each tag in a drawing
+_TAG = re.compile(rb"<([^\s<>/!?]+)")
+# These run code, open a page or change a link later. Animations start with "animate".
+_ACTIVE_TAGS = {
+    b"a", b"script", b"foreignobject", b"handler", b"listener", b"set", b"iframe", b"embed",
+    b"object", b"audio", b"video", b"link", b"meta", b"discard",
+}  # fmt: skip
+_LINK = re.compile(rb"href[\s\"'=]*([^\s\"'>]{0,20})", re.I)
+_CODE_IN_TAG = re.compile(_HANDLER, re.I)
+_ENCODING = re.compile(rb"encoding[\s\"'=]*([\w-]+)", re.I)
+# A short name for a web address, which drawing programs put at the top of the file
+_ADDRESS_NAME = re.compile(rb"<!entity\s+[\w.-]+\s+[\"']https?://[^\"'<>&]*[\"']\s*>", re.I)
 
 # File types that are a risk by themselves -> the ending a mail program would give them
 _RISKY_TYPES = {
@@ -78,14 +94,40 @@ _RISKY_TYPES = {
 
 def sniff(data: bytes) -> str | None:
     """What a file really is, whatever its name says."""
-    if kind := next((kind for magic, kind in _MAGIC if data.startswith(magic)), None):
-        return kind
-    return "iso" if data[_ISO_MARK] in (b"CD001", b"BEA01") else None
+    # look for a CD image first, because it can start with any other mark
+    if data[_ISO_MARK] in (b"CD001", b"BEA01"):
+        return "iso"
+    return next((kind for magic, kind in _MAGIC if data.startswith(magic)), None)
 
 
 def risky_ending(content_type: str) -> str | None:
     """The file ending for a declared type that can do harm, or None for the others."""
     return _RISKY_TYPES.get(content_type.lower())
+
+
+def runs_something(page: bytes) -> bool:
+    """True if a web page has a script in it or jumps to another page."""
+    return bool(_ACTIVE_PAGE.search(_FACTS.sub(b"", page)))
+
+
+def _is_plain_drawing(svg: bytes) -> bool:
+    """True if an SVG only draws. Anything unclear counts as not plain."""
+    encoding = _ENCODING.search(svg[:200])
+    # other encodings can hide a tag from the checks below
+    if b"\x00" in svg or (encoding and encoding.group(1).lower() not in (b"utf-8", b"us-ascii")):
+        return False
+    if svg.lower().count(b"<!entity") != len(_ADDRESS_NAME.findall(svg)):
+        return False
+    # svg:script is the same tag as script
+    tags = {tag.lower().rsplit(b":", 1)[-1] for tag in _TAG.findall(svg)}
+    if tags & _ACTIVE_TAGS or any(tag.startswith(b"animate") for tag in tags):
+        return False
+    # links to a part of the drawing itself or to a picture inside it are fine
+    for link in _LINK.findall(svg):
+        target = link.lower()
+        if (target and not target.startswith((b"#", b"data:image/"))) or b"svg" in target:
+            return False
+    return not _CODE_IN_TAG.search(svg)
 
 
 def is_unnamed_file(content_type: str, data: bytes, inline_id: str | None = None) -> bool:
@@ -96,11 +138,11 @@ def is_unnamed_file(content_type: str, data: bytes, inline_id: str | None = None
     if content_type.startswith(("multipart/", "message/")):
         return False  # a broken message, and its words are private
     if content_type == "image/svg+xml" and inline_id:
-        return bool(_ACTIVE_SVG.search(data))
+        return not _is_plain_drawing(data)
     # text parts are other versions of the message or invites, and image parts are pictures shown
     # inside it, unless the type or the content says something else
-    if content_type.startswith(("text/", "image/")):
-        if content_type != "text/html" and risky_ending(content_type):
+    if content_type.startswith(("text/", "image/")) or content_type in WEB_PAGES:
+        if content_type not in WEB_PAGES and risky_ending(content_type):
             return True
         # real text has no zero bytes, so a note that starts with MZ isn't taken for a program
         kind = sniff(data) if b"\x00" in data else None

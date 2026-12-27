@@ -134,6 +134,8 @@ def test_worth_sandboxing(name, data, expected):
         ("application/ics", b"BEGIN:VCALENDAR", False),
         ("application/ms-tnef", b"\x78\x9f\x3e\x22", False),
         ("text/html", b"<script>", False),
+        ("application/xhtml+xml", b"my secret", False),
+        ("image/svg+xml", b"<svg/>", False),
         # these are clearly files
         ("application/octet-stream", b"MZ\x90\x00", True),
         ("application/hta", b"<script>", True),
