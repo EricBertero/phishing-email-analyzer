@@ -7,7 +7,7 @@ import ipaddress
 import re
 import unicodedata
 from functools import cache
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 import tldextract
 
@@ -43,7 +43,20 @@ _INVISIBLE = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\ufe00-\ufe0f\U000e0100-\U000e01ef]"
 )
 # Letters from other Latin alphabets that look like plain ones
-_ODD_LATIN = str.maketrans("\u0251\u0261\u0142\u00f8\u0111\u0127\u017f\u0269", "aglodhsi")
+_ODD_LATIN = str.maketrans(
+    "\u0251\u0261\u0142\u00f8\u0111\u0127\u017f\u0269\u019a\u0253\u0257\u0254\u025b",
+    "aglodhsilbdce",
+)
+# Letters made for writing down sounds. A few are left out because real languages use them.
+_PHONETIC = re.compile(
+    "[\u0250-\u0252\u0255\u0258\u025a\u025c-\u0262\u0264-\u0267\u026a-\u0271\u0273-\u0288"
+    "\u028a\u028c-\u02af\u1d00-\u1dbf]"
+)
+
+
+def drop_invisible(text: str) -> str:
+    """The text without the characters nobody can see."""
+    return _INVISIBLE.sub("", "".join(c for c in text if unicodedata.category(c) != "Cf"))
 
 
 def plain_letters(host: str, dotless: str = "i") -> str:
@@ -90,7 +103,7 @@ def browser_host(host: str) -> str | None:
     # full-width letters become normal ones, and other languages have their own dots
     host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
     # soft hyphens and other invisible characters are dropped by browsers
-    host = _INVISIBLE.sub("", "".join(c for c in host if unicodedata.category(c) != "Cf"))
+    host = drop_invisible(host)
     # one letter at a time, because lower() on a whole Greek word changes its last letter
     host = "".join(c.lower() for c in host).strip(".")
     labels = []
@@ -99,7 +112,8 @@ def browser_host(host: str) -> str | None:
         # names with accents are written in their xn-- form
         labels.append(label if label.isascii() else f"xn--{label.encode('punycode').decode()}")
     host = ".".join(labels)
-    if not 0 < len(host) <= MAX_HOST:
+    # a browser refuses to open a name with one of these in it
+    if not 0 < len(host) <= MAX_HOST or re.search(r"[\s/\\?#@<>\[\]^|%]", host):
         return None
     return _old_ipv4(host) or host
 
@@ -107,7 +121,7 @@ def browser_host(host: str) -> str | None:
 def browser_url(url: str) -> str:
     """The link with its start written the normal way, since browsers accept odd ones."""
     # browsers drop line breaks and tabs anywhere, and spaces around the link
-    url = re.sub(r"[\t\r\n]", "", url).strip("\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c \x1f")
+    url = re.sub(r"[\t\r\n]", "", url).strip("".join(map(chr, range(33))))
     # they also read a backslash as a slash and accept any number of slashes after https:
     if match := re.match(r"(https?):[/\\]*", url, re.I):
         rest = url[match.end() :]
@@ -115,17 +129,28 @@ def browser_url(url: str) -> str:
         end = min((i for c in "?#" if (i := rest.find(c)) >= 0), default=len(rest))
         return f"{match.group(1).lower()}://{rest[:end].replace(chr(92), '/')}{rest[end:]}"
     # //site.example means the same kind of link as the page, and email has no page
-    if re.match(r"[/\\]{2}[^/\\]", url):
+    if re.match(r"[/\\]{2}", url):
         return browser_url("https:" + url)
     return url
 
 
+def split_url(url: str) -> tuple[str, str]:
+    """The two halves of a link: the site with any user name in front, and the rest.
+
+    Python's own urlsplit gives up on links that a browser still opens.
+    """
+    match = re.match(r"[a-z][a-z0-9+.-]*://([^/?#]*)(.*)", browser_url(url), re.I | re.S)
+    return (match.group(1), match.group(2)) if match else ("", "")
+
+
 def hostname_of_url(url: str) -> str | None:
     """Host of a link, read the way a browser reads it."""
-    try:
-        host = urlsplit(browser_url(url)).hostname
-    except ValueError:
-        return None
+    # everything before the last @ is a user name, which the browser doesn't open
+    site = split_url(url)[0].rpartition("@")[2]
+    if site.startswith("["):  # an IPv6 address
+        host = site[1:].partition("]")[0]
+        return host.lower() if is_ip(host) else None
+    host = site.partition(":")[0]
     return browser_host(host) if host else None
 
 
@@ -139,27 +164,24 @@ def hidden_letters(host: str) -> bool:
             continue
         try:
             name = label[4:].encode("ascii").decode("punycode")
-            letters = [c for c in name if c.isalpha()]
-            # the first word of a letter's official name is its alphabet, like CYRILLIC
-            alphabets = {unicodedata.name(c, "?").split()[0] for c in letters}
         except (UnicodeError, ValueError, OverflowError):
             return True
-        # two alphabets in one word, except Japanese, which mixes them all the time
-        if "LATIN" in alphabets and alphabets & {"CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}:
-            return True
-        # One foreign alphabet, but every letter has an English twin. That's normal for a word
-        # in a Russian domain ending, and a trick in front of .com
         foreign_ending = host.rsplit(".", 1)[-1].startswith("xn--")
-        if (
-            letters
-            and "LATIN" not in alphabets
-            and not foreign_ending
-            and name.translate(LOOKALIKES).isascii()
-        ):
-            return True
+        # a hyphen starts a new word, and "it-" in front of a Russian word is normal
+        for word in name.split("-"):
+            # the first word of a letter's official name is its alphabet, like CYRILLIC
+            alphabets = {unicodedata.name(c, "?").split()[0] for c in word if c.isalpha()}
+            # two alphabets in one word, except Japanese, which mixes them all the time
+            if "LATIN" in alphabets and alphabets & {"CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}:
+                return True
+            # One foreign alphabet, but every letter has an English twin. That's normal for a
+            # word in a Russian domain ending, and a trick in front of .com
+            twins = word.translate(LOOKALIKES).isascii()
+            if alphabets and "LATIN" not in alphabets and twins and not foreign_ending:
+                return True
         # phonetic letters aren't used in real names, and neither are symbols, except the
         # Catalan and Japanese middle dots
-        if re.search("[\u0250-\u02af]", name):
+        if _PHONETIC.search(name):
             return True
         if any(
             not (c.isalnum() or c in "-\u00b7\u30fb" or unicodedata.category(c)[0] == "M")

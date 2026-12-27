@@ -5,17 +5,24 @@ from __future__ import annotations
 import base64
 import contextlib
 import re
+import unicodedata
 import warnings
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 
-from phishanalyzer.domains import browser_url
+from phishanalyzer.domains import browser_url, drop_invisible, hostname_of_url, split_url
 from phishanalyzer.models import Url
 
 # Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
 _URL_RE = re.compile(r"((?:https?|ftp)://[^\s/$.?#].[^\s<>\"'\]\[]*|www\.[^\s<>\"'\]\[]+)", re.I)
-_TRAILING = ".,;:!?)]}>'\""
+_TRAILING = (
+    ".,;:!?)]}>'\""
+    # the same kind of marks in other languages, like curly and angle quotes
+    "\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb\u2039\u203a\u300c\u300d\u2026\u3001"
+)
+    ".,;:!?)]}>'\"\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb\u2039\u203a\u300c\u300d\u2026\u3001"
+)
 
 
 def _clean(url: str) -> str:
@@ -27,18 +34,32 @@ def _clean(url: str) -> str:
     return url
 
 
+def _drop_symbols(url: str) -> str:
+    """Take off a quote, dash or emoji that touches the end of a site's name in a sentence."""
+    site = split_url(url)[0]
+    if site.isascii() or not url.endswith(site):
+        return url
+    for i, c in enumerate(site):
+        symbol = unicodedata.category(c) in ("Pi", "Pf", "Ps", "Pe", "Pd", "So")
+        if not c.isascii() and (symbol or "\u2190" <= c <= "\u21ff"):
+            # with a dot after it, this could be a trick to look like another site, so keep it
+            return url if "." in site[i:] else url[: len(url) - len(site) + i]
+    return url
+
+
 def _is_web_url(url: str) -> bool:
     return url.lower().startswith(("http://", "https://", "ftp://", "www."))
 
 
 def urls_from_text(text: str) -> list[Url]:
-    return [Url(url=_clean(m), source="text") for m in _URL_RE.findall(text or "")]
+    return [Url(url=_drop_symbols(_clean(m)), source="text") for m in _URL_RE.findall(text or "")]
 
 
 def _parse(html: str) -> BeautifulSoup:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", MarkupResemblesLocatorWarning)
-        return BeautifulSoup(html, "html.parser")
+        # a browser keeps the first address of a link that has two
+        return BeautifulSoup(html, "html.parser", on_duplicate_attribute="ignore")
 
 
 def _soup(html: str) -> BeautifulSoup:
@@ -46,8 +67,9 @@ def _soup(html: str) -> BeautifulSoup:
 
 
 def _strip(soup: BeautifulSoup) -> BeautifulSoup:
-    # these parts never show up on screen
-    for tag in soup(["style", "script", "head"]):
+    # These parts never show up on screen. The head itself stays, because one that never closes
+    # has the whole page inside it.
+    for tag in soup(["style", "script", "title"]):
         tag.decompose()
     return soup
 
@@ -66,24 +88,31 @@ _HIDDEN = re.compile(
 )
 
 
-def html_to_text(html: str) -> str:
-    """Visible text of an HTML body, whitespace-normalised per line."""
-    if not html:
-        return ""
+def _visible_text(nodes: list, stop_at_links: bool = False) -> str:
+    """The words a reader sees, with a line break around each block."""
     pieces: list[str] = []
     # walk through the page with a to-do list, so the time grows evenly with the size
-    todo: list = [_soup(html)]
+    todo = list(reversed(nodes))
     while todo:
         node = todo.pop()
         if isinstance(node, Tag):
             if node.has_attr("hidden") or _HIDDEN.search(str(node.get("style") or "")):
+                continue
+            if stop_at_links and node.name in ("a", "area") and node.has_attr("href"):
                 continue
             # a line break goes before and after a block, so add one, the children, and one
             edge = ["\n"] if node.name in _BLOCKS else []
             todo += [*edge, *reversed(node.contents), *edge]
         elif type(node) in (str, NavigableString):  # skips comments
             pieces.append(str(node))
-    text = "".join(pieces)
+    return "".join(pieces)
+
+
+def html_to_text(html: str) -> str:
+    """Visible text of an HTML body, whitespace-normalised per line."""
+    if not html:
+        return ""
+    text = _visible_text([_soup(html)])
     return "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))
 
 
@@ -93,22 +122,28 @@ def _link_text(tag: Tag) -> str | None:
     Browsers never put a link in a link. Stopping there also means each word is read once, so
     thousands of links that are never closed stay fast.
     """
-    pieces: list[str] = []
-    todo = list(reversed(tag.contents))
-    while todo:
-        node = todo.pop()
-        if isinstance(node, Tag):
-            if not (node.name in ("a", "area") and node.has_attr("href")):
-                todo += reversed(node.contents)
-        elif type(node) in (str, NavigableString):  # skips comments
-            pieces.append(str(node))
-    return " ".join(" ".join(pieces).split())[:1000] or None
+    text = drop_invisible(_visible_text(tag.contents, stop_at_links=True))
+    return " ".join(text.split())[:1000] or None
+
+
+def _page_start(soup: BeautifulSoup) -> str:
+    """Where short links on the page start from, or nothing if the page doesn't say."""
+    base = soup.find("base", href=True)
+    start = browser_url(base["href"]) if base else ""
+    if not start.startswith(("http://", "https://")) or not hostname_of_url(start):
+        return ""
+    site, path = split_url(start)
+    # This gets copied into every short link, so keep it short. Only the site matters here.
+    return f"{start.split(':')[0]}://{site.rpartition('@')[2][:300]}{path[:200]}"
 
 
 def _full_url(href: str, start: str) -> str:
     """The address a click opens, when the page sets the start for all its short links."""
     # with a start of the same kind, https:page means the same as page
     kind = start.split(":", 1)[0]
+    # two slashes in front mean another site, on the same kind of link
+    if re.match(r"[/\\]{2}", href):
+        return f"{kind}:{href}"
     if re.match(rf"{kind}:(?![/\\]{{2}})", href, re.I):
         href = href[len(kind) + 1 :]
     # every other address that names its own kind, like mailto:, stays as it is
@@ -123,15 +158,14 @@ def urls_from_html(html: str) -> list[Url]:
     if not html:
         return []
     soup = _parse(html)
-    # the first base tag sets the start, so read it before the head is removed
-    base = soup.find("base", href=True)
-    start = browser_url(base["href"]) if base else ""
+    # read this before anything is removed
+    start = _page_start(soup)
     _strip(soup)
     found: list[Url] = []
     # area is a clickable part of a picture
     for a in soup.find_all(["a", "area"], href=True):
-        href = re.sub(r"[\t\r\n]", "", a["href"]).strip()
-        if _is_web_url(start):
+        href = re.sub(r"[\t\r\n]", "", a["href"]).strip("".join(map(chr, range(33))))
+        if start:
             href = _full_url(href, start)
         href = browser_url(href)
         if _is_web_url(href):
@@ -165,6 +199,11 @@ def extract_urls(text: str, html: str) -> list[Url]:
     seen: dict[str, Url] = {}
     for url in [*urls_from_html(html), *urls_from_text(text)]:
         key = url.url if url.source != "form" else f"form:{url.url}"
-        if key not in seen:
-            seen[key] = url
+        first = seen.setdefault(key, url)
+        # the same link can come back with other words on it, and those need a check too
+        if first is not url and url.display_text:
+            if first.display_text:
+                first.other_texts.append(url.display_text)
+            else:
+                first.display_text = url.display_text
     return list(seen.values())

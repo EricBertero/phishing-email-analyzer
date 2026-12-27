@@ -61,26 +61,32 @@ def _brand_in(display: str, brand: str) -> bool:
     return f" {brand} " in normalised
 
 
-# Names of companies that are also everyday words, like a newsletter called "Weekly Ledger".
-_EVERYDAY_NAMES = {"apple", "ledger", "meta", "outlook", "poste", "ups"}
-# Next to these words, an everyday name does mean the company: "Apple ID", "Ledger Live"
-_COMPANY_WORDS = {
-    "care", "cloud", "delivery", "express", "for", "inc", "live", "ltd", "notification",
-    "notifications", "no", "noreply", "of", "parcel", "platforms", "reply", "shipping", "store",
-    "ads", "billing", "ca", "canada", "card", "cards", "compliance", "copyright", "courier",
-    "department", "dept", "financial", "france", "gift", "invoice", "italia", "music", "nano",
-    "order", "orders", "package", "packages", "platform", "quest", "receipt", "recovery",
-    "refund", "rewards", "sales", "tv", "uk", "us", "usa", "verified", "warehouse",
-    "the", "tracking", "your", "business", "italiane", "365", "admin", "administrator",
-}  # fmt: skip
+# Some companies have an everyday word as their name. In these phrases it's just the word, like a
+# newsletter called "The Weekly Ledger". Anything else, like "UPS Shipment", means the company.
+_JUST_WORDS = {
+    "apple": r"(?:green|red|big|golden|little|crab|candy|pine|rotten|sour) apple"
+    r"|apple (?:cafe|cider|cores?|crumble|farms?|hill|juice|orchards?|picking|pie|trees?|valley)",
+    "ledger": r"^the ledger$|ledger (?:enquirer|news|star|tribune)"
+    r"|(?:business|city|county|daily|evening|general|market|morning|public|star|sunday|town"
+    r"|village|weekly) ledger",
+    "meta": r"meta (?:analysis|analyses|data|gaming|materials|model|physics)",
+    "outlook": r"outlook (?:magazine|report|20\d\d)"
+    r"|(?:annual|business|economic|energy|global|housing|industry|investment|market|monthly"
+    r"|quarterly|weather|weekly) outlook",
+    "poste": r"(?:bureau|chef|fiche|offre|offres) de poste|(?:du|la|un|votre) poste"
+    r"|poste (?:a pourvoir|vacant)",
+    "ups": r"(?:check|follow|grown|mix|pick|pin|pop|push|round|start|tune) ups|ups and downs",
+}
 
 
 def _means_company(display: str, brand: str) -> bool:
-    """False when a brand's name is probably just a normal word in this sender's name."""
-    if brand not in _EVERYDAY_NAMES:
+    """False when a brand's name is just a normal word in this sender's name."""
+    if brand not in _JUST_WORDS:
         return True
-    others = [w for w in re.split(r"[^a-z0-9]+", display.lower()) if w and w != brand]
-    return all(w in _BAIT_WORDS or w in _COMPANY_WORDS or w.isdigit() for w in others)
+    name = re.sub(r"[^a-z0-9]+", " ", display.lower()).strip()
+    rest = re.sub(rf"\b(?:{_JUST_WORDS[brand]})\b", " ", name)
+    # "Market Outlook Support" is pretending to be somebody
+    return rest == name or _brand_in(rest, brand) or bool(_BAIT_WORDS & set(rest.split()))
 
 
 def _is_official(domain: str, official: frozenset[str]) -> bool:

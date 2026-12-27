@@ -4,6 +4,7 @@ import time
 import pytest
 from conftest import FIXTURES, build_eml, make_email
 
+from phishanalyzer.domains import hostname_of_url
 from phishanalyzer.parsing import parse_file, parse_message
 from phishanalyzer.parsing.forwarded import parse_forwarded
 from phishanalyzer.parsing.received import origin_hop, parse_hop, parse_received
@@ -123,7 +124,8 @@ def test_parse_real_fixtures():
     test1 = parse_file(FIXTURES / "test1.eml")
     assert test1.sender_ip == "51.210.183.120"
     assert test1.sender_rdns == "syn-051-210-183-120.res.spectrum.com"
-    assert all("storage.googleapis.com" in u.url for u in test1.urls)
+    # every link to click goes there, and the other address is decoy text nobody can see
+    assert all("storage.googleapis.com" in u.url for u in test1.urls if u.source == "html")
 
     test4 = parse_file(FIXTURES / "test4.eml")
     assert test4.forwarded is not None
@@ -188,3 +190,71 @@ def test_a_link_inside_another_keeps_its_own_words():
     # browsers never put a link in a link, the second one ends the first
     html = '<a href="https://a.example/">one <a href="https://b.example/">two</a>'
     assert [u.display_text for u in extract_urls("", html)] == ["one", "two"]
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "www.(a+)+$",
+        "www.(",
+        "javascript:x",
+        "https://",
+        "https://[x",
+        "https://b.example/" + "a" * 50_000,
+    ],
+)
+def test_a_strange_base_tag_cannot_break_or_slow_the_parser(base):
+    start = time.monotonic()
+    links = "".join(f'<a href="wwwx{"a" * 28}{i}!">x</a>' for i in range(500))
+    urls = extract_urls("", f'<base href="{base}">{links}')
+    assert time.monotonic() - start < 3
+    assert sum(len(u.url) for u in urls) < 500_000
+
+
+def test_a_long_user_part_in_the_base_does_not_hide_the_site():
+    html = f'<base href="https://{"a" * 5000}@bad.example/x/"><a href="in">x</a>'
+    assert hostname_of_url(extract_urls("", html)[0].url) == "bad.example"
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        # browsers keep the first address of a link that has two
+        '<a href="https://bad.example/" href="https://bank.example/">x</a>',
+        '<a href="///bad.example/">x</a>',
+        '<base href="https://bank.example/"><a href="///bad.example/">x</a>',
+        '<base href="https://bank.example/"><a href="/\\bad.example/">x</a>',
+        '<a href="\x0ehttps://bad.example/">x</a>',
+        # a head that never closes doesn't hide the page
+        '<html><head><title>Hi</title><body><a href="https://bad.example/">x</a>',
+    ],
+)
+def test_the_site_a_browser_opens(html):
+    assert [hostname_of_url(u.url) for u in extract_urls("", html)] == ["bad.example"]
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        "www.ba<b>nk.exa</b>mple",
+        "www.ba\u200bnk.example",
+        '<i style="display:none">x</i>www.bank.example',
+    ],
+)
+def test_link_text_is_read_the_way_it_looks(inside):
+    html = f'<a href="https://bad.example/">{inside}</a>'
+    assert extract_urls("", html)[0].display_text == "www.bank.example"
+
+
+@pytest.mark.parametrize(
+    "end", ["\u201d", "\u201c.", "\u00bb", "\u300d", "\u00ae", "\u2019s", "\u2705", "\u2192"]
+)
+def test_symbols_after_a_written_link_are_not_part_of_it(end):
+    urls = extract_urls(f"Visit \u201chttps://www.shop.example{end} today", "")
+    assert urls[0].url == "https://www.shop.example"
+
+
+def test_a_fake_slash_is_not_cut_off():
+    # that isn't a real slash, so the browser opens bad.example
+    url = "https://bank.example\u2044login.bad.example"
+    assert extract_urls(url, "")[0].url == url

@@ -64,7 +64,14 @@ def written_by_receiver(email: Email) -> bool:
     author = (email.header("Authentication-Results") or "").split(";")[0].split()[:1]
     if not author or "=" in author[0]:
         # Microsoft is the one big provider that leaves its name out
-        return top.endswith((".outlook.com", ".office365.us")) and place <= outside
+        if not top.endswith((".outlook.com", ".office365.us")) or place > outside:
+            return False
+        # The next server names the one it got the email from. A sender can't guess that name,
+        # so a made-up line about Microsoft taking the email in doesn't fit under it.
+        if outside == 0:
+            return True
+        taker = (email.received[outside].by_host or "").split(".")[0]
+        return bool(taker) and (email.received[outside - 1].from_helo or "").startswith(f"{taker}.")
     # Gmail writes its results right below its Received line, and always writes them. Its
     # inside servers use an address starting with 2002:a as their name.
     if author[0].lower() == "mx.google.com":

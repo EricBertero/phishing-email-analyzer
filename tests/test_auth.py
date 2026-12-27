@@ -143,13 +143,17 @@ def test_forged_results_below_the_outside_server_are_not_trusted():
     assert "auth.dmarc_pass" not in results("mx.google.com; dmarc=pass", fake)
 
 
-def test_microsoft_results_above_the_outside_server():
+@pytest.mark.parametrize(("inside", "trusted"), [("a", True), ("other", False)])
+def test_microsoft_results_above_the_outside_server(inside, trusted):
+    # The next server must say it got the email from the one that took it in. A sender doesn't
+    # know that server's name in advance, so a made-up line below doesn't fit.
     raw = (
-        "Received: from a.outlook.com (2603:10a6::1) by b.outlook.com with HTTPS\r\n"
+        f"Received: from {inside}.prod.outlook.com (2603:10a6::1) by b.outlook.com with HTTPS\r\n"
         "Authentication-Results: spf=pass (sender IP is 8.8.8.8) smtp.mailfrom=x; dmarc=pass\r\n"
         f"Received: {MICROSOFT}\r\nFrom: a@bank.example\r\n\r\nhi"
     )
-    assert "auth.dmarc_pass" in {f.signal for f in run(auth, parse_message(raw.encode()))}
+    hits = {f.signal for f in run(auth, parse_message(raw.encode()))}
+    assert ("auth.dmarc_pass" in hits) is trusted
 
 
 def test_a_fail_counts_whoever_wrote_it():

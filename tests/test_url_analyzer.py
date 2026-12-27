@@ -65,6 +65,12 @@ def test_normal_links_score_nothing():
         ("https://p\u00e1ypal.com/", True),
         ("https://caf\u00e9.example/", False),
         ("https://m\u00fcnchen.example/", False),
+        ("https://paypa\u019a.com/", True),  # an l with a bar
+        ("https://\u1d18aypal.com/", True),  # a small capital p
+        ("https://az\u0259rbaycan.example/", False),  # a normal letter in Azerbaijan
+        # an English word next to a Russian one, which is normal, and a mix inside one word
+        ("https://it-\u043a\u043e\u043c\u043f\u0430\u043d\u0438\u044f.example/", False),
+        ("https://my-p\u0430ypal.example/", True),
     ],
 )
 def test_letters_that_imitate_a_brand(link, bad):
@@ -76,3 +82,17 @@ def test_a_broken_address_does_not_stop_the_link_checks():
     email = make_email(html='<a href="http://192.0.2.1/">x</a>')
     email.urls.append(Url(url="https://evil.example\\[x", source="qr"))
     assert "urls.ip_address" in signals(run(UrlAnalyzer(), email))
+
+
+@pytest.mark.parametrize("trick", ["paypal.com[", "paypal.com\u2100", "paypal.com]"])
+def test_odd_characters_before_the_at_sign(trick):
+    # the browser throws away everything before the @
+    html = f'<a href="https://{trick}@192.0.2.1/">x</a>'
+    hits = signals(run(UrlAnalyzer(), make_email(html=html)))
+    assert {"urls.ip_address", "urls.userinfo"} <= hits
+
+
+def test_every_copy_of_a_link_has_its_text_checked():
+    html = '<a href="https://bad.example/"></a><a href="https://bad.example/">bad.example</a>'
+    html += '<a href="https://bad.example/">www.paypal.com</a>'
+    assert "urls.text_mismatch" in signals(run(UrlAnalyzer(), make_email(html=html)))
