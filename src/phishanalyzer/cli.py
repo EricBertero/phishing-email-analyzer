@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 import yaml
+from pydantic import ValidationError
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
@@ -20,7 +21,8 @@ from rich.table import Table
 from phishanalyzer import __version__, notify
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.cleanup import delete_everything, saved_places
-from phishanalyzer.config import Settings, load_settings
+from phishanalyzer.config import Settings
+from phishanalyzer.config import load_settings as read_settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_file, parse_message
@@ -214,6 +216,18 @@ async def _scan_files(files: list[Path], settings: Settings, offline: bool, repo
             await intel.aclose()
         if reporter:
             await reporter.aclose()
+
+
+def load_settings(config_path: Path | None) -> Settings:
+    """The settings, or a short message when something in config.yaml is wrong."""
+    try:
+        return read_settings(config_path)
+    except ValidationError as error:
+        # say where the mistake is, without printing the values
+        for mistake in error.errors(include_input=False, include_url=False):
+            place = ".".join(str(part) for part in mistake["loc"])
+            typer.echo(f"config.yaml, {place}: {mistake['msg']}", err=True)
+        raise typer.Exit(2) from None
 
 
 @app.command()

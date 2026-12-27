@@ -113,7 +113,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     ),
     "people.name_used": (
         SENDER,
-        "They use the name of somebody you know, but not that person's address.",
+        "They use the name of somebody on your list, but not that person's address.",
     ),
     "fraud.bait_domain": (
         SENDER,
