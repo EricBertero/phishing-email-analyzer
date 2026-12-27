@@ -45,7 +45,7 @@ class Url(BaseModel):
     url: str
     # Visible anchor text when the URL came from an HTML link; used to spot mismatches.
     display_text: str | None = None
-    source: str = "text"  # "text" | "html" (link href) | "form" (form action)
+    source: str = "text"  # "text" | "html" (link href) | "form" (form action) | "qr"
 
 
 class ReceivedHop(BaseModel):
@@ -88,6 +88,11 @@ class Email(BaseModel):
     sender_ip: str | None = None
     sender_rdns: str | None = None
     forwarded: ForwardedHeader | None = None
+    # Text of every QR code in the images and PDFs. Never saved, because the setup codes for
+    # authenticator apps contain a secret.
+    qr_codes: list[str] = Field(default_factory=list, exclude=True, repr=False)
+    # True when an image or PDF couldn't be fully checked for QR codes.
+    qr_skipped: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 

@@ -1,0 +1,634 @@
+"""Code Created by: Eric Bertero
+
+2026-12-27
+* fraud.py
+* Finds scams that have no bad link or file: gift card requests, changed bank details, fake
+  bosses, account threats, blackmail and QR codes that lead to a login.
+
+One phrase is rarely enough to call something a scam, so most checks need the request plus a
+second warning sign, like secrecy or a free webmail address. Changed bank details are the
+exception: a real change and a fake one look the same, so both get flagged and the user is
+told to call the supplier.
+
+Every pattern has a length limit on its gaps ({0,60} and not *). Without a limit, a message
+made of the same words over and over would freeze the scanner.
+"""
+
+from __future__ import annotations
+
+import re
+from bisect import bisect_left
+from urllib.parse import urlsplit
+
+from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
+from phishanalyzer.analyzers.headers import load_brands
+from phishanalyzer.analyzers.urls import on_abused_hosting
+from phishanalyzer.domains import (
+    domain_of_address,
+    hostname_of_url,
+    registrable_domain,
+    same_org,
+)
+from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.parsing.qr import can_hold_qr
+from phishanalyzer.parsing.text import message_text, normalise
+
+
+def _any(*patterns: str) -> re.Pattern[str]:
+    # join the patterns into one, matching upper and lower case
+    return re.compile("|".join(f"(?:{p})" for p in patterns), re.I)
+
+
+# Anyone can open an address here, so the domain says nothing about who is writing.
+WEBMAIL = {
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "yahoo.com", "yahoo.fr", "yahoo.it", "yahoo.es", "yahoo.ca", "yahoo.co.uk", "ymail.com",
+    "aol.com", "icloud.com", "me.com", "mail.com", "gmx.com", "gmx.net", "gmx.de", "web.de",
+    "proton.me", "protonmail.com", "zoho.com", "yandex.com", "mail.ru", "hotmail.fr",
+    "hotmail.it", "hotmail.es", "outlook.fr", "outlook.it", "outlook.es", "libero.it",
+    "virgilio.it", "tiscali.it", "orange.fr", "laposte.net", "free.fr", "wanadoo.fr", "sfr.fr",
+}  # fmt: skip
+
+# Newsletter tools that rewrite links to count clicks. Seen in lots of normal email.
+CLICK_TRACKERS = {
+    "sendgrid.net", "mailchimp.com", "list-manage.com", "mandrillapp.com", "mailgun.org",
+    "sparkpostmail.com", "hubspotlinks.com", "hs-sites.com", "awstrack.me", "mailjet.com",
+    "sendinblue.com", "brevo.com", "klaviyomail.com", "exacttarget.com", "mktoweb.com",
+    "rs6.net", "createsend.com", "postmarkapp.com", "pstmrk.it", "customeriomail.com",
+}  # fmt: skip
+
+# Words scammers put in domains they register, like mailbox-notice or secure-bank-help
+_BAIT = {
+    "access", "account", "accounts", "alert", "alerts", "auth", "bank", "banca", "banco",
+    "billing", "client", "compte", "conto", "cuenta", "desk", "docs", "help", "helpdesk",
+    "login", "mail", "mailbox", "notice", "online", "password", "payment", "payroll", "portal",
+    "renew", "secure", "segura", "seguridad", "service", "sign", "signin", "support",
+    "update", "validation", "verif", "verifica", "verificar", "verify", "webmail", "workplace",
+}  # fmt: skip
+
+# If one of these comes right before a phrase, the sender is warning about scams or telling
+# what somebody else did, and is not asking for anything.
+_REPORTED = _any(
+    r"\b(?:scammers?|fraudsters?|criminals?|impostors?|thieves|hackers?|phishers?)\b",
+    r"\bpretend(?:s|ing)? to be\b",
+    r"\bif (?:you|anyone|someone|somebody) (?:ever )?(?:receives?|gets?|sees?|asks?|says?)\b",
+    r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
+    r"(?:saying|claims?|claiming|says)\b",
+    r"\b(?:never|won't|will not) (?:\w+ ){0,3}(?:ask|tell|notify|inform|email|accept|request)\b",
+    r"\b(?:truffatori|escrocs?|estafadores)\b",
+    r"\bsi vous recevez\b", r"\bsi recibes?\b",
+    r"\bse ricev[ei]\b",
+)  # fmt: skip
+# The same, but only when it touches the phrase: "your new IBAN", "have not changed"
+_NOT_MINE = re.compile(
+    r"\b(?:your|you|you've|their|his|her|its|votre|vos|vous avez|tuo|tua|suo nuovo|tu|tus"
+    r"|not|never|open(?:ing)?|create|creating) (?:(?:a|an|the|own) )?$",
+    re.I,
+)
+
+_CHANGED = r"(?:changed|updated|replaced|moved|switched)"
+_NEW = r"(?:new|updated|different|another|alternative|alternate|replacement)"
+_BANK_DETAILS = (
+    r"(?:iban|bank(?:ing)? (?:account|details|information|info|coordinates)|account details)"
+)
+
+_BANK_CHANGE = _any(
+    # our bank details have changed
+    rf"\b(?:our|my) (?:\w+ )?{_BANK_DETAILS} (?:has|have|was|were|is|are)"
+    rf"(?: recently| now| just| been| being){{0,3}} {_CHANGED}\b",
+    r"\b(?:our|my) (?:payment|remittance) details (?:has|have) (?:recently |now )?changed\b",
+    # we have changed banks, I recently switched to a new bank
+    rf"\b(?:we|i)(?:'ve| have)?(?: recently| just| now| also){{0,2}} {_CHANGED}"
+    rf"(?: our| my)?(?: to a (?:new|different))? (?:{_BANK_DETAILS}|banks?)\b",
+    # our new IBAN, updated bank details
+    rf"\b{_NEW} {_BANK_DETAILS}\b",
+    # send it to our new account, goes to a different account
+    rf"\b(?:pay|paid|send|sent|go|goes|remit|transfer|wire|deposit|use|payments?)\b"
+    rf"[^.?!\n]{{0,60}}\b{_NEW} (?:\w+ )?account\b",
+    r"\b(?:have|got|opened) a new (?:bank )?account\b",
+    # update my direct deposit, change the account my salary goes into
+    r"\b(?:update|change|modify|switch|replace) (?:my|the) (?:\w+ )?"
+    r"(?:direct deposit|payroll|salary|bank(?:ing)?|account)\b",
+    # the old account was closed, our account can't receive funds
+    r"\b(?:old|previous|usual|existing|current|our|my) (?:bank )?(?:bank|account)\b[^.?!\n]{0,50}"
+    r"\b(?:closed|frozen|under audit|audited|can(?:'t|not| not) receive|unable to receive"
+    r"|no longer)\b",
+    # Italian
+    r"\b(?:iban|coordinate bancarie|dati bancari|conto(?: corrente)?) (?:e|sono) "
+    r"(?:stat[oaei] )?(?:cambiat|modificat|aggiornat)[oaei]\b",
+    r"\b(?:abbiamo|ho) (?:appena |recentemente )?cambiato (?:banca|conto|iban)\b",
+    r"\b(?:nuov[oaei]) (?:iban|conto|coordinate bancarie|dati bancari)\b",
+    r"\b(?:cambio|aggiornamento|variazione) (?:di |delle |dell')?"
+    r"(?:iban|conto|coordinate bancarie|dati bancari)\b",
+    # French
+    r"\b(?:coordonnees bancaires|rib|iban) (?:ont|a) (?:ete )?"
+    r"(?:change|modifiee?s?|mise?s? a jour)\b",
+    r"\b(?:nous avons|j'ai) (?:recemment )?change de (?:banque|compte|rib)\b",
+    r"\bnouve(?:au|l|lles) (?:rib|iban|compte(?: bancaire)?|coordonnees bancaires)\b",
+    r"\bchangement (?:de |du )?(?:rib|iban|banque|compte|coordonnees bancaires)\b",
+    # Spanish
+    r"\b(?:hemos|he) cambiado (?:de |la |el |nuestra )?(?:banco|cuenta|entidad|iban)\b",
+    r"\b(?:datos bancarios|cuenta(?: bancaria)?|iban) (?:han|ha) cambiado\b",
+    r"\b(?:nueva cuenta|cuenta nueva|nuevos datos bancarios|nuevo iban)\b",
+    r"\bcambio de (?:cuenta|banco|iban)\b",
+)
+# A bank change only matters when money is meant to follow it.
+_MONEY = _any(
+    r"\b(?:payments?|invoices?|salary|payroll|pay ?run|wages|deposit|funds|remit\w*|records)\b",
+    r"\b(?:iban|sort code|routing|swift|bank details|banking (?:information|details))\b",
+    r"\b(?:paiements?|factures?|reglements?|regler|salaire|virements?|verser|rib)\b",
+    r"\b(?:pagament\w+|fattur\w+|stipendio|bonific\w+|coordinate bancarie)\b",
+    r"\b(?:pagos?|facturas?|nomina|transferencias?|datos bancarios|banco|bancaria)\b",
+)
+
+# gift cards, also when only the brand is named
+_CARD = _any(
+    r"\b(?:e-?)?gift[- ]?(?:cards?|vouchers?|certificates?)\b",
+    r"\b(?:apple|itunes|google ?play|steam|ebay|amazon|visa|target|walmart|razer|xbox"
+    r"|playstation|psn|sephora|vanilla|nike|paysafe|neosurf|transcash)"
+    r" (?:gift )?(?:cards?|vouchers?|e-?codes?)\b",
+    r"\bcartes?[- ]cadeaux?\b", r"\btarjetas? (?:de )?regalo\b", r"\b(?:carte|buoni) regalo\b",
+)  # fmt: skip
+# asking somebody to get them
+_BUY = _any(
+    r"\b(?:buy|purchase|get|pick|grab|order|need)\b[^.?!\n]{0,80}\b(?:cards?|vouchers?)\b",
+    r"\b(?:acquist\w{1,6}|compr\w{1,6})\b[^.?!\n]{0,60}\b(?:carte|buoni|cards?|tarjetas?)\b",
+    r"\b(?:achet\w{1,6}|procur\w{1,6})\b[^.?!\n]{0,60}\bcartes?\b",
+)
+# the scammer only needs the codes, not the cards
+_CODES = _any(
+    r"\bscratch (?:off )?(?:the|each|them|it)\b",
+    r"\b(?:send|email|text|forward) (?:me|us|over) (?:\w+ ){0,5}(?:codes?|pins?)\b",
+    r"\b(?:numbers?|codes?) on the back\b",
+    r"\b(?:manda|invia)\w{0,4} (?:\w+ ){0,3}codici\b", r"\bgratta\w{0,3}\b",
+    r"\benvoye\w{0,3}(?:[- ]moi)? (?:\w+ ){0,3}codes?\b", r"\bgrattez\b",
+    r"\b(?:envi|mand)\w{1,6} (?:\w+ ){0,3}codigos?\b", r"\brasca\w{0,3}\b",
+)  # fmt: skip
+_PAY_BACK = _any(
+    r"\breimburse you\b", r"\bpay you back\b",
+    r"\b(?:you're|you are|get you) (?:paid back|reimbursed)\b",
+    r"\bvous? rembourse\w*\b", r"\bti rimbors\w+\b", r"\bte (?:devuelvo|devolvere|reembols\w+)\b",
+)  # fmt: skip
+# words that make it a direct request from one person to another
+_DIRECT_ASK = _any(
+    r"\bi(?:'d)? need\b", r"\b(?:can|could|would) you\b", r"\bplease\b", r"\bfor me\b",
+    r"\bfavou?r\b", r"\bhow soon can you\b", r"\bmi serve\b", r"\bpuoi\b",
+    r"\bj'(?:ai|aurais) besoin\b", r"\b(?:pouvez|peux|pourriez)[- ](?:vous|tu)\b",
+    r"\bnecesito\b", r"\bpuedes?\b",
+)  # fmt: skip
+
+_CURRENCY = r"(?:usd|eur|gbp|cad|dollars?|euros?|pounds?|[$\u20ac\u00a3])"
+_AMOUNT = rf"(?:{_CURRENCY} ?\d|\d[\d.,]{{2,12}} ?{_CURRENCY})"
+_PAYMENT_ASK = _any(
+    r"\b(?:process|make|send|initiate|arrange|complete|release|set up|approve|need)\b"
+    r"[^.?!\n]{0,50}\b(?:wire|bank transfer|transfer|payment|funds)\b",
+    rf"\b(?:wire|transfer|payment|tranche|sum)\b[^.?!\n]{{0,40}}{_AMOUNT}",
+    r"\b(?:effettu|fa|esegu|dispon)\w{0,6}\b[^.?!\n]{0,40}\bbonifico\b",
+    r"\b(?:fa(?:ire|ssiez|ites)|effectu\w{1,4})\b[^.?!\n]{0,40}\bvirement\b",
+    r"\b(?:hag|hac|realic|realiz)\w{0,5}\b[^.?!\n]{0,40}\btransferencia\b",
+)
+_SECRECY = _any(
+    r"\bkeep (?:this|it) (?:\w+ )?(?:confidential|quiet|secret|private|between us)\b",
+    r"\b(?:don't|do not|not to|may not|must not|cannot) (?:discuss|mention|tell|speak|talk)\b"
+    r"[^.?!\n]{0,20}\b(?:this|it|anyone|anybody|colleagues)\b",
+    r"\b(?:confidential|sensitive|private) (?:transaction|payment|acquisition|matter|task|deal)\b",
+    r"\bstrictly (?:confidential|private)\b", r"\b(?:discreet(?:ly)?|discretion)\b",
+    r"\bbetween (?:us|you and me)\b",
+    r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",
+    r"\bstrictement confidentiel(?:le)?\b", r"\bentre nous\b", r"\bn'en parlez a personne\b",
+    r"\bestrictamente confidencial\b", r"\bentre nosotros\b", r"\bno (?:lo|se lo) coment\w+\b",
+)  # fmt: skip
+# "in a meeting" alone is normal, refusing every call is what scammers do
+_NO_CALLS = _any(
+    r"\b(?:can't|cannot|can not|unable to) "
+    r"(?:talk|speak|(?:take|receive|answer) (?:\w+ )?calls?)\b",
+    r"\b(?:email only|no calls|only (?:by|via|through) email)\b",
+    r"\b(?:don't|do not) (?:try to )?call\b",
+    r"\bnon posso (?:parlare|rispondere|telefonare)\b",
+    r"\bpeux pas (?:parler|telephoner|repondre|prendre d'appels?)\b",
+    r"\bno puedo (?:hablar|llamar|atender|contestar)\b",
+)
+_CARD_EXTRA = _any(*(p.pattern for p in (_CODES, _SECRECY, _NO_CALLS, _PAY_BACK)))
+_ASKS_NUMBER = _any(
+    r"\b(?:send|give|text|reply|share|drop|need)\b[^.?!\n]{0,30}\byour\b[^.?!\n]{0,20}"
+    r"\b(?:cell|mobile|phone|whatsapp)\b",
+    r"\b(?:tuo|suo) numero\b", r"\bvotre numero\b", r"\b(?:su|tu) numero\b",
+)  # fmt: skip
+_FAVOUR = _any(
+    r"\b(?:quick |small |urgent )?(?:task|errand|favou?r|assignment) (?:for you|for me|from you)\b",
+    r"\b(?:run an errand|a (?:quick|small|urgent) (?:task|favou?r|errand))\b",
+    r"\bun (?:favore|service|servicio|favor)\b",
+)
+
+_BLACKMAIL = _any(
+    r"\b(?:i|we)(?:'ve| have)? (?:recorded|filmed|hacked|infected) (?:you|your)\b",
+    r"\b(?:i|we)(?:'ve| have)? (?:had |got |gained |full )?access to your "
+    r"(?:device|computer|webcam|camera)\b",
+    r"\bti ho (?:registrat|filmat)\w\b", r"\bje vous ai (?:filme|enregistre)\w{0,2}\b",
+    r"\bte he (?:grabado|filmado)\b",
+)  # fmt: skip
+_CRYPTO = _any(r"\b(?:bitcoins?|btc|usdt|ethereum|crypto\w*)\b", r"\bbc1[a-z0-9]{20,60}\b")
+
+# fake "your antivirus was renewed" bills that want you to phone them
+_RENEWED = _any(
+    r"\b(?:subscription|membership|plan|antivirus|protection)\b[^.?!\n]{0,60}"
+    r"\b(?:renewed|charged|debited|activated)\b",
+    r"\b(?:did not|didn't) (?:authori[sz]e|make|place) this\b",
+)
+_CALL_US = re.compile(
+    r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
+)
+
+_ROLE = _any(
+    r"\b(?:ceo|cfo|coo|president|managing director|director|owner|founder)\b",
+    r"\bchief (?:executive|financial|operating) officer\b",
+    r"\b(?:it|hr) (?:help ?desk|support|department|team|service)\b|\bhelp ?desk\b",
+    r"\b(?:payroll|billing|accounts?|customer) (?:department|team|service|support)\b",
+    r"\b(?:pdg|directeur|directrice|service client|comptabilite)\b",
+    r"\b(?:amministratore delegato|direttore|direzione|servizio clienti)\b",
+    r"\b(?:director general|gerente|atencion al cliente)\b",
+)
+
+_LOGIN = _any(
+    r"\b(?:sign|log)(?:ging|ning)?[- ]?in\b", r"\b(?:password|passcode)\b", r"\bmailbox\b",
+    r"\b(?:multi|two)-?(?:factor|step)\b", r"\b(?:mfa|2fa)\b", r"\bauthenticat\w+\b",
+    r"\b(?:verify|confirm) your\b", r"\byour (?:\w+ )?account\b", r"\bmot de passe\b",
+    r"\bvotre compte\b", r"\bcontrasena\b", r"\b(?:su|tu) cuenta\b", r"\bil (?:tuo|suo) account\b",
+    r"\bacced[ai]\b", r"\b(?:sua|tua) casella\b", r"\bvotre messagerie\b", r"\bsu buzon\b",
+)  # fmt: skip
+_SCAN_CODE = _any(
+    r"\bscan\w*\b[^.?!\n]{0,40}\b(?:code|square|image|picture)\b",
+    r"\bqr[- ]?code\b",
+    r"\b(?:codice|codigo) qr\b",
+)
+# what happens if you don't obey
+_OR_ELSE = _any(
+    r"\b(?:or|otherwise|unless|if (?:you|we) don't|failure to|avoid)\b[^.?!\n]{0,80}"
+    r"\b(?:lose|lost|clos(?:ed|ure)|suspen(?:ded|sion)|deleted|deactivated|terminated|cancell?ed)\b",
+    r"\b(?:sinon|sans action|a defaut|eviter)\b[^.?!\n]{0,80}\b(?:suspen|ferme|supprime|desactive)",
+    r"\b(?:altrimenti|in caso contrario)\b[^.?!\n]{0,80}\b(?:chius|sospes|bloccat|disattivat)",
+    r"\b(?:si no|de lo contrario)\b[^.?!\n]{0,80}\b(?:cancel|suspen|bloque|cerra|elimin)",
+)
+# Normal when signing up or paying, even if the link goes through another company.
+_EVERYDAY = _any(
+    r"(?:verify|confirm) your (?:email|information|details)",
+    r"update your (?:payment|billing|account|card)",
+)
+
+
+# How many letters apart two warning signs can be. In a long newsletter they don't add up.
+NEAR = 800
+
+
+def _find(
+    pattern: re.Pattern[str],
+    text: str,
+    mine: bool = False,
+    near: re.Pattern[str] | None = None,
+) -> re.Match[str] | None:
+    """First match that is a real request, and not a warning or a story about scams.
+
+    With `mine`, phrases about someone else's things ("your new IBAN") are skipped too. With
+    `near`, a match only counts when that pattern is close to it.
+    """
+    # find every place of the second pattern once, so repeated words stay fast to check
+    spots = [m.start() for m in near.finditer(text)] if near else []
+    for match in pattern.finditer(text):
+        # a harmless mention earlier in the message must not hide the real one
+        if near:
+            nearest = bisect_left(spots, match.start() - NEAR)
+            if nearest == len(spots) or spots[nearest] > match.end() + NEAR:
+                continue
+        # look at the words before the match, but only in the same sentence
+        before = re.split(r"[.!?\n]\s", text[max(0, match.start() - 90) : match.start()])[-1]
+        if _REPORTED.search(before) or (mine and _NOT_MINE.search(before)):
+            continue
+        return match
+    return None
+
+
+def _near(pattern: re.Pattern[str], text: str, anchor: re.Match[str]) -> re.Match[str] | None:
+    # look only in the text around the first warning sign
+    return pattern.search(text[max(0, anchor.start() - NEAR) : anchor.end() + NEAR])
+
+
+def _split_quotes(text: str) -> tuple[str, str]:
+    """The sender's own words, and all the words with the > marks removed."""
+    lines = text.splitlines()
+    own = [line for line in lines if not line.lstrip().startswith(">")]
+    everything = [line.lstrip("> ") for line in lines]
+    # the subject is always the first line, so with nothing else the whole message is "quoted"
+    if not any(line.strip() for line in own[1:]):
+        own = everything
+    return _join("\n".join(own)), _join("\n".join(everything))
+
+
+def _join(text: str) -> str:
+    # a single line break can sit in the middle of a sentence, a blank line can't
+    return re.sub(r"(?<!\n)\n(?!\n)", " ", text)
+
+
+def _claims_role(display: str | None, text: str) -> str | None:
+    """The job title or department the sender claims in the name or signature."""
+    if display and (match := _ROLE.search(normalise(display))):
+        return match.group(0)
+    # a signature line is short and is nothing but the title
+    for line in text.splitlines()[-8:]:
+        if len(line) < 60 and (match := _ROLE.fullmatch(line.strip(" ,.-"))):
+            return match.group(0)
+    return None
+
+
+def _bait_words(domain: str | None) -> list[str]:
+    # split mailbox-notice into its words and keep the ones scammers like
+    return [w for w in (registrable_domain(domain) or "").split(".")[0].split("-") if w in _BAIT]
+
+
+def _is_webmail(address: str | None) -> bool:
+    return registrable_domain(domain_of_address(address)) in WEBMAIL
+
+
+class FraudAnalyzer:
+    name = "fraud"
+
+    def __init__(self) -> None:
+        # real domains of big brands, where a login link is normal
+        self.brand_domains = set().union(*load_brands().values())
+
+    async def analyze(self, email: Email) -> list[Finding]:
+        full_text = message_text(email)
+        own, everything = _split_quotes(full_text)
+        # a forwarded block can be fake, so the outer sender counts as well
+        forwarded = email.forwarded.from_addr if email.forwarded else None
+        webmail = _is_webmail(email.from_addr) or _is_webmail(forwarded)
+
+        findings = self._requests(own, webmail)
+        # A reply can quote a scam somebody asked about. Still, a scammer could put > in front
+        # of the whole message, so words that are only in the quote count for half.
+        found = {f.signal for f in findings}
+        for finding in self._requests(everything, webmail):
+            if finding.signal not in found:
+                finding.points //= 2
+                finding.message += " This is in the quoted part of the message."
+                findings.append(finding)
+
+        sender = email.forwarded or email
+        role = _claims_role(sender.from_display, full_text) or _claims_role(email.from_display, "")
+        if webmail and role:
+            findings.append(
+                _finding(
+                    "role_from_webmail",
+                    15,
+                    Severity.MEDIUM,
+                    f"The sender signs as '{role}' but writes from a free webmail address that "
+                    "anyone can open.",
+                    role=role,
+                )
+            )
+        account = self._account_threat(email, everything) + self._qr_login(email, everything)
+        findings += account
+        # the domain name only matters when the message is about your account
+        bait = _bait_words(domain_of_address(email.from_addr))
+        if bait and (account or _find(CREDENTIAL_REQUEST, everything)):
+            findings.append(
+                _finding(
+                    "bait_domain",
+                    10,
+                    Severity.LOW,
+                    "The sender's domain is built from words like "
+                    f"'{bait[0]}', which scammers use to look official.",
+                    words=bait,
+                )
+            )
+        return findings
+
+    def _requests(self, text: str, webmail: bool) -> list[Finding]:
+        """Requests for money, cards or secrecy in the words of the message."""
+        findings: list[Finding] = []
+
+        bank = _find(_BANK_CHANGE, text, mine=True, near=_MONEY)
+        if bank:
+            findings.append(
+                _finding(
+                    "bank_change",
+                    40,
+                    Severity.HIGH,
+                    "The message says bank details have changed. Before paying, call the person "
+                    "on a number you already have, not one from this email.",
+                    phrase=bank.group(0),
+                )
+            )
+
+        secret, no_calls = _find(_SECRECY, text), _find(_NO_CALLS, text)
+        # Asking for the codes, secrecy, refusing calls or a promise to pay you back turns a
+        # normal request into a scam. A free webmail address needs a clear request to buy.
+        card = _find(_CARD, text, near=_CARD_EXTRA)
+        if not card and webmail and _find(_BUY, text):
+            card = _find(_CARD, text)
+        if card and _near(_DIRECT_ASK, text, card):
+            findings.append(
+                _finding(
+                    "gift_card",
+                    40,
+                    Severity.HIGH,
+                    "The message asks you to buy gift cards. This is a common scam where someone "
+                    "pretends to be your boss or a friend.",
+                    phrase=card.group(0),
+                )
+            )
+
+        payment = _find(_PAYMENT_ASK, text)
+        pressure = secret or no_calls
+        if payment and pressure:
+            findings.append(
+                _finding(
+                    "secret_payment",
+                    40,
+                    Severity.HIGH,
+                    "The message asks for a payment and tries to stop you from checking it with "
+                    "someone else.",
+                    phrase=payment.group(0),
+                    pressure=pressure.group(0),
+                )
+            )
+
+        # fake boss scams open with a few of these before they ask for anything
+        opener = [
+            m for m in (secret, no_calls, _find(_FAVOUR, text), _find(_ASKS_NUMBER, text)) if m
+        ]
+        if pressure and len(opener) >= 2:
+            findings.append(
+                _finding(
+                    "boss_opener",
+                    40 if len(opener) >= 3 else 25,
+                    Severity.HIGH if len(opener) >= 3 else Severity.MEDIUM,
+                    "The sender wants something from you but avoids phone calls or asks for "
+                    "secrecy. Fake boss scams often start this way.",
+                    phrases=[m.group(0) for m in opener],
+                )
+            )
+
+        blackmail = _find(_BLACKMAIL, text, near=_CRYPTO)
+        if blackmail:
+            findings.append(
+                _finding(
+                    "blackmail",
+                    45,
+                    Severity.HIGH,
+                    "The message claims to have recordings or access to your computer and wants "
+                    "cryptocurrency. This is almost always a bluff sent to thousands of people.",
+                    phrase=blackmail.group(0),
+                )
+            )
+
+        renewed = _find(_RENEWED, text, near=_CALL_US) if webmail else None
+        if renewed:
+            findings.append(
+                _finding(
+                    "fake_renewal",
+                    40,
+                    Severity.HIGH,
+                    "A bill you didn't expect, sent from a free webmail address, asks you to "
+                    "phone them. The person who answers will ask for card or computer access.",
+                    phrase=renewed.group(0),
+                )
+            )
+        return findings
+
+    def _is_foreign(self, email: Email, url: str, trackers: bool = True) -> bool:
+        """True when a link goes somewhere that is neither the sender nor a known service."""
+        host = hostname_of_url(url)
+        if not host:
+            return False
+        # free hosting is never trusted, even on a big brand's domain
+        if on_abused_hosting(host):
+            return True
+        senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
+        if any(same_org(host, domain_of_address(address)) for address in senders):
+            return False
+        domain = registrable_domain(host)
+        # click counters are normal behind a button but not inside a QR code
+        if domain in CLICK_TRACKERS:
+            return not trackers
+        # google.com/url sends you on to any other site
+        if domain == "google.com" and urlsplit(url).path == "/url":
+            return True
+        return domain not in self.brand_domains
+
+    def _account_threat(self, email: Email, text: str) -> list[Finding]:
+        """Warnings about your account, judged by who sent them and where they lead."""
+        threat = _find(CREDENTIAL_REQUEST, text)
+        if not threat:
+            return []
+        findings: list[Finding] = []
+        phrase = threat.group(0)
+        outer = _is_webmail(email.from_addr)
+        original = _is_webmail(email.forwarded.from_addr) if email.forwarded else outer
+        if outer or original:
+            # a friend can forward a real notice from Gmail, so that counts for less
+            findings.append(
+                _finding(
+                    "account_threat_webmail",
+                    25 if original else 10,
+                    Severity.HIGH if original else Severity.LOW,
+                    "The message warns about your account but comes from a free webmail address. "
+                    "Real companies write from their own domain.",
+                    phrase=phrase,
+                )
+            )
+
+        # QR links have their own check below
+        links = [u.url for u in email.urls if u.source in ("html", "text")]
+        # a scammer can own the sending domain too, so look for the usual tricks around it
+        if links and (consequence := _OR_ELSE.search(text)):
+            findings.append(
+                _finding(
+                    "account_ultimatum",
+                    10,
+                    Severity.LOW,
+                    "The message threatens to close or delete something if you don't follow a "
+                    "link.",
+                    phrase=consequence.group(0),
+                )
+            )
+        # signup and billing emails often link to another company, so they stop here
+        serious = [
+            m.group(0) for m in CREDENTIAL_REQUEST.finditer(text) if not _EVERYDAY.match(m.group(0))
+        ]
+        foreign = [u for u in links if self._is_foreign(email, u)]
+        # a web page sent as an attachment does the same job as a link
+        names = [(a.filename or "").lower() for a in email.attachments]
+        page = any(name.endswith((".html", ".htm")) for name in names)
+        if serious and (foreign or page):
+            findings.append(
+                _finding(
+                    "account_threat_link",
+                    25,
+                    Severity.HIGH,
+                    "The message warns about your account and sends you to a page that doesn't "
+                    "belong to the sender.",
+                    phrase=serious[0],
+                    hosts=_hosts(foreign),
+                )
+            )
+        return findings
+
+    def _qr_login(self, email: Email, text: str) -> list[Finding]:
+        # a QR code is only a problem when the email is about signing in
+        if not _LOGIN.search(text):
+            return []
+        findings: list[Finding] = []
+        links = [u.url for u in email.urls if u.source == "qr"]
+        foreign = [u for u in links if self._is_foreign(email, u, trackers=False)]
+        if foreign:
+            findings.append(
+                _finding(
+                    "qr_login",
+                    40,
+                    Severity.HIGH,
+                    "A QR code leads to a sign-in on a site that doesn't belong to the sender. QR "
+                    "codes move you to your phone, where the link is harder to check.",
+                    hosts=_hosts(foreign),
+                )
+            )
+        elif links:
+            findings.append(
+                _finding(
+                    "qr_login_own_site",
+                    25,
+                    Severity.MEDIUM,
+                    "The message wants you to sign in through a QR code. Real companies rarely "
+                    "do this. Open their site yourself instead.",
+                    hosts=_hosts(links),
+                )
+            )
+        # the email talks about a code, but a picture or PDF couldn't be read
+        has_file = any(can_hold_qr(a.content_type, a.data) for a in email.attachments)
+        unread = email.qr_skipped or (has_file and not email.qr_codes)
+        if unread and not foreign and _SCAN_CODE.search(text):
+            findings.append(
+                _finding(
+                    "qr_unreadable",
+                    25,
+                    Severity.MEDIUM,
+                    "The message asks you to scan a code to sign in, but the code couldn't be "
+                    "read.",
+                )
+            )
+        return findings
+
+
+def _finding(signal: str, points: int, severity: Severity, message: str, **evidence) -> Finding:
+    # small helper so every signal of this file starts with fraud.
+    return Finding(
+        signal=f"fraud.{signal}",
+        points=points,
+        severity=severity,
+        message=message,
+        evidence=evidence,
+    )
+
+
+def _hosts(urls: list[str]) -> list[str]:
+    # save only the site name, because the rest of a link can hold a secret token
+    return sorted({host for u in urls if (host := hostname_of_url(u))})[:5]

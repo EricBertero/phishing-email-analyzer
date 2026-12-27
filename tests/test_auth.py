@@ -1,6 +1,8 @@
+import pytest
 from conftest import make_email, run, signals
 
 from phishanalyzer.analyzers.auth import AuthAnalyzer, parse_auth_results
+from phishanalyzer.parsing import parse_message
 
 auth = AuthAnalyzer()
 
@@ -76,3 +78,24 @@ def test_parse_auth_results_multiple_dkim():
     )
     assert [r for r, _ in results["dkim"]] == ["pass", "pass"]
     assert results["dmarc"][0][0] == "pass"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        # the sender picks the address after smtp.mailfrom, so it can say anything
+        "mx.google.com; spf=pass (google.com: domain of dmarc=pass@evil.example designates "
+        "192.0.2.1 as permitted sender) smtp.mailfrom=dmarc=pass@evil.example; "
+        "dmarc=fail (p=NONE) header.from=bank.example",
+        'mx.google.com; spf=pass smtp.mailfrom="a; dmarc=pass"@evil.example; '
+        "dmarc=fail header.from=bank.example",
+        # Microsoft writes no server name in front
+        "spf=pass (sender IP is 192.0.2.1) smtp.mailfrom=dmarc=pass@evil.example; dkim=none "
+        "(message not signed) header.d=none;dmarc=fail action=none header.from=bank.example;"
+        "compauth=fail reason=001",
+    ],
+)
+def test_sender_cannot_write_its_own_dmarc_result(header):
+    raw = f"Authentication-Results: {header}\r\nFrom: a@bank.example\r\n\r\nhi".encode()
+    hits = {f.signal for f in run(AuthAnalyzer(), parse_message(raw))}
+    assert "auth.dmarc_fail" in hits and "auth.dmarc_pass" not in hits

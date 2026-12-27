@@ -7,9 +7,11 @@ import re
 from phishanalyzer.domains import domain_of_address, same_org
 from phishanalyzer.models import Email, Finding, Severity
 
-_RESULT = re.compile(
-    r"\b(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)(.*?)(?=;|\b(?:spf|dkim|dmarc|arc)=|$)", re.I
-)
+# A result only counts at the start of a part, like "; dmarc=pass ...". The sender controls
+# some of the text later in a part (smtp.mailfrom=...), and could write "dmarc=pass" there.
+_RESULT = re.compile(r"\s*(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)\b(.*)", re.I | re.S)
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+_COMMENT = re.compile(r"\([^()]*\)")
 _DKIM_DOMAIN = re.compile(r"header\.(?:d|i)=@?([^\s;]+)", re.I)
 
 # SPF result -> (points, severity). `pass` is reported as info with 0 points.
@@ -26,8 +28,17 @@ _SPF = {
 def parse_auth_results(value: str) -> dict[str, list[tuple[str, str]]]:
     """`Authentication-Results` -> {"dkim": [("pass", "header.i=@x.com ...")], ...}."""
     results: dict[str, list[tuple[str, str]]] = {}
-    for method, result, props in _RESULT.findall(value):
-        results.setdefault(method.lower(), []).append((result.lower(), props))
+    # Quoted text and comments can hold a ";" written by the sender, so they go first.
+    # Comments can sit inside each other, so keep going until none are left (10 is plenty).
+    value = _QUOTED.sub("", value)
+    for _ in range(10):
+        value, removed = _COMMENT.subn(" ", value)
+        if not removed:
+            break
+    for part in value.split(";"):
+        if match := _RESULT.match(part):
+            method, result, props = match.groups()
+            results.setdefault(method.lower(), []).append((result.lower(), props))
     return results
 
 

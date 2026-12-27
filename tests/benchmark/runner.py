@@ -1,0 +1,162 @@
+"""Code Created by: Eric Bertero
+
+2026-12-27
+* runner.py
+* Scores the labelled emails in emails.yaml offline and works out how many attacks get
+  caught and how many normal emails get flagged by mistake.
+
+Run it by hand from the repo root with: python -m tests.benchmark.runner
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+from dataclasses import dataclass
+from email.message import EmailMessage
+from email.utils import parseaddr
+from pathlib import Path
+
+import yaml
+import zxingcpp
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen.canvas import Canvas
+
+from phishanalyzer.config import Secrets, Settings
+from phishanalyzer.models import Level, Verdict
+from phishanalyzer.parsing import parse_message
+from phishanalyzer.pipeline import analyze_email
+
+# this folder holds the emails and the list of known mistakes
+HERE = Path(__file__).parent
+# an email counts as flagged when it gets this level or a worse one
+FLAG_LEVEL = Level.SUSPICIOUS
+
+
+@dataclass
+class Result:
+    # the labelled email from the yaml file
+    case: dict
+    # what the analyzer said about it
+    verdict: Verdict
+
+    @property
+    def flagged(self) -> bool:
+        # true when the user would see a warning
+        return self.verdict.level.rank >= FLAG_LEVEL.rank
+
+    @property
+    def correct(self) -> bool:
+        # attacks should be flagged, normal emails should not
+        return self.flagged == (self.case["label"] == "phishing")
+
+
+def qr_png(text: str) -> bytes:
+    # make the QR code, scale it up so it looks like one in a real email
+    image = zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode).to_image(scale=6)
+    # save it as a PNG in memory and give back the bytes
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.fromarray(image).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def qr_pdf(text: str) -> bytes:
+    # draw the QR code image on a one page PDF
+    buffer = io.BytesIO()
+    canvas = Canvas(buffer)
+    canvas.drawImage(ImageReader(io.BytesIO(qr_png(text))), 100, 500, 200, 200)
+    canvas.save()
+    return buffer.getvalue()
+
+
+def build(case: dict) -> bytes:
+    """Turn one yaml entry into a real email message."""
+    msg = EmailMessage()
+    # the domain after the @ is what SPF, DKIM and DMARC are checked against
+    domain = parseaddr(case["from"])[1].rsplit("@", 1)[1]
+    # most attacks today come from real accounts, so the default is that every check passes
+    if case.get("auth", True):
+        msg["Authentication-Results"] = (
+            f"mx.google.com; dkim=pass header.i=@{domain}; "
+            f"spf=pass smtp.mailfrom=bounce@{domain}; dmarc=pass header.from={domain}"
+        )
+    # fill in the normal headers
+    msg["From"] = case["from"]
+    msg["To"] = "accounts@example.com"
+    msg["Subject"] = case["subject"]
+    msg["Date"] = "Mon, 07 Dec 2026 09:00:00 +0000"
+    msg["Message-ID"] = f"<{case['id']}@{domain}>"
+    if case.get("reply_to"):
+        msg["Reply-To"] = case["reply_to"]
+    # add the body, as plain text or HTML
+    if "html" in case:
+        msg.set_content(case["html"], subtype="html")
+    else:
+        msg.set_content(case["text"])
+    # add the QR code as an image or inside a PDF
+    if "qr" in case:
+        msg.add_attachment(qr_png(case["qr"]), maintype="image", subtype="png", filename="code.png")
+    if "qr_pdf" in case:
+        msg.add_attachment(
+            qr_pdf(case["qr_pdf"]), maintype="application", subtype="pdf", filename="document.pdf"
+        )
+    # any other attachment only needs a name and some bytes
+    if "attach" in case:
+        msg.add_attachment(
+            b"<html></html>", maintype="text", subtype="html", filename=case["attach"]
+        )
+    return msg.as_bytes()
+
+
+def load_cases() -> list[dict]:
+    # read the labelled emails
+    return yaml.safe_load((HERE / "emails.yaml").read_text(encoding="utf-8"))
+
+
+def load_known() -> dict[str, list[str]]:
+    # read the mistakes we already know about
+    return json.loads((HERE / "known_mistakes.json").read_text(encoding="utf-8"))
+
+
+def run_benchmark() -> list[Result]:
+    # default settings and no API keys, so nothing leaves the computer
+    settings = Settings(secrets=Secrets(_env_file=None))
+    # build, parse and score every email the same way the real app does
+    return [
+        Result(case, asyncio.run(analyze_email(parse_message(build(case)), settings)))
+        for case in load_cases()
+    ]
+
+
+def summary(results: list[Result]) -> str:
+    """Catch rate and false alarm rate for each part of the emails."""
+    lines = []
+    for name in ("tune", "fresh"):
+        # split this part into attacks and normal emails
+        part = [r for r in results if r.case["set"] == name]
+        if not part:
+            continue
+        attacks = [r for r in part if r.case["label"] == "phishing"]
+        normal = [r for r in part if r.case["label"] == "normal"]
+        # count what got flagged in each group
+        caught = sum(r.flagged for r in attacks)
+        alarms = sum(r.flagged for r in normal)
+        lines.append(
+            f"{name:8} caught {caught}/{len(attacks)} ({caught / len(attacks):.0%}), "
+            f"false alarms {alarms}/{len(normal)} ({alarms / len(normal):.0%})"
+        )
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    # score everything, then print each mistake and the totals
+    all_results = run_benchmark()
+    for r in all_results:
+        if not r.correct:
+            hits = {f.signal: f.points for f in r.verdict.findings if f.points}
+            print(f"WRONG {r.case['set']:8} {r.case['label']:9} {r.case['id']}", end=" ")
+            print(r.verdict.score, hits)
+    print(summary(all_results))
