@@ -79,7 +79,7 @@ Made by Eric on 2026-12-27.
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |
 | 15 | Versioned database updates | Databases from every older version open without losing anything, and a failed upgrade changes nothing. An older app refuses a newer database instead of damaging it. | Engineering | done |
-| 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
+| 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | done |
 | 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |
 | 41 | Email page in plain words | Opening an email shows one of three verdicts, what to do and what gave it away, with no technical words outside the details. | Design | done |
 | 42 | Home and email list in plain words | Home lists only the emails that need a decision, and the list uses the same three verdicts as the email page. | Design | done |

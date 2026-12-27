@@ -1,0 +1,8 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * checks.in
+# * The security scanners. They have their own list, so they don't end up in the app.
+
+bandit
+pip-audit

@@ -1,0 +1,8 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * build.in
+# * Only what builds the released package. lock.sh reads this.
+
+build
+hatchling

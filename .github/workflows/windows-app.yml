@@ -42,11 +42,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: packaging/requirements-windows.txt
+          cache-dependency-path: requirements.txt
       # Install the app and the packing tool
       # Exact versions with checksums, because all of this ends up on the user's computer
       - run: |
-          pip install --require-hashes -r packaging/requirements-windows.txt
+          pip install --require-hashes -r requirements.txt
           pip install --no-deps --no-build-isolation -e .
       # GitHub's machines start with the antivirus off, so turn it on and give it a moment
       - run: |

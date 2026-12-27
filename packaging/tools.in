@@ -1,0 +1,8 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * tools.in
+# * Lets pip install the project folder itself. lock.sh reads this.
+
+hatchling
+editables
