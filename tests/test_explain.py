@@ -310,6 +310,11 @@ def test_a_bad_email_says_if_it_looks_like_phishing():
         "bank_callback",
         "shared_document",
         "odd_link_domain",
+        "foreign_sign_in",
+        "sender_name_in_link",
+        "hacked_site",
+        "card_failed",
+        "security_alert",
     ],
 )
 def test_latest_checks_have_plain_words(name):

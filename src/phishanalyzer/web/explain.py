@@ -244,6 +244,17 @@ PLAIN: dict[str, tuple[str, str]] = {
         LINK,
         "The link goes to an unknown site with a made-up sounding name.",
     ),
+    "fraud.foreign_sign_in": (
+        LINK,
+        "It opens a sign-in page on a site that isn't the sender's or a company we know.",
+    ),
+    "fraud.sender_name_in_link": (
+        LINK,
+        "The site has the sender's name in its address but belongs to someone else.",
+    ),
+    "fraud.hacked_site": (LINK, "The page sits in an odd corner of a site that may be hacked."),
+    "fraud.card_failed": (MESSAGE, "It says a payment or card failed, to make you log in."),
+    "fraud.security_alert": (MESSAGE, "It's a security warning that wants you to act."),
     "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
