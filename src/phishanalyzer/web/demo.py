@@ -94,6 +94,14 @@ TEMPLATES = [
         auth="fail",
     ),
     Template(
+        5,
+        "Office Supplies Billing <billing@supplies.example.com>",
+        "New bank details for your invoices",
+        "Our bank details have changed. Please use the new account for all open invoices, and "
+        "confirm your account details within 48 hours.",
+        auth="partial",
+    ),
+    Template(
         3,
         "Poste Italiane <avviso@poste-notifiche.example>",
         "Il tuo conto \u00e8 stato sospeso",

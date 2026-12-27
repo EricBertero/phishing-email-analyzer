@@ -284,7 +284,8 @@ def test_run_waits_for_the_connection(settings, gmail, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("problem", "options"), [(AuthRequired("sign in"), []), (ProviderError("offline"), ["--once"])]
+    ("problem", "options"),
+    [(AuthRequired("sign in"), ["--no-dashboard"]), (ProviderError("offline"), ["--once"])],
 )
 def test_run_does_not_wait_when_it_would_not_help(monkeypatch, tmp_path, problem, options):
     def connect(*args, **kwargs):

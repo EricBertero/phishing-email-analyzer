@@ -13,7 +13,7 @@
 </div>
 
 <div class="notice info">
-  {% if upload_mode == "never" %}Sandbox uploads are <strong>off</strong>: approving a file records your decision, but nothing is uploaded until <span class="mono">sandbox_upload</span> in config.yaml is set to <span class="mono">ask</span> or <span class="mono">always</span>.{% elif upload_mode == "ask" %}Sandbox uploads need <strong>your approval</strong>: each unknown file waits here until you upload or decline it.{% else %}Sandbox uploads are <strong>automatic</strong>: unknown files are uploaded without asking.{% endif %}
+  {% if installed_app %}The installed app has <strong>no sandbox</strong>: nothing is uploaded, whatever config.yaml says.{% elif upload_mode == "never" %}Sandbox uploads are <strong>off</strong>: nothing can be approved or uploaded until <span class="mono">sandbox_upload</span> in config.yaml is set to <span class="mono">ask</span> or <span class="mono">always</span>.{% elif upload_mode == "ask" %}Sandbox uploads need <strong>your approval</strong>: each unknown file waits here until you upload or decline it.{% else %}Sandbox uploads are <strong>automatic</strong>: unknown files are uploaded without asking.{% endif %}
   Uploading makes a file visible to other users of the sandbox service, so only approve files you are comfortable sharing.
 </div>
 
@@ -22,11 +22,14 @@
   {% if awaiting %}
   <div class="actions">
     {% for action, label in (("approve", "Upload all awaiting"), ("reject", "Decline all awaiting")) %}
+    {# no upload button while uploads are off #}
+    {% if action == "reject" or upload_mode != "never" %}
     <form class="inline" method="post" action="/sandbox/decide">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="action" value="{{ action }}">
       <button class="btn{% if action == 'reject' %} danger{% endif %}" type="submit">{{ label }}</button>
     </form>
+    {% endif %}
     {% endfor %}
   </div>
   {% endif %}
@@ -45,12 +48,14 @@
             {% if job.status.value == "awaiting_approval" %}
             <span class="actions">
             {% for action, label in (("approve", "Upload"), ("reject", "Decline")) %}
+              {% if action == "reject" or upload_mode != "never" %}
               <form class="inline" method="post" action="/sandbox/decide">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="job_id" value="{{ job.id }}">
                 <input type="hidden" name="action" value="{{ action }}">
                 <button class="btn{% if action == 'reject' %} danger{% endif %}" type="submit">{{ label }}</button>
               </form>
+              {% endif %}
             {% endfor %}
             </span>
             {% endif %}

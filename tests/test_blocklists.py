@@ -105,6 +105,38 @@ def test_popular_sites_cover_the_whole_domain_but_not_similar_names():
     assert not sites.covers("ig.example") and not sites.covers("other.tes")
 
 
+def test_looking_up_many_sites_at_once_gives_the_same_answers():
+    text = "https://www.big.example,1000\nhttps://a.b.other.test,5000\nhttp://x.test:81,1\n"
+    names = ["big.example", "other.test", "b.other.test", "ig.example", "x.test", "no.test"]
+    one_by_one = {n for n in names if PopularSites(text).covers(n)}
+    many = PopularSites(text)
+    many.look_up(names)
+    assert {n for n in names if many._known[n]} == one_by_one
+
+
+def test_the_same_packed_email_again_doesnt_read_the_list_again():
+    sites = PopularSites("https://www.big.example,1000\n")
+    sites.look_up(["big.example", "no.test"])
+    # without the text, only the saved answers can be right
+    sites.text = None
+    sites.look_up(["big.example", "no.test"])
+    assert sites.covers("big.example") and not sites.covers("no.test")
+
+
+def test_email_packed_with_popular_links_is_checked_in_one_go(monkeypatch):
+    hosts = [f"site{i}.test" for i in range(200)]
+    popular = "".join(f"https://{h},1000\n" for h in hosts)
+    searches = []
+    original = PopularSites.look_up
+    monkeypatch.setattr(
+        PopularSites, "look_up", lambda self, names: searches.append(1) or original(self, names)
+    )
+    email = make_email(text=" ".join(f"https://{h}/" for h in [*hosts, "bad.example"]))
+    found = check(email, second="\n".join([*hosts, "bad.example"]), popular=popular)
+    assert signals(found) == {"urls.second_phishing_list"}
+    assert searches == [1]
+
+
 # --- Downloading and keeping a copy ---------------------------------------------------------
 
 
@@ -318,7 +350,7 @@ def test_parse_networks_survives_hostile_lines():
 
 @respx.mock
 def test_compressed_list_is_read_and_works_again_from_the_saved_copy(tmp_path):
-    route = respx.get(URL).respond(200, content=gzip.compress(b"bad.example\n"))
+    route = respx.get(URL).respond(200, content=gzip.compress(b"bad.example\n", mtime=0))
     clock = Clock()
     src = source(gzipped=True)
     assert load(tmp_path, clock, src) == {"bad.example"}
@@ -331,9 +363,9 @@ def test_compressed_list_is_read_and_works_again_from_the_saved_copy(tmp_path):
     "body",
     [
         # cut off, not compressed at all, and a small file that unpacks to a huge one
-        gzip.compress(b"bad.example\n" * 50)[:-6],
+        gzip.compress(b"bad.example\n" * 50, mtime=0)[:-6],
         b"bad.example\n",
-        gzip.compress(b"bad.example\n" * 5000),
+        gzip.compress(b"bad.example\n" * 5000, mtime=0),
     ],
 )
 def test_broken_or_huge_compressed_list_is_unavailable(tmp_path, body):
@@ -547,6 +579,51 @@ def test_listed_address_without_a_path_covers_every_page_on_that_host():
     assert signals(found) == {"urls.second_phishing_list"}
 
 
+FREE_HOSTING = {
+    "second": "paypal-login.weebly.com\ndocs.gitbook.io\nweebly.com",
+    "popular": "https://www.weebly.com,1000\nhttps://docs.gitbook.io,1000\n",
+}
+
+
+def test_listed_site_on_free_hosting_is_flagged_even_though_the_host_is_popular():
+    found = second("https://paypal-login.weebly.com/x", **FREE_HOSTING)
+    assert signals(found) == {"urls.second_phishing_list"}
+
+
+@pytest.mark.parametrize("url", ["https://bakery.weebly.com/", "https://docs.gitbook.io/start"])
+def test_other_sites_on_free_hosting_are_not_flagged(url):
+    # the host itself is listed by mistake, and its popular help pages are too
+    assert second(url, **FREE_HOSTING) == []
+
+
+@pytest.mark.parametrize(
+    "host", ["bank-login.mooo.com", "x1.run.goorm.io", "pay.up.railway.app", "2k8k.short.gy"]
+)
+def test_listed_site_on_dynamic_names_and_app_hosts_is_flagged(host):
+    popular = "".join(f"https://www.{h},1000\n" for h in ("mooo.com", "goorm.io", "short.gy"))
+    popular += "https://other.up.railway.app,1000\n"
+    assert signals(second(f"https://{host}/", second=host, popular=popular)) == {
+        "urls.second_phishing_list"
+    }
+
+
+def test_app_links_of_real_companies_are_still_skipped():
+    # listed names on app.link such as chownow and hsn look like real companies, so it stays out
+    lists = {"second": "shop.app.link", "popular": "https://food.app.link,1000\n"}
+    assert second("https://shop.app.link/x", **lists) == []
+
+
+def test_the_hosts_own_mail_links_are_not_a_customer():
+    # Teachable sends its course emails with links through these
+    lists = {"second": "email.m.teachable.com", "popular": "https://www.teachable.com,1000\n"}
+    assert second("https://email.m.teachable.com/c/1", **lists) == []
+
+
+def test_company_subdomain_of_a_popular_site_is_still_skipped():
+    lists = {"second": "help.big.test", "popular": "https://www.big.test,1000\n"}
+    assert second("https://help.big.test/", **lists) == []
+
+
 def test_second_list_does_not_judge_the_sender():
     # many entries are small companies whose website was hacked, their own mail is fine
     email = make_email(from_="info@bad.test")
@@ -687,7 +764,11 @@ def test_every_real_source_uses_https_and_states_its_terms():
 @respx.mock
 def test_doctor_reports_each_list(tmp_path):
     respx.route().respond(503)
-    settings = Settings(paths={"lists": tmp_path}, secrets=Secrets(_env_file=None))
+    settings = Settings(
+        paths={"lists": tmp_path},
+        intel={"new_domains": False},
+        secrets=Secrets(_env_file=None),
+    )
 
     async def go():
         intel = Intel(settings)

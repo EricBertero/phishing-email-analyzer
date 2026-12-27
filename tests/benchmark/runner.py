@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import zipfile
 from dataclasses import dataclass
 from datetime import timedelta
 from email.message import EmailMessage
@@ -79,11 +80,33 @@ def qr_pdf(text: str) -> bytes:
     return buffer.getvalue()
 
 
+def plain_pdf() -> bytes:
+    # a normal PDF with one line of text
+    file = io.BytesIO()
+    canvas = Canvas(file)
+    canvas.drawString(72, 720, "Document")
+    canvas.save()
+    return file.getvalue()
+
+
+def empty_zip() -> bytes:
+    # Word and Excel files are zip files inside
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+    return file.getvalue()
+
+
 def build(case: dict) -> bytes:
     """Turn one yaml entry into a real email message."""
     msg = EmailMessage()
     # the domain after the @ is what SPF, DKIM and DMARC are checked against
     domain = parseaddr(case["from"])[1].rsplit("@", 1)[1]
+    # the line Gmail adds when it takes in an email from outside
+    msg["Received"] = (
+        f"from mail.{domain} (mail.{domain}. [52.10.20.30]) by mx.google.com with ESMTPS id abc; "
+        "Mon, 07 Dec 2026 01:00:00 -0800 (PST)"
+    )
     # most attacks today come from real accounts, so the default is that every check passes
     if case.get("auth", True):
         msg["Authentication-Results"] = (
@@ -110,10 +133,18 @@ def build(case: dict) -> bytes:
         msg.add_attachment(
             qr_pdf(case["qr_pdf"]), maintype="application", subtype="pdf", filename="document.pdf"
         )
-    # any other attachment only needs a name and some bytes
+    # any other attachment only needs a name and bytes that fit it
     if "attach" in case:
+        ending = case["attach"].lower().rsplit(".", 1)[-1]
+        content = {"pdf": plain_pdf(), "docx": empty_zip(), "xlsx": empty_zip()}
+        main, sub = {"html": ("text", "html"), "htm": ("text", "html")}.get(
+            ending, ("application", "octet-stream")
+        )
         msg.add_attachment(
-            b"<html></html>", maintype="text", subtype="html", filename=case["attach"]
+            content.get(ending, b"<html></html>"),
+            maintype=main,
+            subtype=sub,
+            filename=case["attach"],
         )
     return msg.as_bytes()
 

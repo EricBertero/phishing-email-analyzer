@@ -34,6 +34,6 @@ async def _run(analyzer: Analyzer, email: Email) -> list[Finding]:
 async def analyze_email(
     email: Email, settings: Settings, analyzers: list[Analyzer] | None = None
 ) -> Verdict:
-    analyzers = analyzers if analyzers is not None else offline_analyzers()
+    analyzers = analyzers if analyzers is not None else offline_analyzers(settings)
     results = await asyncio.gather(*(_run(a, email) for a in analyzers))
     return score_findings([f for findings in results for f in findings], settings)

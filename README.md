@@ -19,7 +19,21 @@ Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
 - [x] **6. Reports**: HTML/PDF plus a Claude-written summary for Critical emails
 - [x] **7. Dashboard**: FastAPI web UI
 
-## Setup
+## Install on Windows
+
+1. Open the newest run in
+   [this list](https://github.com/EricBertero/phishing-email-analyzer/actions/workflows/windows-app.yml?query=branch%3Amain+event%3Apush+is%3Asuccess), download `windows-installer` at the bottom of the page and unzip it.
+2. Run `PhishingEmailAnalyzer-Setup`. The installer isn't signed yet, so Windows may warn about
+   it. Choose **More info**, then **Run anyway**.
+3. The app opens in your browser. Its icon is next to the clock, with **Open**, **Open data
+   folder** and **Quit**. To look around first, start **Phishing Email Analyzer (example data)**
+   from the Start menu.
+
+Settings, results and sign-ins are in `%LOCALAPPDATA%\Phishing Email Analyzer`. Put
+`credentials.json`, `config.yaml` and `.env` there if you use them. If something goes wrong, the
+reason is in `app.log` in the same folder.
+
+## Setup from the source code
 
 Requires Python 3.12+.
 
@@ -51,6 +65,9 @@ One-time setup:
 
 The app asks only for the `gmail.modify` scope, which lets it read mail and change
 labels. It never sends or deletes mail.
+
+Answers given on the setup screen are saved in `data/choices.json` and win over `config.yaml`.
+Delete that file to go back to what the config says.
 
 ```bash
 phish run --dry-run --once   # scan the latest emails once, change nothing in Gmail
@@ -151,10 +168,12 @@ Four free lists work without a key: phishing and scam sites from CERT Polska, mo
 from Phishing.Database, malware file hashes published by ESET and Cisco Talos, and criminal
 networks from Spamhaus DROP. A list of popular websites keeps those from being flagged by mistake. They're
 downloaded to `data/lists`, refreshed when mail is checked, and compared on your computer, so nothing about your mail is sent
-out. Turn them off with `intel.blocklists: false`. Sources and terms are in
+out. The app also keeps the list of domains
+registered in the last week from [smet.cz](https://smet.cz/) (CC BY 4.0), because most scam sites are only days old. Turn them all off with `intel.blocklists: false`. Sources and terms are in
 [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
 
-The services below are optional and free for personal use. Add the keys you have to `.env`
+The services below are optional and free for personal use. They only work when you run the code
+yourself: the installed Windows app never uses them, because their free plans don't allow it. Add the keys you have to `.env`
 (see `.env.example`), then check everything:
 
 ```bash
@@ -286,6 +305,15 @@ several VirusTotal engines or by the computer's own antivirus, a URL that is liv
 for phishing or malware, a DBL-listed sender that also fails DMARC, or a malicious
 sandbox verdict.
 Thresholds and per-signal weights can be changed in `config.yaml`.
+
+Scammers like to write as the boss. List the people in your company with their real addresses under
+`people` in `config.yaml`, and an email that uses one of those names from another address gets flagged:
+
+```yaml
+people:
+  - name: Hannah Cole
+    emails: [hannah@example.com, hannah.cole@example.org]
+```
 
 ## Privacy
 

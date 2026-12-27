@@ -18,6 +18,8 @@ from phishanalyzer.analyzers.intel import (
     UrlhausAnalyzer,
     VirusTotalAnalyzer,
 )
+from phishanalyzer.analyzers.lures import LureAnalyzer
+from phishanalyzer.analyzers.people import PeopleAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
@@ -28,16 +30,20 @@ if TYPE_CHECKING:
     from phishanalyzer.storage import Store
 
 
-def offline_analyzers() -> list[Analyzer]:
+def offline_analyzers(settings: Settings | None = None) -> list[Analyzer]:
     """Checks that need no network access or API keys."""
+    # this one needs the list of people from the settings
+    people = [PeopleAnalyzer(settings.people)] if settings and settings.people else []
     return [
         AuthAnalyzer(),
         HeaderAnalyzer(),
         SpamHeaderAnalyzer(),
         ContentAnalyzer(),
         FraudAnalyzer(),
+        LureAnalyzer(),
         UrlAnalyzer(),
         AttachmentAnalyzer(),
+        *people,
     ]
 
 
@@ -53,7 +59,7 @@ def build_analyzers(
     them the sandbox analyzer only looks up existing Hybrid Analysis reports (as in
     `scan-eml`).
     """
-    analyzers = offline_analyzers()
+    analyzers = offline_analyzers(settings)
     # a mailbox has history to compare with, a single uploaded email doesn't
     if store and provider:
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
@@ -63,8 +69,10 @@ def build_analyzers(
         analyzers.append(BlocklistAnalyzer(intel.blocklists))
     if intel.psbl:
         analyzers.append(PsblAnalyzer(intel.psbl))
-    if intel.domain_age:
-        analyzers.append(DomainAgeAnalyzer(intel.domain_age))
+    if intel.domain_age or intel.new_domains:
+        analyzers.append(
+            DomainAgeAnalyzer(intel.domain_age, intel.new_domains, lists=intel.blocklists)
+        )
     if intel.antivirus:
         analyzers.append(AntivirusAnalyzer(intel.antivirus, intel.cache))
     if intel.urlhaus:
@@ -94,6 +102,8 @@ __all__ = [
     "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
+    "LureAnalyzer",
+    "PeopleAnalyzer",
     "PsblAnalyzer",
     "RspamdAnalyzer",
     "SandboxAnalyzer",

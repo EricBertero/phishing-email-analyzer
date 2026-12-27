@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Check an email file</h1>
-    <div class="muted">Analyse a saved email (.eml). In Gmail, open the email, choose More (the three dots), then Download message.</div>
+    <div class="muted">Check a saved email (.eml). In Gmail, open the email, choose More (the three dots), then Download message.</div>
   </div>
 </div>
 
@@ -16,12 +16,12 @@
     <p><input type="file" name="file" accept=".eml,message/rfc822" required aria-label="Email file"></p>
     {% if intel_enabled %}
     <label class="check"><input type="checkbox" name="offline" value="true">
-      <span>Keep it local<br><span class="small muted">Skip threat-intel lookups. Otherwise the links, domains, sending IP and attachment hashes are checked against the configured services.</span></span></label>
+      <span>Keep it local<br><span class="small muted">Don't ask any online service. Otherwise the links, website names and file fingerprints may be looked up in the services you turned on.</span></span></label>
     {% endif %}
     <label class="check"><input type="checkbox" name="report" value="true">
-      <span>Write a report<br><span class="small muted">HTML and PDF. If an Anthropic key is configured, the AI summary receives the findings and a short redacted excerpt, never attachments.</span></span></label>
-    <p><button class="btn primary" type="submit">Analyse</button></p>
+      <span>Write a report<br><span class="small muted">A page you can save or print. If you turned on the AI summary, it gets the findings and a short part of the text with private details removed, never attachments.</span></span></label>
+    <p><button class="btn primary" type="submit">Check this email</button></p>
   </form>
-  <p class="small muted">The file itself is not kept: only the verdict, headers summary and findings are stored.</p>
+  <p class="small muted">The file itself is not kept: only the result, the sender, the subject and what was found are saved.</p>
 </section>
 {% endblock %}

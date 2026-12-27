@@ -13,14 +13,16 @@ from typing import Annotated
 
 import typer
 import yaml
+from pydantic import ValidationError
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
-from phishanalyzer import __version__
+from phishanalyzer import __version__, notify
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.cleanup import delete_everything, saved_places
-from phishanalyzer.config import Settings, load_settings
+from phishanalyzer.config import Settings
+from phishanalyzer.config import load_settings as read_settings
 from phishanalyzer.intel import Intel
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_file, parse_message
@@ -37,6 +39,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
+from phishanalyzer.web.setup import is_half_done, load_choices, was_set_up
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -149,6 +152,10 @@ def scan_eml(
         console.print(table)
 
 
+# `phish run` ends with this code when the mailbox stops accepting the saved sign-in
+SIGN_IN_AGAIN = 3
+
+
 def _setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
@@ -179,10 +186,9 @@ def _wait_for_mailbox(settings: Settings) -> MailProvider:
             provider = connect(settings)
             provider.mailbox()
             return provider
-        except AuthRequired as exc:
-            # Waiting won't fix this, the user has to sign in
-            typer.secho(str(exc), fg="red", err=True)
-            raise typer.Exit(1) from exc
+        except AuthRequired:
+            # Waiting won't fix this, the user has to sign in, so let `run` handle it
+            raise
         except ProviderError as exc:
             log.warning("Can't reach the mailbox yet: %s (trying again in %ds)", exc, delay)
         time.sleep(delay)
@@ -212,10 +218,23 @@ async def _scan_files(files: list[Path], settings: Settings, offline: bool, repo
             await reporter.aclose()
 
 
+def load_settings(config_path: Path | None) -> Settings:
+    """The settings, or a short message when something in config.yaml is wrong."""
+    try:
+        return read_settings(config_path)
+    except ValidationError as error:
+        # say where the mistake is, without printing the values
+        for mistake in error.errors(include_input=False, include_url=False):
+            place = ".".join(str(part) for part in mistake["loc"])
+            typer.echo(f"config.yaml, {place}: {mistake['msg']}", err=True)
+        raise typer.Exit(2) from None
+
+
 @app.command()
 def auth(config_path: ConfigOption = None) -> None:
     """Authorise access to your mailbox (opens a browser window)."""
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings, interactive=True)
     typer.echo(f"Authorised as {provider.account()} ({provider.name.title()})")
 
@@ -239,11 +258,31 @@ def run(
         settings.dry_run = True
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
+    load_choices(settings)
     try:
         provider = _connect(settings) if once else _wait_for_mailbox(settings)
+    except AuthRequired as exc:
+        # Nobody is signed in yet, so open the dashboard and let them do it there
+        if not dashboard:
+            typer.secho(str(exc), fg="red", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(
+            f"Open http://{settings.dashboard.host}:{settings.dashboard.port} "
+            "to connect your email."
+        )
+        if was_set_up(settings):
+            notify.not_checking()
+        _serve(settings, port=None, demo=False)
+        return
     except KeyboardInterrupt:
         typer.echo("Stopped", err=True)
         raise typer.Exit(130) from None
+    if dashboard and not once and is_half_done(settings):
+        # they signed in last time but never pressed "Start checking".
+        # This is after the wait above, so no internet at startup is already handled
+        notify.not_checking()
+        _serve(settings, port=None, demo=False)
+        return
     store = Store(settings.paths.db)
     log = logging.getLogger("phishanalyzer")
     log.info(
@@ -297,6 +336,7 @@ def run(
                             upload_analyzers=build_analyzers(settings, intel),
                             reporter=reporter,
                             scanner=scanner,
+                            watching=True,
                         )
                     )
                     serve = _dashboard_runner(web, settings)
@@ -314,7 +354,7 @@ def run(
         asyncio.run(main())
     except AuthRequired as exc:
         typer.secho(str(exc), fg="red", err=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(SIGN_IN_AGAIN) from exc
     except KeyboardInterrupt:
         log.info("Stopped")
 
@@ -405,13 +445,21 @@ def serve(
     ] = False,
 ) -> None:
     """Serve the web dashboard only (use `phish run` to also watch the inbox)."""
-    import tempfile
-
-    from phishanalyzer.web.app import Services, create_app
-
     _setup_logging()
     settings = load_settings(config_path)
     _require_loopback(settings.dashboard.host)
+    if not demo:
+        load_choices(settings)
+    _serve(settings, port, demo)
+
+
+def _serve(settings: Settings, port: int | None, demo: bool) -> None:
+    """Run the dashboard. Without a signed-in mailbox it also shows the setup screen."""
+    import tempfile
+
+    from phishanalyzer.web.app import Services, create_app
+    from phishanalyzer.web.setup import MailboxSetup
+
     log = logging.getLogger("phishanalyzer")
     if demo:
         from phishanalyzer.web.demo import seed_sync
@@ -431,13 +479,27 @@ def serve(
         intel = Intel(settings, cache=store.intel_cache())
         reporter = Reporter(settings, store, Summarizer(settings))
         scanner = None
+        setup = None
+
+        def make_scanner(provider: MailProvider) -> Scanner:
+            # same pieces `phish run` uses to watch a mailbox
+            analyzers = build_analyzers(settings, intel, store, provider.mailbox())
+            return Scanner(settings, provider, store, analyzers, reporter)
+
         if not demo:
+            setup = MailboxSetup(settings, make_scanner)
             try:
                 provider = connect(settings)
-                analyzers = build_analyzers(settings, intel, store, provider.mailbox())
-                scanner = Scanner(settings, provider, store, analyzers, reporter)
+                if is_half_done(settings):
+                    setup.resume(provider)
+                else:
+                    # `serve` only shows results here, `phish run` is what watches
+                    scanner, setup = make_scanner(provider), None
+            except AuthRequired as exc:
+                log.info("No mailbox connected yet: %s", exc)
             except ProviderError as exc:
                 log.info("Re-analysing from the dashboard is disabled: %s", exc)
+                setup = None
         web = create_app(
             Services(
                 settings,
@@ -445,6 +507,7 @@ def serve(
                 upload_analyzers=build_analyzers(settings, intel),
                 reporter=reporter,
                 scanner=scanner,
+                setup=setup,
             )
         )
         log.info(
@@ -473,6 +536,7 @@ def report_command(
     """Re-analyse one message and (re)write its report, whatever its level."""
     _setup_logging()
     settings = load_settings(config_path)
+    load_choices(settings)
     provider = _connect(settings)
     store = Store(settings.paths.db)
 
@@ -664,6 +728,13 @@ def doctor(config_path: ConfigOption = None) -> None:
             await intel.aclose()
 
     enabled, results = asyncio.run(main())
+    if ignored := settings.ignored_keys():
+        typer.echo(
+            "Off in the installed app, their free plans are for personal use only: "
+            + ", ".join(ignored)
+        )
+    if not enabled and ignored:
+        return
     if not enabled:
         typer.echo("No threat-intel services configured. Add API keys to .env (see .env.example).")
         return

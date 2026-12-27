@@ -19,8 +19,9 @@ from fastapi.templating import Jinja2Templates
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
-from phishanalyzer.config import Settings
+from phishanalyzer.config import MailboxKind, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
+from phishanalyzer.intel.credits import CREDITS
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -36,6 +37,7 @@ from phishanalyzer.web.security import (
     csrf_ok,
     new_csrf_token,
 )
+from phishanalyzer.web.setup import MailboxSetup
 
 log = logging.getLogger(__name__)
 
@@ -50,16 +52,19 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
+    "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
+    "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
-    "approved": ("ok", "Approved. `phish run` uploads it within one poll interval."),
+    "uploads-off": ("info", "Attachment scanning is turned off, so nothing can be sent."),
+    "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
     "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
-    "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
-    "no-mailbox": ("error", "Not connected to a mailbox. Start the dashboard with `phish run`."),
+    "auth": ("error", "We lost access to your mailbox. Close the app, open it and sign in again."),
+    "no-mailbox": ("error", "This email's mailbox isn't connected right now."),
     "no-raw": ("error", "Uploaded files are not kept, so they can't be re-analysed."),
     "bad-csrf": ("error", "The form expired. Reload the page and try again."),
 }
@@ -82,6 +87,10 @@ class Services:
     # Present when the dashboard runs inside `phish run` (or `serve` with mailbox access).
     scanner: Scanner | None = None
     csrf_token: str = ""
+    # Present when nobody is signed in yet, so the dashboard can do the sign-in
+    setup: MailboxSetup | None = None
+    # True only while something is really checking new mail
+    watching: bool = False
 
     def __post_init__(self) -> None:
         self.csrf_token = self.csrf_token or new_csrf_token()
@@ -143,6 +152,12 @@ def create_app(services: Services) -> FastAPI:
         levels=[lv.value for lv in Level],
     )
     store = services.store
+    if services.setup is not None:
+        # if watching stops, forget the scanner so the pages stop saying "Watching"
+        def stopped() -> None:
+            services.scanner, services.watching = None, False
+
+        services.setup.on_stopped = stopped
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
@@ -162,6 +177,10 @@ def create_app(services: Services) -> FastAPI:
     def back(path: str, notice: str) -> RedirectResponse:
         return RedirectResponse(f"{path}?{urlencode({'notice': notice})}", status_code=303)
 
+    def upload_mode() -> str:
+        # the installed app has no scanner, so it must not offer to send a file
+        return "never" if is_installed_app() else services.settings.sandbox_upload.value
+
     def check_csrf(token: str | None) -> bool:
         return csrf_ok(services.csrf_token, token)
 
@@ -171,14 +190,55 @@ def create_app(services: Services) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
+        # A brand new install has nothing to show, so start with the setup screen
+        first_run = services.setup is not None and services.scanner is None
+        if first_run and store.search(None, None, offset=0, limit=1)[1] == 0:
+            return RedirectResponse("/setup", status_code=303)
         return page(
             request,
             "home.html",
             nav="home",
             h=build_home(store),
+            # Show a way back to setup if the mailbox isn't connected
+            needs_setup=first_run,
+            watching=services.watching,
             # Only ask about the scanner when scanning is turned on
-            scan_allowed=services.settings.sandbox_upload.value != "never",
+            scan_allowed=upload_mode() != "never",
         )
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def setup_page(request: Request):
+        # Nothing to set up if the app already started with a mailbox
+        if services.setup is None:
+            return RedirectResponse("/", status_code=303)
+        return page(request, "setup.html", nav="home", setup=services.setup)
+
+    @app.post("/setup/sign-in")
+    def setup_sign_in(mailbox: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back("/setup", "bad-csrf")
+        if services.setup is None or mailbox not in [kind.value for kind in MailboxKind]:
+            raise HTTPException(400, "Unknown mailbox")
+        services.setup.sign_in(MailboxKind(mailbox))
+        return RedirectResponse("/setup", status_code=303)
+
+    @app.post("/setup/start")
+    async def setup_start(
+        dangerous: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None
+    ):
+        if not check_csrf(csrf):
+            return back("/setup", "bad-csrf")
+        if services.setup is None:
+            raise HTTPException(400, "Nothing to set up")
+        try:
+            scanner = await services.setup.start_watching(quarantine=dangerous == "move")
+        except (ProviderError, OSError):
+            log.exception("Could not start watching")
+            return back("/setup", "mailbox")
+        if scanner is None:
+            return RedirectResponse("/setup", status_code=303)
+        services.scanner, services.watching = scanner, True
+        return back("/", "watching")
 
     @app.get("/emails", response_class=HTMLResponse)
     def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
@@ -236,12 +296,13 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
-            scan_allowed=services.settings.sandbox_upload.value != "never",
+            scan_allowed=upload_mode() != "never",
             scored=scored,
             other=other,
             report=store.get_report(row.provider, row.provider_id),
             jobs=store.jobs_for_message(row.provider, row.provider_id),
             can_rescan=services.scanner is not None and row.provider == services.scanner.mailbox,
+            can_restore=can_restore(row),
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
@@ -280,6 +341,48 @@ def create_app(services: Services) -> FastAPI:
             return "mailbox"
         return "reported" if write_report else "rescanned"
 
+    def can_restore(row) -> bool:
+        # only emails we really moved, in the mailbox we're connected to now
+        scanner = services.scanner
+        return bool(
+            scanner
+            and row.provider == scanner.mailbox
+            and row.quarantined
+            and not row.restored
+            and not services.settings.dry_run
+        )
+
+    @app.post("/emails/{row_id}/restore")
+    async def restore(row_id: int, csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back(f"/emails/{row_id}", "bad-csrf")
+        row = store.get_row_by_id(row_id)
+        if row is None:
+            raise HTTPException(404, "No such email")
+        scanner = services.scanner
+        if scanner is None:
+            return back(f"/emails/{row_id}", "no-mailbox")
+        # one move at a time, so the checker can't move it out while we bring it back
+        async with scanner.moving:
+            # read it again, another click may have finished while we waited
+            row = store.get_row_by_id(row_id)
+            # a second click after it worked is not an error
+            if row.restored:
+                return back(f"/emails/{row_id}", "restored")
+            if not can_restore(row):
+                return back(f"/emails/{row_id}", "no-mailbox")
+            try:
+                await asyncio.to_thread(scanner.provider.restore, row.provider_id)
+            except MessageGone:
+                return back(f"/emails/{row_id}", "gone")
+            except AuthRequired:
+                return back(f"/emails/{row_id}", "auth")
+            except ProviderError:
+                return back(f"/emails/{row_id}", "mailbox")
+            # only mark it once it really moved, so a failure keeps the button
+            store.mark_restored(row_id)
+        return back(f"/emails/{row_id}", "restored")
+
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):
         if not check_csrf(csrf):
@@ -291,6 +394,11 @@ def create_app(services: Services) -> FastAPI:
         if not check_csrf(csrf):
             return back(f"/emails/{row_id}", "bad-csrf")
         return back(f"/emails/{row_id}", await _reanalyse(row_id, write_report=True))
+
+    @app.get("/lists", response_class=HTMLResponse)
+    def lists(request: Request):
+        # the credits and licenses of the lists have to be readable inside the app
+        return page(request, "lists.html", nav="lists", credits=CREDITS)
 
     @app.get("/sandbox", response_class=HTMLResponse)
     def sandbox(request: Request, show: str = "open"):
@@ -308,7 +416,8 @@ def create_app(services: Services) -> FastAPI:
             jobs=list(reversed(jobs)),
             rows=rows,
             show=show,
-            upload_mode=services.settings.sandbox_upload.value,
+            upload_mode=upload_mode(),
+            installed_app=is_installed_app(),
         )
 
     @app.post("/sandbox/decide")
@@ -323,6 +432,9 @@ def create_app(services: Services) -> FastAPI:
             return back(target, "bad-csrf")
         if action not in ("approve", "reject"):
             raise HTTPException(400, "Unknown action")
+        # hiding the button isn't enough, an old open page could still send this
+        if action == "approve" and upload_mode() == "never":
+            return back(target, "uploads-off")
         count = store.decide_jobs(action == "approve", None if job_id is None else [job_id])
         if count == 0:
             return back(target, "none")
@@ -334,7 +446,8 @@ def create_app(services: Services) -> FastAPI:
             request,
             "upload.html",
             nav="upload",
-            intel_enabled=len(services.upload_analyzers) > len(offline_analyzers()),
+            intel_enabled=len(services.upload_analyzers)
+            > len(offline_analyzers(services.settings)),
             error=None,
         )
 
@@ -363,7 +476,7 @@ def create_app(services: Services) -> FastAPI:
         known = {"from", "to", "subject", "date", "message-id", "received"}
         if not any(name.lower() in known for name, _ in email.headers):
             return fail("That doesn't look like an email (.eml) file.")
-        analyzers = offline_analyzers() if offline else services.upload_analyzers
+        analyzers = offline_analyzers(services.settings) if offline else services.upload_analyzers
         verdict = await analyze_email(email, services.settings, analyzers)
         # A local check leaves out the online ones, so it can't clear an earlier warning
         row = store.save_result("upload", email, verdict, incomplete=offline)

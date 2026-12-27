@@ -22,9 +22,11 @@ dependencies = [
     "msal>=1.31",
     "msal-extensions>=1.2",
     "pillow>=11",
+    "portalocker>=2.7",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pypdf>=5",
+    "pystray>=0.19; sys_platform == 'win32'",
     "python-multipart>=0.0.9",
     "pyyaml>=6.0",
     "requests>=2.32",
@@ -44,6 +46,10 @@ dev = [
     "respx>=0.21",
     "ruff>=0.7",
 ]
+# `pyinstaller packaging/windows.spec`: builds the Windows program
+windows = [
+    "pyinstaller>=6.10",
+]
 # `python scripts/record_demo.py`: records the website walkthrough video
 demo = [
     "imageio-ffmpeg>=0.5",
@@ -52,6 +58,9 @@ demo = [
 
 [project.scripts]
 phish = "phishanalyzer.cli:app"
+
+[project.gui-scripts]
+phish-app = "phishanalyzer.desktop:main"
 
 [tool.hatch.version]
 path = "src/phishanalyzer/__init__.py"

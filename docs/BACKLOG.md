@@ -42,23 +42,28 @@ Made by Eric on 2026-12-27.
 | 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | done |
 | 29 | Second phishing list | Phishing.Database is checked on the computer after popular and shared sites are filtered out, following the rules in THREAT_INTEL.md. A normal Google Sites link isn't flagged. | Threat intel | done |
 | 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | Threat intel | done |
-| 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
+| 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | done |
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | done |
 | 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
 | 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | done |
-| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
+| 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | done |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory. The app uploads nothing. The EICAR test file is flagged. | Threat intel | done |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
-| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
+| 104 | More free hosts | Listed names on 23 more hosts, such as mooo.com and short.gy, are flagged. Popular names on them aren't. | Threat intel | done |
+| 103 | Credits for the lists inside the app | A page linked from every screen names each list, who made it and its license, with the full text where the license asks for it. | Threat intel | done |
+| 102 | Listed phishing sites on free hosting | A listed name on Weebly, GoDaddy, GitBook and similar hosts is flagged, and other names on them aren't. | Threat intel | done |
+| 101 | New domains without asking anyone | A list of domains registered in the last week is kept on the computer. A sender or link domain on it adds points, and a missing day makes the verdict partial. | Threat intel | done |
+| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The latest try, on 100 emails written by someone who hasn't seen the checks, caught 27 of 50 and flagged 1 of 50 (7 of 50 were caught before the scam story checks). When the sender is already known it's 19 of 50. Items 4 and 30 help with the rest. | Detection | todo |
 | 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | done |
-| 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
+| 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | done |
 | 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
 | 47 | Brand names that are also normal words | A newsletter called "The Weekly Ledger" isn't treated as the company Ledger. | Detection | done |
 | 201 | Check attachments that have no file name | A program, script or web page sent without a file name gets the same checks as a named one. Pictures and meeting invites inside a message stay out. | Detection | done |
 | 202 | Show the real reason for a scam warning | The saved evidence keeps the site the reader would sign in to, however many decoy links there are, and shows the whole amount asked for. | Detection | todo |
-| 203 | Bank detail scams in German | An email in German asking to pay to a new account gets flagged. | Detection | todo |
+| 203 | Bank detail scams in German | An email in German asking to pay to a new account gets flagged. | Detection | done |
+| 204 | Scams in more languages | The scam story checks also work in Portuguese, Dutch, Chinese and other common languages. Today only account threats are known in those. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
@@ -70,10 +75,10 @@ Made by Eric on 2026-12-27.
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | Engineering | todo |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
 | 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
-| 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | todo |
+| 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | done |
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |
-| 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
+| 15 | Versioned database updates | Databases from every older version open without losing anything, and a failed upgrade changes nothing. An older app refuses a newer database instead of damaging it. | Engineering | done |
 | 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
 | 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |
 | 41 | Email page in plain words | Opening an email shows one of three verdicts, what to do and what gave it away, with no technical words outside the details. | Design | done |
@@ -84,8 +89,9 @@ Made by Eric on 2026-12-27.
 
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
-| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | todo |
-| 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | Engineering | todo |
+| 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | done |
+| 26 | Signed installer with updates | The installer is signed, so Windows doesn't warn about it, and the app updates itself. macOS follows. Signing needs a certificate from Eric. | Engineering | needs Eric |
+| 508 | Windows installer | An installer that needs no Python or admin password. The app starts with Windows, has an icon next to the clock, and keeps its data in the user's own folder. Every build is installed and tried on a real Windows machine. | Engineering | done |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
 | 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
 | 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |
@@ -96,7 +102,8 @@ Made by Eric on 2026-12-27.
 | 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | done |
 | 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | done |
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
-| 506 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
+| 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
+| 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts. Today they're black squares. The web page and the HTML report are fine. | Engineering | todo |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |

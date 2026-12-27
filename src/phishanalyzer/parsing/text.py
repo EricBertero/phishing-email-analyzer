@@ -15,7 +15,7 @@ from phishanalyzer.models import Email
 from phishanalyzer.parsing.urls import html_to_text
 
 # Longest text that gets checked. The start and the end are kept when it's longer.
-MAX_CHARS = 200_000
+MAX_CHARS = 100_000
 
 
 def normalise(text: str) -> str:

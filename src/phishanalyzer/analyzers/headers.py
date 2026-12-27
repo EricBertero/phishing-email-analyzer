@@ -21,6 +21,7 @@ from phishanalyzer.domains import (
     sender_domain,
 )
 from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.parsing.text import normalise
 
 # TLDs that are cheap/free and dominate phishing statistics (Spamhaus, Interisle reports).
 SUSPICIOUS_TLDS = {
@@ -57,8 +58,22 @@ def tricky_letters(host: str) -> bool:
 
 def _brand_in(display: str, brand: str) -> bool:
     # Whole-word match, treating punctuation as separators: "Your-Costco Gift" -> costco.
-    normalised = " " + re.sub(r"[^a-z0-9]+", " ", display.lower()) + " "
-    return f" {brand} " in normalised
+    # Accents are dropped too, so "Société Générale" is found.
+    words = " " + re.sub(r"[^a-z0-9]+", " ", normalise(display).lower()) + " "
+    return f" {_brand_words(brand)} " in words
+
+
+@cache
+def _brand_words(brand: str) -> str:
+    # the brand names never change, so clean each one only once
+    return re.sub(r"[^a-z0-9]+", " ", normalise(brand).lower()).strip()
+
+
+def brand_named(display: str | None, brands: dict[str, frozenset[str]]) -> str | None:
+    """The known company a sender's name claims to be, if any."""
+    if not display:
+        return None
+    return next((b for b in brands if _brand_in(display, b) and _means_company(display, b)), None)
 
 
 # Some companies have an everyday word as their name. In these phrases it's just the word, like a
@@ -276,7 +291,7 @@ class HeaderAnalyzer:
         for brand, official in self.brands.items():
             for real in official:
                 real_label = domain_label(real) or ""
-                if len(real_label) < 5 or label == real_label:
+                if len(real_label) < 5 or label == real_label or real_label in _PLAIN_LABELS:
                     continue
                 if levenshtein(label, real_label) <= (1 if len(real_label) < 8 else 2):
                     return brand  # paypa1, rnicrosoft, amazom
@@ -284,6 +299,13 @@ class HeaderAnalyzer:
                     return brand  # paypal-secure, microsoftsupport
         return None
 
+
+# Real domains whose name is also a place, a surname or a common word. Plenty of honest domains look
+# like these, so only the sender's name can give the fake ones away.
+_PLAIN_LABELS = {
+    "canada", "norton", "stripe", "interac", "telekom", "elster", "correos", "tangerine",
+    "santander", "desjardins", "service", "notifications", "endesa",
+}  # fmt: skip
 
 # Words phishers glue onto a brand name; used so `paypalsecure` matches but `pineapple` doesn't.
 _BAIT_WORDS = {
