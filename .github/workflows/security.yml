@@ -41,6 +41,8 @@ jobs:
       - run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
   codeql:
+    # CodeQL is free only on public repos, so skip this job when the repo is private
+    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # CodeQL needs this to save its results in the Security tab
