@@ -43,7 +43,7 @@
 </nav>
 {% endif %}
 {% else %}
-<p class="empty">{% if q or show %}No emails match this.{% else %}Nothing checked yet. You can <a href="/upload">check a saved email file</a>.{% endif %}</p>
+<p class="empty">{% if total %}This page is empty. <a href="{{ link(p=1) }}">Go to the first page</a>{% elif q or show %}No emails match this.{% else %}Nothing checked yet. You can <a href="/upload">check a saved email file</a>.{% endif %}</p>
 {% endif %}
 </div>
 {% endblock %}

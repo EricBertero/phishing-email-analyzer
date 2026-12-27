@@ -47,7 +47,9 @@ class Home:
     careful: list[Item]  # emails to be careful with, newest first
     unchecked: list[Item]  # emails we couldn't fully check, newest first
     counts: dict[str, int]  # how many emails got each verdict
-    checked: int  # how many emails were looked at in total
+    checked: int  # how many emails came in during the last 14 days
+    older: bool  # True if we have any saved email at all
+    has_scans: bool  # True if there is any attachment scan to look at
 
     @property
     def needs_look(self) -> int:
@@ -87,5 +89,7 @@ def build_home(store: Store, now: datetime | None = None) -> Home:
         careful=groups["careful"][:MAX_SHOWN],  # same here
         unchecked=groups["unchecked"][:MAX_SHOWN],  # and here
         counts=counts,  # the full counts, even the ones not shown
-        checked=sum(counts.values()),  # everything that was looked at
+        checked=sum(counts.values()),  # everything that came in
+        older=store.search(None, None, offset=0, limit=1)[1] > 0,  # any email, however old
+        has_scans=bool(store.jobs(limit=1)),  # is there at least one scan
     )

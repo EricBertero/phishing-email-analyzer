@@ -181,7 +181,9 @@ def create_app(services: Services) -> FastAPI:
     def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
         # Anything that isn't a known verdict means "show all"
         show = show if show in SHOW_KINDS else ""
-        p = max(1, p)
+        # Keep huge numbers and very long searches from crashing the database
+        p = min(max(1, p), 100_000)
+        q = q[:200] if q else q
         start = (p - 1) * PAGE_SIZE
         if show:
             # The verdict depends on the findings, so read every match and filter here

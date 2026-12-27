@@ -15,6 +15,9 @@
   {% if h.needs_look %}
   <h1>{{ h.needs_look }} {{ "email needs" if h.needs_look == 1 else "emails need" }} a look</h1>
   <p class="muted">These came in over the last 14 days.</p>
+  {% elif not h.checked and h.older %}
+  <h1>Nothing new to look at</h1>
+  <p class="muted">No email was checked in the last 14 days. <a href="/emails">See older emails</a></p>
   {% elif h.checked %}
   <h1>Nothing needs a look</h1>
   <p class="muted">We found nothing serious in the last 14 days. No check is perfect, so call before you pay or share a password.</p>
@@ -37,7 +40,8 @@
   <div class="group-head">
     <h2 id="group-{{ kind }}">{{ heading }}</h2>
     {# Link to the rest when there are more than we show #}
-    {% if h.counts[kind] > items | length %}<a href="/emails?show={{ kind }}">See all {{ h.counts[kind] }}</a>{% endif %}
+    {# No number here, because that list also holds emails older than 14 days #}
+    {% if h.counts[kind] > items | length %}<a href="/emails?show={{ kind }}">See all</a>{% endif %}
   </div>
   <ul class="card mail-list">
     {% for item in items %}{{ email_item(item, action=True) }}{% endfor %}
@@ -48,9 +52,10 @@
 
 {# A short count of everything, including the emails that looked fine #}
 {% if h.checked %}
-<p class="home-foot muted">In the last 14 days: {{ h.checked }} {{ "email" if h.checked == 1 else "emails" }} checked,
+<p class="home-foot muted">In the last 14 days: {{ h.checked }} {{ "email" if h.checked == 1 else "emails" }} came in,
   {{ h.counts.fine }} looked fine, {{ h.counts.careful }} to be careful with, {{ h.counts.danger }} dangerous{% if h.counts.unchecked %}, {{ h.counts.unchecked }} not checked{% endif %}.
-  <a href="/emails">See all emails</a></p>
+  <a href="/emails">See all emails</a>
+  {% if h.has_scans %} &middot; <a href="/sandbox">Attachment scans</a>{% endif %}</p>
 {% endif %}
 </div>
 {% endblock %}

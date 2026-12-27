@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FIXTURES, build_eml
@@ -11,7 +12,7 @@ from phishanalyzer.models import Level
 from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
-from phishanalyzer.storage import JobStatus, Store
+from phishanalyzer.storage import JobStatus, ScannedEmail, Store
 from phishanalyzer.web.app import Services, create_app
 from phishanalyzer.web.security import host_of, is_loopback
 
@@ -98,6 +99,32 @@ def test_home_points_to_files_waiting_for_an_answer(env):
     env.settings.sandbox_upload = "ask"
     env.services.settings = env.settings.model_validate(env.settings.model_dump())
     assert 'href="/sandbox"' in env.client.get("/").text
+
+
+def test_home_with_only_old_email_does_not_say_nothing_was_checked(env):
+    env.store.save_result("gmail", _email("old", "Hello"), _verdict(Level.CLEAN))
+    # Move the email to a month ago
+    with Session(env.store.engine) as s:
+        row = s.get(ScannedEmail, 1)
+        row.scanned_at = datetime.now(UTC) - timedelta(days=30)
+        s.add(row)
+        s.commit()
+    html = env.client.get("/").text
+    assert "Nothing new to look at" in html and "No email checked yet" not in html
+
+
+def test_silly_page_numbers_and_searches_do_not_crash(env):
+    env.store.save_result("gmail", _email("m1", "Hello"), _verdict(Level.CLEAN))
+    assert env.client.get("/emails?p=999999999999999999999").status_code == 200
+    assert env.client.get("/emails?q=" + "a" * 60000).status_code == 200
+    assert "This page is empty" in env.client.get("/emails?p=999").text
+
+
+def test_stylesheet_braces_are_balanced(env):
+    # A lost brace silently turns off every style after it, like all the phone styles
+    css = env.client.get("/static/dashboard.css").text
+    assert css.count("{") == css.count("}")
+    assert "\n@media (max-width: 640px) {" in css
 
 
 def test_email_list_filters_search_and_detail(env):

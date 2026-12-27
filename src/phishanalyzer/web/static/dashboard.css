@@ -251,7 +251,9 @@ label.check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0;
   *, *::before, *::after { transition: none !important; }
 }
 @media (forced-colors: active) {
-  .level::before, .swatch, @media (max-width: 640px) {
+  mark { forced-color-adjust: none; }
+}
+@media (max-width: 640px) {
   main { padding-top: 28px; }
   h1 { font-size: 28px; }
   .verdict { padding: 24px; }
