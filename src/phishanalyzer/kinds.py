@@ -30,6 +30,7 @@ _PHISHING = (
     "auth.dmarc_fail",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
+    "reputation.microsoft_phishing",
     "urls.imitates_brand",
     "urls.ip_address",
     "urls.knows_reader",
