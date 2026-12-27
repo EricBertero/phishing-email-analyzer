@@ -55,6 +55,7 @@ NOTICES = {
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
+    "uploads-off": ("info", "Attachment scanning is turned off, so nothing can be sent."),
     "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
@@ -420,6 +421,9 @@ def create_app(services: Services) -> FastAPI:
             return back(target, "bad-csrf")
         if action not in ("approve", "reject"):
             raise HTTPException(400, "Unknown action")
+        # hiding the button isn't enough, an old open page could still send this
+        if action == "approve" and services.settings.sandbox_upload.value == "never":
+            return back(target, "uploads-off")
         count = store.decide_jobs(action == "approve", None if job_id is None else [job_id])
         if count == 0:
             return back(target, "none")
