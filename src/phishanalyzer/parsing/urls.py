@@ -12,7 +12,8 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, Tag
 
 from phishanalyzer.domains import browser_url, drop_invisible, hostname_of_url, split_url
-from phishanalyzer.models import Url
+from phishanalyzer.models import Email, Url
+from phishanalyzer.parsing.wrappers import MAX_LINK, is_wrapper, look_inside, unwrap
 
 # Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
 _URL_RE = re.compile(r"((?:https?|ftp)://[^\s/$.?#].[^\s<>\"'\]\[]*|www\.[^\s<>\"'\]\[]+)", re.I)
@@ -192,6 +193,45 @@ def images_in_html(html: str) -> list[bytes]:
     return images
 
 
+# An email gets at most this many extra links from inside its links
+MAX_HIDDEN = 1_000
+# and this many characters of links are searched, a normal newsletter has far less than that
+MAX_SEARCHED = 2_000_000
+
+
+def add_hidden_urls(email: Email) -> None:
+    """Add the links written inside other links, so that every link check sees them too."""
+    known = {u.url for u in email.urls}
+    hidden: list[Url] = []
+    searched = 0
+    # the link as it was in the email can hold more than the one we took out of it
+    outer = [(u.wrapped, hostname_of_url(u.url)) for u in email.urls if u.wrapped]
+    outer += [(u.url, None) for u in email.urls if u.source != "form"]
+    for link, taken_out in outer:
+        searched += min(len(link), MAX_LINK)
+        if searched > MAX_SEARCHED or len(hidden) >= MAX_HIDDEN:
+            email.links_skipped = True
+            break
+        links, skipped = look_inside(link)
+        email.links_skipped |= skipped
+        for inside in links:
+            if inside not in known and hostname_of_url(inside) != taken_out:
+                known.add(inside)
+                hidden.append(Url(url=inside, source="inside"))
+    email.urls += hidden
+
+
+def _unwrap(url: Url) -> None:
+    """Swap a link that a security product rewrote for the original one."""
+    original = unwrap(url.url)
+    if original == url.url:
+        return
+    url.url, url.wrapped = original, url.url
+    # A pasted link shows the rewritten address as its text, which is no lie about where it goes
+    if is_wrapper(hostname_of_url((url.display_text or "").strip())):
+        url.display_text = original
+
+
 def extract_urls(text: str, html: str) -> list[Url]:
     """All URLs in the email, de-duplicated; the richest occurrence of each URL wins.
 
@@ -199,6 +239,7 @@ def extract_urls(text: str, html: str) -> list[Url]:
     """
     seen: dict[str, Url] = {}
     for url in [*urls_from_html(html), *urls_from_text(text)]:
+        _unwrap(url)
         key = url.url if url.source != "form" else f"form:{url.url}"
         first = seen.setdefault(key, url)
         # the same link can come back with other words on it, and those need a check too
