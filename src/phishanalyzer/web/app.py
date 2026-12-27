@@ -38,7 +38,7 @@ from phishanalyzer.web.security import (
     new_csrf_token,
 )
 from phishanalyzer.web.sender_checks import sender_checks
-from phishanalyzer.web.setup import MailboxSetup
+from phishanalyzer.web.setup import MailboxSetup, save_choices
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +54,8 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
+    "saved": ("ok", "Saved."),
+    "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
@@ -240,6 +242,43 @@ def create_app(services: Services) -> FastAPI:
             return RedirectResponse("/setup", status_code=303)
         services.scanner, services.watching = scanner, True
         return back("/", "watching")
+
+    def setting_up() -> bool:
+        # saving settings halfway through setup would skip the "Start checking" step
+        return services.setup is not None and services.setup.state != "watching"
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        return page(
+            request,
+            "settings.html",
+            nav="settings",
+            quarantine=services.settings.quarantine_critical,
+            watching=services.watching,
+        )
+
+    @app.post("/settings")
+    def settings_save(
+        dangerous: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None
+    ):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if dangerous not in ("move", "label"):
+            raise HTTPException(400, "Unknown choice")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        before = services.settings.quarantine_critical
+        # the checker reads this same object, so it takes effect right away
+        services.settings.quarantine_critical = dangerous == "move"
+        try:
+            save_choices(services.settings)
+        except OSError:
+            # don't pretend it changed if it would be forgotten at the next start
+            services.settings.quarantine_critical = before
+            return back("/settings", "not-saved")
+        return back("/settings", "saved")
 
     @app.get("/emails", response_class=HTMLResponse)
     def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
