@@ -68,7 +68,8 @@ _REPORTED = any_of(
     r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
     # "other scams ask you to pay in bitcoin"
-    r"\bscams?\b(?: \w+){0,6} (?:ask|asks|asking|tell|tells|want|wants|say|says) "
+    r"\bscams?\b(?: (?!(?:we|i|our|us)\b)\w+){0,6} (?:ask|asks|asking|tell|tells|want|wants|say"
+    r"|says) "
     r"(?:you|people|staff)\b",
     r"\bif (?:you|anyone|someone|somebody) (?:ever )?(?:receives?|gets?|sees?|asks?|says?)\b",
     r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
@@ -88,7 +89,7 @@ _SPEECH = any_of(
     r"\b(?:things|messages?|emails?|texts?|lines|phrases|something|subjects?) (?:like|such as)\W*$",
     r"\b(?:typical|real|common) (?:\w+ )?(?:line|example|version|subject)s? (?:reads?|says?"
     r"|is)\W*$",
-    r"\bforwarded (?:us|me) this(?: one)?\W*$",
+    r"\b(?:reader|subscriber) forwarded (?:us|me) this(?: one)?\W*$",
     r"\b(?:des messages comme|mensajes como|messaggi come|nachrichten wie)\W*$",
 )
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
@@ -152,12 +153,15 @@ _BANK_CHANGE = any_of(
     r"\b(?:old|previous|former|usual) (?:bank |banking )?(?:account|details|iban)\b",
     # German
     r"\b(?:neue|geanderte|aktualisierte)[nrs]? (?:bankverbindung|bankdaten|iban|kontodaten"
-    r"|kontoverbindung|konto)\b(?! in der buchhaltung)",
+    r"|kontoverbindung)\b",
+    # a new account in the books isn't a bank account
+    r"\b(?:neue|geanderte|aktualisierte)[nrs]? konto\b(?! in der buchhaltung angelegt)",
     r"\b(?:bankverbindung|bankdaten|iban|kontodaten|kontoverbindung)\b[^.?!\n]{0,40}"
     r"\b(?:geandert|gewechselt|aktualisiert)\b",
     r"\b(?:wir haben|ich habe)\b[^.?!\n]{0,30}\b(?:bank|konto|iban) gewechselt\b",
-    r"\b(?:compte|cuenta|conto) (?:de (?:notre|nuestra|la)|della(?: nostra)?) "
+    r"\b(?:compte|cuenta|conto) (?:de (?:notre|nuestra)|della nostra) "
     r"(?:filiale|societe|empresa|filial|consociata|societa)\b",
+    r"\b(?:compte|cuenta|conto) (?:de la|della) (?:filiale|filial|consociata)\b",
     # Italian
     r"\b(?:iban|coordinate bancarie|dati bancari|conto(?: corrente)?) (?:e|sono) "
     r"(?:stat[oaei] )?(?:cambiat|modificat|aggiornat)[oaei]\b",
@@ -169,8 +173,8 @@ _BANK_CHANGE = any_of(
     r"\b(?:coordonnees bancaires|rib|iban) (?:ont|a) (?:ete )?"
     r"(?:change|modifiee?s?|mise?s? a jour)\b",
     r"\b(?:nous avons|j'ai) (?:recemment )?change de (?:banque|compte|rib)\b",
-    r"\bnouve(?:au|l|lles) (?:rib|iban|compte(?: bancaire)?|coordonnees bancaires)\b"
-    r"(?! (?:\d|comptable|client|utilisateur|en ligne))",
+    r"\bnouve(?:au|l|lles) (?:rib|iban|compte bancaire|coordonnees bancaires)\b",
+    r"\bnouveau compte\b(?! (?:comptable|client|utilisateur|en ligne|\d{1,5} dans votre plan)\b)",
     r"\bchangement (?:de |du )?(?:rib|iban|banque|compte|coordonnees bancaires)\b",
     # Spanish
     r"\b(?:hemos|he) cambiado (?:de |la |el |nuestra )?(?:banco|cuenta|entidad|iban)\b",
@@ -215,7 +219,7 @@ _CODES = any_of(
     r"\b(?:envi|mand)\w{1,6} (?:\w+ ){0,3}codigos?\b", r"\brasca\w{0,3}\b",
 )  # fmt: skip
 _PAY_BACK = any_of(
-    r"\breimburse you\b", r"\b(?:expense|pay) it back\b", r"\bfront and back\b",
+    r"\breimburse you\b", r"\bphotos? of (?:the )?(?:front and )?back\b",
     r"\bpay you back\b",
     r"\b(?:you're|you are|get you) (?:paid back|reimbursed)\b",
     r"\bvous? rembourse\w*\b", r"\bti rimbors\w+\b", r"\bte (?:devuelvo|devolvere|reembols\w+)\b",
@@ -267,7 +271,7 @@ _NO_CALLS = any_of(
     r"\b(?:can't|cannot|can not|unable to) "
     r"(?:talk|speak|(?:take|receive|answer) (?:\w+ )?calls?)\b",
     r"\b(?:email only|no calls|only (?:by|via|through) email)\b",
-    r"\b(?:don't|do not) (?:try to )?(?:call|ring|phone)\b(?! (?:it|them|that|this|the))",
+    r"\b(?:don't|do not) (?:try to )?(?:call|ring|phone)\b(?! it\b)",
     r"\b(?:nicht (?:telefonieren|ans telefon|anrufen)|nur per (?:e-?mail|mail))\b",
     r"\bnon posso (?:parlare|rispondere|telefonare)\b",
     r"\bpeux pas (?:parler|telephoner|repondre|prendre d'appels?)\b",
@@ -279,7 +283,7 @@ _SKIP_STEPS = any_of(
     r"(?:paperwork|invoice|po|purchase order|approval|documents?) (?:later|after\w*)\b",
     r"\b(?:skip|bypass|without) (?:the )?(?:usual |normal )?(?:approvals?|process|sign-?off"
     r"|checks)\b",
-    r"\bno need to (?:check|confirm|verify|call|ask|double[- ]check)\b",
+    r"\bno need to (?:check|confirm|verify|clear|double[- ]check) (?:this |it |that )?with\b",
     r"\b(?:before|miss) (?:the )?(?:bank )?cut-?off\b",
 )
 _CARD_EXTRA = any_of(*(p.pattern for p in (_CODES, _SECRECY, _NO_CALLS, _PAY_BACK)))

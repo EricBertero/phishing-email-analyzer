@@ -20,10 +20,13 @@ _PHISHING = (
     "attachments.",
     "content.credential_request",
     "content.html_form",
+    "content.payment_lure",
+    "content.prize_lure",
     "headers.brand_impersonation",
     "headers.display_name_spoof",
     "headers.lookalike_domain",
     "headers.punycode_domain",
+    "headers.reply_to_mismatch",
     "auth.dmarc_fail",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
@@ -45,6 +48,8 @@ _SPAM = (
     "reputation.ip_spamtrap",
 )
 # Everything else, like a new domain or a short link, is used by both, so it says nothing.
+
+_NEW_SENDER = ("history.first_time_sender", "combo.first_time_request")
 
 # less than this is only a hint
 _ENOUGH = 15
@@ -71,15 +76,24 @@ def kind_of(findings: list[Finding], level: Level | None) -> Kind | None:
         return None
     phishing, spam = _split(findings)
     tricks, adverts = sum(f.points for f in phishing), sum(f.points for f in spam)
+    # being new to the mailbox is normal for an advert, every other sign speaks against it
+    others = sum(
+        max(f.points, 0)
+        for f in findings
+        if f not in spam and not f.unavailable and f.signal not in _NEW_SENDER
+    )
+    is_advert = adverts >= _ENOUGH and adverts >= others
     if Level(level) is Level.LOW:
-        return Kind.SPAM if adverts >= _ENOUGH and not phishing else None
+        return Kind.SPAM if is_advert and tricks < _ENOUGH else None
     # Calling phishing "spam" is the worse mistake, and a scammer can add advert words on
     # purpose. So phishing wins as soon as it has enough signs of its own.
-    if tricks >= _ENOUGH or any(f.force_critical for f in phishing):
+    if any(f.force_critical for f in phishing):
         return Kind.PHISHING
-    if adverts >= _ENOUGH:
-        return Kind.SPAM
-    return Kind.UNSURE
+    if tricks >= _ENOUGH:
+        # an advert from a badly set up sender isn't out to steal anything
+        only_sender = all(f.signal.startswith("auth.") for f in phishing)
+        return Kind.UNSURE if adverts and only_sender else Kind.PHISHING
+    return Kind.SPAM if is_advert else Kind.UNSURE
 
 
 def reasons_for(findings: list[Finding], kind: Kind | None) -> list[str]:

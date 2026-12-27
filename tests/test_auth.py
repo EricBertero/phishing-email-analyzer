@@ -242,7 +242,7 @@ def test_a_made_up_policy_is_not_shown():
             "dmarc=fail (p=REJECT) header.from=example.com"
         )
     )
-    assert shown["dmarc"] == {"result": "fail", "policy": None}
+    assert shown["dmarc"] == {"result": "fail", "policy": "reject"}
 
 
 def test_checks_stay_small():
@@ -250,3 +250,19 @@ def test_checks_stay_small():
     shown = checks(with_auth(f"mx.google.com; {many}"))
     assert len(shown["dkim"]) == 5
     assert all(len(d["domain"]) <= 253 for d in shown["dkim"])
+
+
+def test_a_policy_in_another_result_is_not_the_dmarc_policy():
+    shown = checks(
+        with_auth("mx.google.com; spf=pass (domain of dmarc=pass(p=reject)@x.example); dkim=none")
+    )
+    assert shown["dmarc"] == {"result": "missing", "policy": None}
+
+
+def test_checks_read_received_spf_and_microsofts_none():
+    spf = ("Received-SPF", "pass client-ip=1.2.3.4; envelope-from=a@x.example;")
+    assert checks(make_email(authenticated=False, headers=[spf]))["spf"] == {
+        "result": "pass",
+        "domain": "x.example",
+    }
+    assert checks(with_auth("dkim=none (not signed) header.d=none"))["dkim"][0]["domain"] is None
