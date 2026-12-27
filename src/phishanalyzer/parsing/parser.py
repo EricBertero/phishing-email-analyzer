@@ -39,7 +39,7 @@ def _decode_text(part: EmailMessage) -> str:
     payload = part.get_payload(decode=True) or b""
     try:
         return payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-    except LookupError:
+    except (LookupError, ValueError):  # a charset that doesn't exist or can't be used
         return payload.decode("utf-8", errors="replace")
 
 

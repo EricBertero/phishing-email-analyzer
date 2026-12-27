@@ -48,7 +48,10 @@ _ACTIVE_TAGS = {
     b"object", b"audio", b"video", b"link", b"meta", b"discard",
 }  # fmt: skip
 _LINK = re.compile(rb"href[\s\"'=]*([^\s\"'>]{0,20})", re.I)
-_CODE_IN_TAG = re.compile(_HANDLER, re.I)
+# Also a list of default attributes and a style sheet, which can both add code later
+_CODE_IN_DRAWING = re.compile(rb"\bon\w+\s*=|<!attlist|<\?xml-stylesheet", re.I)
+# These write every tag the normal way
+_CLEAR_ENCODINGS = {b"utf-8", b"us-ascii", b"iso-8859-1", b"windows-1252"}
 _ENCODING = re.compile(rb"encoding[\s\"'=]*([\w-]+)", re.I)
 # A short name for a web address, which drawing programs put at the top of the file
 _ADDRESS_NAME = re.compile(rb"<!entity\s+[\w.-]+\s+[\"']https?://[^\"'<>&]*[\"']\s*>", re.I)
@@ -114,7 +117,7 @@ def _is_plain_drawing(svg: bytes) -> bool:
     """True if an SVG only draws. Anything unclear counts as not plain."""
     encoding = _ENCODING.search(svg[:200])
     # other encodings can hide a tag from the checks below
-    if b"\x00" in svg or (encoding and encoding.group(1).lower() not in (b"utf-8", b"us-ascii")):
+    if b"\x00" in svg or (encoding and encoding.group(1).lower() not in _CLEAR_ENCODINGS):
         return False
     if svg.lower().count(b"<!entity") != len(_ADDRESS_NAME.findall(svg)):
         return False
@@ -127,7 +130,7 @@ def _is_plain_drawing(svg: bytes) -> bool:
         target = link.lower()
         if (target and not target.startswith((b"#", b"data:image/"))) or b"svg" in target:
             return False
-    return not _CODE_IN_TAG.search(svg)
+    return not _CODE_IN_DRAWING.search(svg)
 
 
 def is_unnamed_file(content_type: str, data: bytes, inline_id: str | None = None) -> bool:

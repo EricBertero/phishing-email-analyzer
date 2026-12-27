@@ -276,3 +276,9 @@ def test_a_link_with_a_million_dots_is_quick():
 def test_a_base_keeps_its_port():
     html = '<base href="https://user@bad.example:8443/a/"><a href="login">x</a>'
     assert extract_urls("", html)[0].url == "https://bad.example:8443/a/login"
+
+
+@pytest.mark.parametrize("charset", ["undefined", "idna", "x\x00y", "nonsense"])
+def test_a_made_up_charset_does_not_stop_the_scan(charset):
+    raw = f"Content-Type: text/html; charset={charset}\r\n\r\n<p>read me</p>"
+    assert "read me" in parse_message(raw.encode()).html_body
