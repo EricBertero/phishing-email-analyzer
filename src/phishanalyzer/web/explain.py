@@ -13,8 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from phishanalyzer.analyzers.attachments import DANGEROUS_EXTENSIONS
-from phishanalyzer.analyzers.fraud import WEBMAIL
-from phishanalyzer.domains import domain_of_address, hostname_of_url, registrable_domain
+from phishanalyzer.domains import hostname_of_url, is_webmail
 from phishanalyzer.models import Level
 from phishanalyzer.storage import ScannedEmail
 
@@ -159,6 +158,10 @@ PLAIN: dict[str, tuple[str, str]] = {
     "content.payment_lure": (MESSAGE, "It's about money, which is what most scams are after."),
     "content.prize_lure": (MESSAGE, "It promises a prize or a gift."),
     "content.html_form": (MESSAGE, "It asks you to type details straight into the email."),
+    "combo.first_time_request": (
+        SENDER,
+        "This mailbox doesn't know the sender yet, and they want something risky from you.",
+    ),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
@@ -206,6 +209,7 @@ PREFIX_PLACE = {
     "urls": LINK,
     "headers": SENDER,
     "auth": SENDER,
+    "history": SENDER,
 }
 
 
@@ -348,8 +352,8 @@ def _collect(findings: list[dict[str, Any]], row: ScannedEmail, forwarded: bool)
         evidence = evidence if isinstance(evidence, dict) else {}
         # This check doesn't say which sender it means. If the forwarder doesn't use free
         # webmail, it was the first sender, so don't blame the forwarder
-        outer = registrable_domain(domain_of_address(row.from_addr))
-        if signal == "fraud.role_from_webmail" and forwarded and outer not in WEBMAIL:
+        own_domain = not is_webmail(row.from_addr)
+        if signal == "fraud.role_from_webmail" and forwarded and own_domain:
             place = ORIGINAL
         value, mark = _value(place, evidence, row)
         item = rows.setdefault((place, value, mark), Evidence(place, value, mark))

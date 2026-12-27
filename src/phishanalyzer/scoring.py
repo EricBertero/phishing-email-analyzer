@@ -16,6 +16,35 @@ COMBINATIONS: list[tuple[frozenset[str], str, str]] = [
     ),
 ]
 
+# A stranger who asks for money, a login or sends a risky file gets extra points. These
+# are the starts of the signal names that count as such a request.
+STRANGERS = {"history.first_time_sender", "headers.unclear_sender"}
+FIRST_TIME_POINTS = 10
+RISKY_FROM_STRANGERS = (
+    "fraud.",
+    "attachments.",
+    "content.credential_request",
+    "content.payment_lure",
+)
+
+
+def _first_time_request(findings: list[Finding], settings: Settings) -> list[Finding]:
+    """Extra points when a first-time sender asks for something risky."""
+    present = {f.signal for f in findings if f.points > 0 and not f.unavailable}
+    risky = sorted(s for s in present if s.startswith(RISKY_FROM_STRANGERS))
+    if not STRANGERS & present or not risky:
+        return []
+    return [
+        Finding(
+            signal="combo.first_time_request",
+            points=settings.weights.get("combo.first_time_request", FIRST_TIME_POINTS),
+            severity=Severity.MEDIUM,
+            message="A sender this mailbox doesn't know is asking for money or account details, or "
+            "sent a risky file.",
+            evidence={"signals": risky},
+        )
+    ]
+
 
 def _combinations(findings: list[Finding]) -> list[Finding]:
     present = {f.signal for f in findings if f.points > 0 and not f.unavailable}
@@ -41,6 +70,7 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
         else f
         for f in findings
     ]
+    weighted += _first_time_request(weighted, settings)
     weighted += _combinations(weighted)
     total = sum(max(f.points, 0) for f in weighted if not f.unavailable)
     score = min(total, MAX_SCORE)
