@@ -32,10 +32,14 @@ days, so the share will differ elsewhere. How often real companies get flagged h
 measured on real mail yet.
 
 - 7 days or less adds 40 points, enough for Suspicious alone. 8 to 30 days adds 25.
+- One email can cause at most 10 questions. If there are more domains, the verdict is partial and
+  the next check looks up the rest. Someone sending many emails full of made-up domains could use
+  up the day's 300 questions. Verdicts are then partial, not clean.
 - It sends the domain names of senders and links to the registries, so the user has to turn it on.
 - [Verisign's terms](https://www.verisign.com/domain-names/registration-data-access-protocol/terms-service/index.xhtml)
   for `.com` and `.net` forbid "high volume, automated, electronic processes". The app asks at
-  most 300 times a day and remembers each date for a month. Ask Verisign in writing if that's
+  most 300 times a day and remembers each date for a month (`scan-eml` remembers nothing between
+  runs). Ask Verisign in writing if that's
   fine in a paid product before turning it on for customers. Other registries have their own terms.
 
 ## Next
@@ -49,7 +53,7 @@ measured on real mail yet.
    also lists 40 of the 100,000 popular sites, such as `bit.ly`, `getpocket.com` and
    `mercadolibre.com.ar`, plus `sites.google.com`. Those have to be filtered out first. It moved to
    `phish.co.za`, which allows about 6 downloads a minute. Backlog item 29.
-3. Get domain age allowed by default (see below), because it's the strongest single sign measured
+3. Get domain age allowed by default (see above), because it's the strongest single sign measured
    so far.
 
 ## Possible later

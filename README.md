@@ -174,6 +174,7 @@ on VirusTotal, and Spamhaus's permanent test listings.
 | rspamd (self-hosted) | a real spam score from a full spam filter: Bayes, fuzzy hashes, RBLs | unlimited |
 
 Results are cached in the database (`intel.cache_hours`), so restarts don't use up quota.
+Registration dates are kept for 30 days.
 When a service is down or its quota is used up, the verdict is marked *partial*. Partial
 verdicts are re-checked automatically (up to 3 times over the next two days), and the
 label is updated if the verdict changes.

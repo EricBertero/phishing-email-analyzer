@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -24,6 +25,11 @@ _extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 # a registration date never changes while the domain exists, so keep it for a month
 KNOWN_SECONDS = 30 * DAY
+# questions per day, all registries together
+PER_DAY = 300
+# most time and data one answer may take
+ANSWER_SECONDS = 10
+MAX_ANSWER_BYTES = 1_000_000
 
 
 def registered_name(host: str) -> str | None:
@@ -74,21 +80,30 @@ class RdapClient(IntelClient):
     service = "domain_age"
 
     def __init__(self, http: httpx.AsyncClient, cache: IntelCache, servers: Blocklists):
-        # Stay slow. Registries don't allow high volume automated lookups. Unknown domains are asked
-        # again after 6 hours, because they may get registered in the meantime.
-        super().__init__(http, cache, RateLimiter(per_minute=60, per_day=300, max_wait=10), 6 * 3600)
+        # A domain the registry doesn't know is asked again soon. A scammer could mail first
+        # and register the domain after that.
+        super().__init__(http, cache, cache_seconds=10 * 60)
         self.servers = servers
+        # one per registry, so a busy one doesn't stop the others
+        self._limits: dict[str, RateLimiter] = {}
+
+    @staticmethod
+    def _known_key(domain: str) -> str:
+        return f"domain_age:known:{domain}"
+
+    def is_known(self, domain: str) -> bool:
+        """True if the date is saved, so asking again costs nothing."""
+        return self.cache.get(self._known_key(domain)) is not None
 
     async def created(self, domain: str) -> datetime | None:
         """When this domain was registered, or None if nobody can say."""
-        known_key = f"domain_age:known:{domain}"
-        saved = self.cache.get(known_key)
+        saved = self.cache.get(self._known_key(domain))
         if saved is None:
 
             async def fetch() -> str | None:
                 date = await self._ask(domain)
                 if date:
-                    self.cache.set(known_key, date, KNOWN_SECONDS)
+                    self.cache.set(self._known_key(domain), date, KNOWN_SECONDS)
                 return date
 
             saved = await self.cached("domain", domain, fetch)
@@ -100,25 +115,64 @@ class RdapClient(IntelClient):
         if server is None:
             # some country endings have no lookup service
             return None
-        response = await self.request("GET", f"{server}domain/{quote(domain, safe='')}")
+        # stay slow, registries block computers that ask too much
+        limit = self._limits.setdefault(server, RateLimiter(per_minute=60, max_wait=10))
+        await limit.acquire()
+        self._count_one()
+        try:
+            async with asyncio.timeout(ANSWER_SECONDS):
+                status, body = await self._get(f"{server}domain/{quote(domain, safe='')}")
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise IntelUnavailable(f"domain_age: {type(exc).__name__}") from exc
         # 404 means the registry doesn't know the domain
-        if response.status_code == 404:
+        if status == 404:
             return None
-        if response.status_code != 200:
-            raise IntelUnavailable(f"domain_age: HTTP {response.status_code}")
-        return _registration(self.json(response))
+        if status == 429:
+            limit.penalize()
+        if status != 200:
+            raise IntelUnavailable(f"domain_age: the registry answered HTTP {status}")
+        try:
+            return _registration(json.loads(body))
+        except (ValueError, RecursionError) as exc:
+            raise IntelUnavailable("domain_age: unreadable answer") from exc
+
+    async def _get(self, url: str) -> tuple[int, bytes]:
+        """Status and content of an answer, stopping if it gets too large."""
+        body = bytearray()
+        async with self.http.stream("GET", url) as response:
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_ANSWER_BYTES:
+                    raise IntelUnavailable("domain_age: answer too large")
+        return response.status_code, bytes(body)
+
+    def _count_one(self) -> None:
+        """Count today's questions in the saved cache, so a restart doesn't reset them."""
+        key = f"domain_age:count:{datetime.now(UTC).date()}"
+        used = self.cache.get(key) or 0
+        if used >= PER_DAY:
+            raise IntelUnavailable("domain_age: daily limit reached")
+        self.cache.set(key, used + 1, 2 * DAY)
 
 
 def _registration(body: Any) -> str | None:
-    """The registration date in an answer, as text in UTC."""
+    """The newest registration date in an answer, as text in UTC."""
     events = body.get("events") if isinstance(body, dict) else None
+    dates = []
     for event in events if isinstance(events, list) else []:
-        if not isinstance(event, dict) or event.get("eventAction") != "registration":
+        # a domain that expired and was bought again counts as new
+        if not isinstance(event, dict) or event.get("eventAction") not in (
+            "registration",
+            "reregistration",
+        ):
             continue
         try:
             date = datetime.fromisoformat(event["eventDate"])
-        except (KeyError, TypeError, ValueError):
+            # no time zone means UTC
+            date = (date if date.tzinfo else date.replace(tzinfo=UTC)).astimezone(UTC)
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        # no time zone means UTC
-        return (date if date.tzinfo else date.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
-    return None
+        # a date in the future is a mistake, one day is allowed for clocks that are off
+        if date <= datetime.now(UTC) + timedelta(days=1):
+            dates.append(date)
+    return max(dates).isoformat() if dates else None

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from phishanalyzer.analyzers.blocklists import browser_host, link_host
 from phishanalyzer.analyzers.intel import gather_lookups, unavailable
 from phishanalyzer.domains import domain_of_address
+from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.rdap import RdapClient, registered_name
 from phishanalyzer.models import Email, Finding, Severity
 
@@ -19,7 +20,7 @@ from phishanalyzer.models import Email, Finding, Severity
 BRAND_NEW = 7
 NEW = 30
 # more than this and the registries would be asked too much for one email
-MAX_LINK_DOMAINS = 5
+MAX_QUESTIONS = 10
 
 
 def _names(hosts) -> list[str]:
@@ -43,8 +44,17 @@ class DomainAgeAnalyzer:
         senders = _names(browser_host(d) for a in addresses if (d := domain_of_address(a)))
         links = [n for n in _names(link_host(u.url) for u in email.urls) if n not in senders]
 
-        asked = senders + links[:MAX_LINK_DOMAINS]
+        # saved dates are free, so only the others count towards the limit
+        names = senders + links
+        saved = [n for n in names if self.client.is_known(n)]
+        others = [n for n in names if n not in saved]
+        asked = saved + others[:MAX_QUESTIONS]
         found, errors = await gather_lookups([(n, self.client.created(n)) for n in asked])
+        left = len(others) - MAX_QUESTIONS
+        if left > 0:
+            # say so, or a scam link could hide behind many old ones. The next check has
+            # these dates saved and gets to the rest.
+            errors.append(IntelUnavailable(f"domain_age: {left} more domains to look up"))
         # an unknown date is left out, it is not a sign of anything
         ages = {name: max((self.clock() - date).days, 0) for name, date in found if date}
 

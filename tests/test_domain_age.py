@@ -122,6 +122,103 @@ def test_registry_that_does_not_answer_is_unavailable(status):
         ask("new.com")
 
 
+@respx.mock
+@pytest.mark.parametrize("date", ["0001-01-01T00:00:00+14:00", "2099-01-01T00:00:00Z"])
+def test_impossible_date_is_unknown(date):
+    respx.get("https://rdap.example/com/domain/new.com").respond(200, json=answer(date))
+    assert ask("new.com") is None
+
+
+@respx.mock
+def test_endlessly_nested_answer_is_unavailable():
+    respx.get("https://rdap.example/com/domain/new.com").respond(200, text="[" * 200_000)
+    with pytest.raises(IntelUnavailable):
+        ask("new.com")
+
+
+@respx.mock
+def test_domain_registered_again_counts_from_the_new_date():
+    body = answer("2015-01-01T00:00:00Z")
+    body["events"].append({"eventAction": "reregistration", "eventDate": "2026-12-25T00:00:00Z"})
+    respx.get("https://rdap.example/com/domain/new.com").respond(200, json=body)
+    assert ask("new.com") == datetime(2026, 12, 25, tzinfo=UTC)
+
+
+@respx.mock
+def test_domain_registered_after_a_first_look_is_noticed():
+    # a scammer could mail first, register the domain, then mail again
+    route = respx.get("https://rdap.example/com/domain/new.com")
+    route.side_effect = [httpx.Response(404), httpx.Response(200, json=answer())]
+    now = [1000.0]
+    cache = MemoryCache(clock=lambda: now[0])
+    assert ask("new.com", cache) is None
+    now[0] += 15 * 60
+    assert ask("new.com", cache) is not None
+
+
+@respx.mock
+def test_daily_limit_survives_a_restart(monkeypatch):
+    monkeypatch.setattr("phishanalyzer.intel.rdap.PER_DAY", 2)
+    route = respx.route().respond(200, json=answer())
+    cache = MemoryCache()
+    ask("a.com", cache)
+    ask("b.com", cache)
+    with pytest.raises(IntelUnavailable, match="limit"):
+        ask("c.com", cache)
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_one_busy_registry_does_not_stop_the_others():
+    respx.get("https://rdap.example/test/domain/a.test").respond(429)
+    respx.get("https://other.example/com/domain/b.com").respond(200, json=answer())
+
+    class TwoServers:
+        async def entries(self, name):
+            return {**SERVERS, "com": "https://other.example/com/"}
+
+    async def go():
+        async with httpx.AsyncClient() as http:
+            client = RdapClient(http, MemoryCache(), TwoServers())
+            with pytest.raises(IntelUnavailable):
+                await client.created("a.test")
+            return await client.created("b.com")
+
+    assert asyncio.run(go()) is not None
+
+
+@respx.mock
+def test_huge_answer_is_refused():
+    respx.get("https://rdap.example/com/domain/new.com").respond(200, text=" " * 2_000_000)
+    with pytest.raises(IntelUnavailable, match="too large"):
+        ask("new.com")
+
+
+def test_registry_that_trickles_its_answer_is_given_up_on(monkeypatch):
+    monkeypatch.setattr("phishanalyzer.intel.rdap.ANSWER_SECONDS", 0.05)
+
+    async def drip(request):
+        await asyncio.sleep(30)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(drip)) as http:
+            with pytest.raises(IntelUnavailable):
+                await RdapClient(http, MemoryCache(), FakeServers()).created("new.com")
+
+    asyncio.run(asyncio.wait_for(go(), timeout=5))
+
+
+@respx.mock
+def test_known_date_is_kept_for_weeks():
+    route = respx.get("https://rdap.example/com/domain/new.com").respond(200, json=answer())
+    now = [1000.0]
+    cache = MemoryCache(clock=lambda: now[0])
+    ask("new.com", cache)
+    now[0] += 25 * 86400
+    ask("new.com", cache)
+    assert route.call_count == 1
+
+
 # --- Scoring --------------------------------------------------------------------------------
 
 
@@ -131,6 +228,10 @@ class FakeAges:
     def __init__(self, **ages):
         self.ages = {name.replace("_", "."): age for name, age in ages.items()}
         self.asked = []
+        self.known = set()
+
+    def is_known(self, domain):
+        return domain in self.known
 
     async def created(self, domain):
         self.asked.append(domain)
@@ -150,6 +251,12 @@ def test_sender_registered_this_week_is_suspicious_alone(settings):
     assert finding.signal == "reputation.sender_domain_new"
     assert finding.points >= settings.thresholds.suspicious
     assert not finding.force_critical
+
+
+@pytest.mark.parametrize(("days", "points"), [(7, 40), (8, 25), (30, 25)])
+def test_points_change_at_the_right_day(days, points):
+    (finding,), _ = check(make_email(from_="Shop <a@new.test>"), new_test=days)
+    assert finding.points == points
 
 
 def test_sender_registered_this_month_needs_another_sign(settings):
@@ -178,10 +285,21 @@ def test_sender_linking_to_its_own_new_site_counts_once():
     assert client.asked.count("new.test") == 1
 
 
-def test_only_a_few_domains_are_asked_per_email():
+def test_only_some_domains_are_asked_per_email_and_the_rest_make_it_partial():
+    # otherwise a scam link could hide behind a pile of old ones
     text = " ".join(f"https://site{i}.test/" for i in range(50))
-    _, client = check(make_email(text=text))
-    assert len(client.asked) <= 8
+    found, client = check(make_email(text=text))
+    assert len(client.asked) <= 12
+    assert any(f.unavailable for f in found)
+
+
+def test_next_try_reaches_the_domains_that_were_left_out():
+    text = " ".join(f"https://site{i}.test/" for i in range(15)) + " https://new.test/"
+    client = FakeAges(new_test=2)
+    analyzer = DomainAgeAnalyzer(client, clock=lambda: NOW)
+    assert "urls.domain_new" not in signals(run(analyzer, make_email(text=text)))
+    client.known = set(client.asked)
+    assert "urls.domain_new" in signals(run(analyzer, make_email(text=text)))
 
 
 def test_failed_lookup_makes_the_verdict_partial():
