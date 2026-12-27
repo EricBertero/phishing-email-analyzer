@@ -103,7 +103,8 @@ class ScannedEmail(SQLModel, table=True):
 # in the database, so it also works when an older copy of the app is still running.
 _TRIGGER = "scanned_emails_verdict_changed"
 _CREATE_TRIGGER = """
-CREATE TRIGGER scanned_emails_verdict_changed AFTER UPDATE OF level, partial, findings ON scanned_emails
+CREATE TRIGGER scanned_emails_verdict_changed
+AFTER UPDATE OF level, partial, findings ON scanned_emails
 BEGIN UPDATE scanned_emails SET result = NULL WHERE id = NEW.id; END
 """
 
