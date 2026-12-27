@@ -45,6 +45,10 @@ FREE_HOSTS = (
 OWN_NAMES = (".m.teachable.com", ".em.teachable.com")
 
 
+# with more sites than this in one email, reading the popular list once is faster
+MANY_SITES = 50
+
+
 def on_free_host(host: str) -> bool:
     """True for shop.weebly.com, but not for weebly.com itself."""
     return host.endswith(tuple(f".{h}" for h in FREE_HOSTS)) and not host.endswith(OWN_NAMES)
@@ -197,7 +201,11 @@ class BlocklistAnalyzer:
         popular = await load("popular_sites")
         if popular is None:
             return []
-        # reading the whole popular list is slow, so do it outside the main loop
+        # reading the whole popular list is slow, so do it outside the main loop, and only once
+        # for an email packed with links
+        if len(sites) > MANY_SITES:
+            names = [site for site, (_, exact) in sites.items() if not exact]
+            await asyncio.to_thread(popular.look_up, names)
         for site, (host, exact) in sites.items():
             if not await asyncio.to_thread(popular.has if exact else popular.covers, site):
                 return [self._second_finding(host, "site")]

@@ -102,6 +102,19 @@ class PopularSites:
             self._known[domain] = f"//{domain}," in self.text or f".{domain}," in self.text
         return self._known[domain]
 
+    def look_up(self, domains: Iterable[str]) -> None:
+        """Answer `covers` for many domains by reading the text once instead of once each."""
+        wanted = {d for d in domains if d not in self._known}
+        found = set()
+        for match in re.finditer(r"//([^,\n]+),", self.text):
+            host = match[1]
+            # try www.big.example, then big.example, then example
+            while host:
+                if host in wanted:
+                    found.add(host)
+                host = host.partition(".")[2]
+        self._known.update((d, d in found) for d in wanted)
+
     def has(self, host: str) -> bool:
         """True if this exact site is popular, with or without www."""
         return f"//{host}," in self.text or f"//www.{host}," in self.text
