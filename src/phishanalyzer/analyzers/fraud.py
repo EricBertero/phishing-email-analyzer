@@ -61,7 +61,11 @@ _BAIT = {
 # If one of these comes right before a phrase, the sender is warning about scams or telling
 # what somebody else did, and is not asking for anything.
 _REPORTED = any_of(
-    r"\b(?:scammers?|attackers?|fraudsters?|criminals?|impostors?|thieves|hackers?|phishers?)\b",
+    # the scammer has to do something, so "to keep hackers out, enter your PIN" still counts
+    r"\b(?:scammers?|attackers?|fraudsters?|criminals?|impostors?|thieves|hackers?|phishers?)"
+    r"(?: \w+){0,3} (?:ask|asks|asking|tell|tells|want|wants|write|writes|say|says|send|sends|claim"
+    r"|claims|pretend|pretends|try|tries|use|uses|may|might|will|can|could|often|pose|trick|make"
+    r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
     r"\bif (?:you|anyone|someone|somebody) (?:ever )?(?:receives?|gets?|sees?|asks?|says?)\b",
     r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
@@ -346,7 +350,10 @@ def _is_example(text: str, start: int) -> bool:
     """True inside a quote that shows what a scam looks like, as security newsletters do."""
     # look back a short way, in the same paragraph
     part = text[max(0, start - 300) : start].rsplit("\n\n", 1)[-1]
-    opening = max(part.rfind('"'), part.rfind("\u201c"))
+    # an even number of marks means that every quote was already closed
+    straight = part.rfind('"') if part.count('"') % 2 else -1
+    curly = part.rfind("\u201c")
+    opening = max(straight, curly if curly > part.rfind("\u201d") else -1)
     # only an open quote counts, and it has to end soon, or one mark could hide a whole email
     after = text[start : start + 300].split("\n\n", 1)[0]
     if opening < 0 or not re.search('["\u201d]', after):

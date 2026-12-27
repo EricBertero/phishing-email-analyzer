@@ -110,11 +110,16 @@ _REFUND = any_of(
 )
 # a real refund comes by itself
 _BY_ITSELF = any_of(
-    r"\b(?:automatic(?:ally)?|no need|nothing (?:else )?to do|no action|don't need to"
-    r"|do not need to"
-    r"|has been (?:sent|issued|processed)|back to (?:your|the) original)\b",
-    r"\b(?:automatiquement|rien a faire|aucune action|no hace falta|no tiene que|automaticamente"
-    r"|non (?:deve|devi|serve)|automatisch|nichts (?:weiter )?(?:tun|unternehmen))\b",
+    r"\b(?:refund\w*|credit\w*|money|deposit\w*|paid|sent"
+    r"|issued)\b[^.?!\n]{0,60}\bautomatic(?:ally)?\b"
+    r"|\bautomatic(?:ally)? (?:refund|credit)\w*\b",
+    r"\b(?:no need to|don't (?:need|have) to|do not (?:need|have) to|nothing (?:else |more )?to) "
+    r"(?:claim|do|apply|take|request)\b",
+    r"\b(?:refund|payment|money)\b[^.?!\n]{0,30}\bhas been (?:sent|issued|processed)\b"
+    r"|\bback to (?:your|the) original\b",
+    r"\b(?:rien a faire|aucune action|no hace falta|no tiene que|non (?:deve|devi|serve)"
+    r"|nichts (?:weiter )?(?:tun|unternehmen))\b|\b(?:automatiquement|automaticamente"
+    r"|automatisch)\b",
 )
 _CLAIM = any_of(
     r"\bto have (?:the|your) (?:credit|refund|money) (?:returned|paid|sent)\b",
@@ -162,8 +167,8 @@ _CALL_US = re.compile(
     r"\b(?:call|phone|dial|contact)\b[^.?!\n]{0,60}?\+?\(?\d[\d ().-]{6,16}\d", re.I
 )
 _CANCEL_ONLINE = any_of(
-    r"\b(?:(?:in|to|from|on|under|visit|open) (?:your |the |our |my )?(?:\w+ )?(?:settings|account"
-    r"|profile|dashboard|customer area|website)|reply to this email)\b"
+    r"\b(?:in|from|under|visit|open|go to|log ?in to|sign in to) (?:your |the |our |my )?(?:\w+ )?"
+    r"(?:settings|account|profile|dashboard|customer area|website)\b|\breply to this email\b"
 )
 
 # ------------------------------------------------------------------ blackmail
@@ -387,12 +392,15 @@ _CODES = any_of(
 # the "never" has to belong to the request, so "do not delay and enter your PIN" still counts
 _ADVICE = re.compile(
     r"\b(?:never|don't|do not|won't|will not|cannot|can't|no need to|should not|shouldn't|must not"
-    r"|nobody (?:will|should)|instead of|rather than|only|jamais|nunca|mai|niemals|nie|ne|no|non"
-    r"|nicht) (?:(?!and\b|then\b|but\b|delay|wait|hesitate|way\b|option\b|e\b|et\b|y\b"
-    r"|und\b)[\w']+ )"
-    r"{0,4}$",
+    r"|nobody (?:will|should)|instead of|rather than|jamais|nunca|niemals|nie|non (?:\w+ ){0,3}mai"
+    r"|ne (?:\w+ ){0,3}(?:pas|jamais)) (?:(?!(?:and|then|but|just|so|delay|wait|hesitate|worry"
+    r"|panic"
+    r"|e|et|y|und)\b)[\w']+ ){0,4}$",
     re.I,
 )
+# "only enter your card number on our official site" is advice too
+_ONLY = re.compile(r"\bonly $", re.I)
+_ONLY_IF = re.compile(r"[^.?!\n]{0,60}\b(?:if|when|official)\b", re.I)
 # in some languages it sits inside the request, like "geben Sie niemals Ihre PIN ein"
 _ADVICE_INSIDE = any_of(r"\b(?:never|niemals|nie|jamais|nunca|mai)\b")
 
@@ -601,7 +609,11 @@ class LureAnalyzer:
 
         def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
-            findings.append(make_finding(signal, points, severity, message, phrase=phrase.group(0)))
+            words = phrase.group(0).split()
+            # what sits between "enter" and "password" could be a real password
+            if signal in ("asks_password", "asks_card_details") and len(words) > 2:
+                words = [words[0], "...", words[-1]]
+            findings.append(make_finding(signal, points, severity, message, phrase=" ".join(words)))
 
         if any(u.source == "qr" for u in email.urls) and not official:
             scan = _together(text, _SCAN, _SCAN_FOR)
@@ -679,7 +691,9 @@ class LureAnalyzer:
             )
 
         refund = _together(text, _REFUND, _CLAIM)
-        if refund and not _BY_ITSELF.search(text):
+        if refund and not _BY_ITSELF.search(
+            text[max(0, refund.start() - 200) : refund.end() + 200]
+        ):
             add(
                 "refund_lure",
                 20,
@@ -889,6 +903,9 @@ def _asks_for(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     """A request for a secret, but not advice to keep it to yourself."""
     for match in find_requests(pattern, text):
         before = re.split(r"[.!?,;:\n]\s", text[max(0, match.start() - 60) : match.start()])[-1]
-        if not _ADVICE.search(before) and not _ADVICE_INSIDE.search(match.group(0)):
-            return match
+        if _ADVICE.search(before) or _ADVICE_INSIDE.search(match.group(0)):
+            continue
+        if _ONLY.search(before) and _ONLY_IF.match(text, match.end()):
+            continue
+        return match
     return None

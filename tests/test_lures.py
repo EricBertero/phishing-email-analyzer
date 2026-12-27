@@ -184,11 +184,24 @@ def test_a_made_up_forward_does_not_make_the_sender_official():
         'He said "' + CARD,
         "The only way to stop it: enter your card number here.",
         "Do not delay and enter your card number here.",
+        "You only need to do this: enter your card number and PIN.",
+        "You only need to enter your card number and PIN on this page.",
+        "No problem just enter your card number and PIN.",
+        "To keep attackers out enter your card number and PIN.",
+        'We block scammers with "SafePay". Your account is ready. Enter your card number on this '
+        'page to turn on "SafePay" now.',
         "Never enter your PIN. " * 25 + "\n\n" + CARD,
     ],
 )
 def test_a_few_extra_words_do_not_hide_a_request(text):
     assert "fraud.asks_card_details" in found(text)
+
+
+def test_a_footer_does_not_hide_a_refund_or_a_phone_scam():
+    refund = "You are owed a tax refund of 412.00. Claim your refund here:" + LINK
+    assert "fraud.refund_lure" in found(refund + "\n\nThere is no need to print this email.")
+    charge = "You were charged $399.99. To cancel the charge on your account call +1 888 555 0100."
+    assert "fraud.cancel_by_phone" in found(charge)
 
 
 def test_two_common_stories_count_once():
@@ -203,6 +216,8 @@ def test_a_domain_made_of_everyday_words():
 
 
 def test_only_a_few_words_and_no_long_numbers_are_saved():
+    [secret] = run(lures, make_email(from_=COMPANY, text="Please enter Zelda-99 as your password."))
+    assert secret.evidence == {"phrase": "enter ... password"}
     text = (
         "Enter my private diagnosis and the account and also your card number. "
         "Your order was $300. To cancel it, my secret is here, call +1 (888) 555-0123 now."
