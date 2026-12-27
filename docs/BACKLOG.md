@@ -75,7 +75,7 @@ Made by Eric on 2026-12-27.
 | 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | todo |
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |
-| 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
+| 15 | Versioned database updates | Databases from every older version open without losing anything, and a failed upgrade changes nothing. An older app refuses a newer database instead of damaging it. | Engineering | done |
 | 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
 | 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |
 | 41 | Email page in plain words | Opening an email shows one of three verdicts, what to do and what gave it away, with no technical words outside the details. | Design | done |
@@ -99,7 +99,7 @@ Made by Eric on 2026-12-27.
 | 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | done |
 | 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | done |
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
-| 506 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
+| 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |

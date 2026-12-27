@@ -6,6 +6,7 @@ Datetimes are timezone-aware UTC.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -14,22 +15,27 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Column,
+    Row,
     UniqueConstraint,
     and_,
     delete,
     event,
     func,
+    insert,
     inspect,
     or_,
     text,
     update,
 )
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import CreateIndex
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from phishanalyzer.config import NON_COMMERCIAL_SIGNALS, is_installed_app
 from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Finding, Level, Verdict
+
+log = logging.getLogger(__name__)
 
 
 def utcnow() -> datetime:
@@ -183,6 +189,10 @@ class IntelCacheEntry(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
 
 
+# Goes up when a new version changes the tables in a way older versions can't work with. The
+# number is saved in the database, so an older app refuses to open it instead of damaging it.
+SCHEMA_VERSION = 1
+
 # How long to wait when another program is writing to the database
 BUSY_TIMEOUT_MS = 15_000
 
@@ -221,31 +231,100 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
     cursor.close()
 
 
-def _add_missing_columns(engine) -> None:
-    """Minimal forward migration: add columns introduced after a DB was created.
+class NewerDatabase(RuntimeError):
+    """The database was saved by a newer version of the app."""
 
-    Only nullable/defaulted columns are ever added, which SQLite supports in place.
+
+def _missing_parts(conn) -> list[str]:
+    """The SQL that adds the columns and indexes a table from an older version doesn't have yet.
+
+    Only columns that can be empty or have a default are ever added, which SQLite does in place.
     """
-    inspector = inspect(engine)
-    with engine.begin() as conn:
-        for table in SQLModel.metadata.sorted_tables:
-            if not inspector.has_table(table.name):
+    inspector = inspect(conn)
+    statements = []
+    for table in SQLModel.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue  # create_all makes new tables
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
                 continue
-            existing = {c["name"] for c in inspector.get_columns(table.name)}
-            for column in table.columns:
-                if column.name in existing:
-                    continue
-                ddl = column.type.compile(dialect=engine.dialect)
-                default = column.default.arg if column.default is not None else None
-                if isinstance(default, bool):
-                    default = int(default)
-                clause = f" DEFAULT {default!r}" if isinstance(default, int | str) else ""
-                conn.execute(
-                    text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}{clause}')
+            ddl = column.type.compile(dialect=conn.dialect)
+            default = column.default.arg if column.default is not None else None
+            if isinstance(default, bool):
+                default = int(default)
+            clause = f" DEFAULT {default!r}" if isinstance(default, int | str) else ""
+            statements.append(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}{clause}')
+        indexes = {i["name"] for i in inspector.get_indexes(table.name)}
+        statements += [
+            str(CreateIndex(index).compile(dialect=conn.dialect))
+            for index in sorted(table.indexes, key=lambda index: index.name)
+            if index.name not in indexes
+        ]
+    return statements
+
+
+def _upgrade(engine) -> None:
+    """Create the tables, or bring a database from an older version up to date.
+
+    It all happens in one step. If the power goes out halfway, the old database is still there.
+    """
+    tables = SQLModel.metadata.tables
+    # We start and end the transaction ourselves, because Python's SQLite driver doesn't start
+    # one for changes to tables
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+
+        def version() -> int:
+            number = conn.exec_driver_sql("PRAGMA user_version").scalar()
+            if number > SCHEMA_VERSION:
+                raise NewerDatabase(
+                    "Your saved results come from a newer version of this app. "
+                    "Install the newest version to open them."
                 )
+            return number
+
+        if version() == SCHEMA_VERSION and not (
+            set(tables) - set(inspect(conn).get_table_names()) or _missing_parts(conn)
+        ):
+            return  # nothing to do, so don't wait for another program that is saving something
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        try:
+            version()  # a newer app could have upgraded it while we waited
+            # Old enough to have results, but no list of known senders yet
+            fill = not inspect(conn).has_table(Sighting.__tablename__)
+            SQLModel.metadata.create_all(conn)
+            for statement in _missing_parts(conn):
+                conn.exec_driver_sql(statement)
+            if fill:
+                _fill_sightings(conn)
+            conn.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            conn.exec_driver_sql("COMMIT")
+        except BaseException:
+            conn.exec_driver_sql("ROLLBACK")
+            raise
 
 
-def _sighting(row: ScannedEmail) -> Sighting | None:
+def _fill_sightings(conn) -> None:
+    """Fill the sender history once from emails scanned before it existed."""
+    emails = select(ScannedEmail.__table__)
+    damaged = (ValueError, LookupError, TypeError, AttributeError)
+    try:
+        found = [_sighting(row) for row in conn.execute(emails).all()]
+    except damaged:
+        # At least one row is damaged, so go one by one and leave those out. One forgotten
+        # sender is better than an app that never starts.
+        found = []
+        for number in conn.execute(select(ScannedEmail.id)).scalars().all():
+            try:
+                found.append(_sighting(conn.execute(emails.where(ScannedEmail.id == number)).one()))
+            except damaged:
+                log.warning("Skipped a damaged result while upgrading the database")
+    found = [sighting.model_dump() for sighting in found if sighting]
+    if found:
+        conn.execute(insert(Sighting.__table__), found)
+
+
+def _sighting(row: ScannedEmail | Row) -> Sighting | None:
     """The sender history entry for one scanned email, or None without a usable address."""
     domain = sender_domain(row.from_addr)
     if not domain or row.level is None or not row.provider_id:
@@ -287,11 +366,7 @@ class Store:
                 f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
-        upgrade = not inspect(self.engine).has_table(Sighting.__tablename__)
-        SQLModel.metadata.create_all(self.engine)
-        _add_missing_columns(self.engine)
-        if upgrade:
-            self._fill_sightings()
+        _upgrade(self.engine)
 
     def claim_unowned(self, name: str, mailbox: str) -> None:
         """Give rows saved under a bare provider name ("gmail") to one mailbox.
@@ -511,14 +586,6 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first()
 
     # --- sender history ------------------------------------------------------------------
-    def _fill_sightings(self) -> None:
-        """Fill the sender history once from emails scanned before it existed."""
-        with Session(self.engine) as s:
-            for row in s.exec(select(ScannedEmail).where(ScannedEmail.level != None)):  # noqa: E711
-                if sighting := _sighting(row):
-                    s.add(sighting)
-            s.commit()
-
     def _remember_sender(self, row: ScannedEmail) -> None:
         """Note who sent this email. A second check updates the verdict but not the date."""
         new = _sighting(row)
