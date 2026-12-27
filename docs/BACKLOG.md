@@ -31,6 +31,7 @@ Made by Eric on 2026-12-27.
 | D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, so an installed app may avoid it. Google has to confirm that. |
 | D2 | New project, the hackathon code is only a starting point | Item 32 removes what's left of the old code. |
 | D3 | Free, reputable threat intel | Sources are picked in [THREAT_INTEL.md](THREAT_INTEL.md). Items 29 to 31 build it. |
+| D5 | First customer: a business of about 5 employees on Gmail and Outlook | Outlook moved up from phase 3. Each employee installs the app for their own mailbox, which is our assumption until Eric says otherwise. |
 | D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. If it goes private, CodeQL skips itself. |
 
 ## Phase 1: detection you can trust
@@ -59,11 +60,13 @@ Made by Eric on 2026-12-27.
 
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
+| 12 | Separate data per mailbox | Results and the Gmail position are stored per account. | Engineering | done |
+| 18 | Outlook and Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. | Engineering | done |
+| 501 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | Engineering | todo |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
 | 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
 | 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | todo |
-| 12 | Separate data per mailbox | Results and the Gmail position are stored per account. Today they're stored per provider, so switching Gmail accounts reuses the old account's position. | Engineering | todo |
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | todo |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | todo |
 | 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
@@ -80,11 +83,14 @@ Made by Eric on 2026-12-27.
 | 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | Engineering | todo |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
 | 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
-| 18 | Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. Needs item 12. | Engineering | todo |
 | 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |
 | 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | Engineering | needs Eric |
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
+| 502 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
+| 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
+| 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
+| 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
 

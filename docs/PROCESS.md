@@ -16,7 +16,9 @@ without that approval. [TEAM.md](TEAM.md) says who owns what.
 5. If the change touches code, dependencies or workflows, have `security-reviewer` check it.
    If it changes behavior, have `qa-tester` check it too. Fix what they find.
 6. In the same pull request, set the item to `done`. Edit only your own rows in the backlog,
-   and add new items at the end of their phase with the next free ID.
+   and add new items at the end of their phase. So two leads never pick the same ID, new
+   ones start at 101 for threat intel, 201 for detection, 301 for design, 401 for product
+   information and 501 for engineering.
 7. Open the pull request. Say what changed, how it was checked, what the reviewers found, and
    what Eric should look at.
 

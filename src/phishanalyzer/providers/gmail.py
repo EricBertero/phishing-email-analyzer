@@ -17,7 +17,13 @@ from googleapiclient.errors import HttpError
 
 from phishanalyzer.config import Settings
 from phishanalyzer.models import Level
-from phishanalyzer.providers.base import AuthRequired, CursorExpired, MessageGone, ProviderError
+from phishanalyzer.providers.base import (
+    AuthRequired,
+    CursorExpired,
+    MessageGone,
+    ProviderError,
+    mailbox_key,
+)
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +81,7 @@ class GmailProvider:
         self._service = service
         self._label_prefix = label_prefix
         self._label_ids: dict[Level, str] | None = None
+        self._mailbox: str | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings, interactive: bool = False) -> GmailProvider:
@@ -105,6 +112,11 @@ class GmailProvider:
 
     def account(self) -> str:
         return self._execute(self._users.getProfile(userId="me"))["emailAddress"]
+
+    def mailbox(self) -> str:
+        if self._mailbox is None:
+            self._mailbox = mailbox_key(self.name, self.account())
+        return self._mailbox
 
     def current_cursor(self) -> str:
         return str(self._execute(self._users.getProfile(userId="me"))["historyId"])
