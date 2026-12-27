@@ -176,6 +176,10 @@ def create_app(services: Services) -> FastAPI:
     def back(path: str, notice: str) -> RedirectResponse:
         return RedirectResponse(f"{path}?{urlencode({'notice': notice})}", status_code=303)
 
+    def upload_mode() -> str:
+        # the installed app has no scanner, so it must not offer to send a file
+        return "never" if is_installed_app() else services.settings.sandbox_upload.value
+
     def check_csrf(token: str | None) -> bool:
         return csrf_ok(services.csrf_token, token)
 
@@ -198,7 +202,7 @@ def create_app(services: Services) -> FastAPI:
             needs_setup=first_run,
             watching=services.watching,
             # Only ask about the scanner when scanning is turned on
-            scan_allowed=services.settings.sandbox_upload.value != "never",
+            scan_allowed=upload_mode() != "never",
         )
 
     @app.get("/setup", response_class=HTMLResponse)
@@ -291,7 +295,7 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
-            scan_allowed=services.settings.sandbox_upload.value != "never",
+            scan_allowed=upload_mode() != "never",
             scored=scored,
             other=other,
             report=store.get_report(row.provider, row.provider_id),
@@ -406,7 +410,7 @@ def create_app(services: Services) -> FastAPI:
             jobs=list(reversed(jobs)),
             rows=rows,
             show=show,
-            upload_mode=services.settings.sandbox_upload.value,
+            upload_mode=upload_mode(),
             installed_app=is_installed_app(),
         )
 
@@ -423,7 +427,7 @@ def create_app(services: Services) -> FastAPI:
         if action not in ("approve", "reject"):
             raise HTTPException(400, "Unknown action")
         # hiding the button isn't enough, an old open page could still send this
-        if action == "approve" and services.settings.sandbox_upload.value == "never":
+        if action == "approve" and upload_mode() == "never":
             return back(target, "uploads-off")
         count = store.decide_jobs(action == "approve", None if job_id is None else [job_id])
         if count == 0:
