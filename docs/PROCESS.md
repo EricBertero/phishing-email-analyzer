@@ -6,7 +6,7 @@ without that approval. [TEAM.md](TEAM.md) says who owns what.
 ## One work session
 
 1. Look at your own open pull requests, oldest first. Fix failing checks, conflicts and review
-   comments before anything new. With three open, stop there.
+   comments before anything new.
 2. Take the first item in `BACKLOG.md` with your name on it and status `todo`. Skip
    any item that depends on work that isn't finished.
 3. Start a branch from the latest `main`, or from your newest open pull request if you have
@@ -30,7 +30,7 @@ blocking you and stop. Don't invent work.
 Work goes on overnight and Eric merges in the morning, so a lead can build on their own
 finished work before it's merged.
 
-- At most three open pull requests per lead. Only build on a finished one with green checks.
+- There's no limit on open pull requests. Only build on a finished one with green checks.
 - Every pull request targets `main`, never another branch. Merged into another branch, the
   work wouldn't reach `main`.
 - Write "Depends on #12" at the top of the description. Until #12 is merged, the page also
