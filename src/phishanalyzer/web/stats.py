@@ -180,6 +180,7 @@ class Overview:
     level_totals: dict[str, int]
     scanned: int
     partial: int
+    unchecked: int  # emails that couldn't be checked at all
     awaiting_approval: int
     high_risk: list[ScannedEmail]
     top_domains: list[tuple[str, int]]
@@ -207,6 +208,7 @@ def build_overview(store: Store, now: datetime | None = None) -> Overview:
         level_totals={lv.value: levels[lv.value] for lv in Level},
         scanned=len(scored),
         partial=sum(1 for r in scored if r.partial),
+        unchecked=len(rows) - len(scored),
         awaiting_approval=store.count_jobs(JobStatus.AWAITING_APPROVAL),
         high_risk=sorted(risky, key=lambda r: r.scanned_at, reverse=True)[:8],
         top_domains=domains.most_common(6),

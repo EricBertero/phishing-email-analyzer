@@ -27,7 +27,10 @@ def _to_utc(value: datetime | None) -> datetime | None:
         return None
     if value.tzinfo is None:  # e.g. "Date: ... -0000" means "UTC, origin unknown"
         return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # the sender wrote a date like the end of year 9999
+        return None
 
 
 class ScannedEmail(SQLModel, table=True):
@@ -303,10 +306,16 @@ class Store:
                 s.commit()
 
     def stop_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 1_000)
+
+    def reset_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 0)
+
+    def _set_rechecks(self, row_id: int | None, count: int) -> None:
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.rechecks = 1_000
+                row.rechecks = count
                 s.add(row)
                 s.commit()
 

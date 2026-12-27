@@ -12,7 +12,7 @@
 
 <div class="tiles">
   <div class="tile"><div class="label">Emails scanned</div><div class="value">{{ "{:,}".format(o.scanned) }}</div>
-    <div class="hint">{% if o.partial %}{{ o.partial }} partial, being re-checked{% else %}all checks complete{% endif %}</div></div>
+    <div class="hint">{% if o.unchecked %}<a href="/emails">{{ o.unchecked }} couldn't be checked</a>{% elif o.partial %}{{ o.partial }} partial, being re-checked{% else %}all checks complete{% endif %}</div></div>
   <a class="tile" href="/emails?level=critical"><div class="label">{{ level_badge("critical") }}</div><div class="value">{{ o.level_totals.critical }}</div><div class="hint">reported automatically</div></a>
   <a class="tile" href="/emails?level=high"><div class="label">{{ level_badge("high") }}</div><div class="value">{{ o.level_totals.high }}</div><div class="hint">likely phishing</div></a>
   <a class="tile" href="/emails?level=suspicious"><div class="label">{{ level_badge("suspicious") }}</div><div class="value">{{ o.level_totals.suspicious }}</div><div class="hint">worth a second look</div></a>

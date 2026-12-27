@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -132,7 +133,10 @@ class Scanner:
         rechecked = 0
         for row in self.store.due_for_recheck(self.mailbox):
             try:
-                await self.scan_message(row.provider_id, rechecks=row.rechecks + 1)
+                again = await self.scan_message(row.provider_id, rechecks=row.rechecks + 1)
+                if row.level is None and again.partial:
+                    # Its first real verdict gets its own tries for the missing lookups
+                    self.store.reset_rechecks(again.id)
                 rechecked += 1
             except MessageGone:
                 self.store.stop_rechecks(row.id)
@@ -140,9 +144,7 @@ class Scanner:
                 raise
             except ProviderError as exc:
                 log.warning("Could not re-check %s: %s", row.provider_id, exc)
-                if row.level is not None:
-                    break  # provider trouble: try again next poll
-                # Count this try, so an email that never downloads isn't tried on every poll
+                # Count this try, so an email that never downloads doesn't hold back the others
                 error = f"Could not download: {exc}"
                 self.store.save_error(self.mailbox, row.provider_id, error, row.rechecks + 1)
         return rechecked
@@ -153,15 +155,19 @@ class Scanner:
         try:
             email = parse_message(raw, provider_id=message_id)
             verdict = await analyze_email(email, self.settings, self.analyzers)
+            row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
         except Exception as exc:
             # A message we can't analyse must not block the queue; record it, label it as not
             # checked and move on. recheck_partial tries it again later.
-            log.exception("Failed to analyse message %s", message_id)
-            row = self.store.save_error(self.mailbox, message_id, repr(exc), rechecks, email)
+            error = describe_error(exc)
+            log.error("Failed to analyse message %s: %s", message_id, error)
+            try:
+                row = self.store.save_error(self.mailbox, message_id, error, rechecks, email)
+            except Exception:  # the subject or sender can't be saved, so leave them out
+                row = self.store.save_error(self.mailbox, message_id, error, rechecks)
             await self._label(row)
             return row
 
-        row = self.store.save_result(self.mailbox, email, verdict, rechecks=rechecks)
         log.info(
             "[%s %d]%s %s: %s",
             verdict.level.upper(),

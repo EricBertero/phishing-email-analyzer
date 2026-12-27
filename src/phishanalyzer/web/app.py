@@ -20,6 +20,7 @@ from fastapi.templating import Jinja2Templates
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -232,9 +233,14 @@ def create_app(services: Services) -> FastAPI:
             if write_report and services.reporter:
                 # Same as `phish report`: re-analyse once, store, report whatever the level.
                 raw = await asyncio.to_thread(scanner.provider.get_raw, row.provider_id)
-                email = parse_message(raw, provider_id=row.provider_id)
-                verdict = await analyze_email(email, services.settings, scanner.analyzers)
-                store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                try:
+                    email = parse_message(raw, provider_id=row.provider_id)
+                    verdict = await analyze_email(email, services.settings, scanner.analyzers)
+                    store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                except Exception as exc:
+                    error = describe_error(exc)
+                    store.save_error(row.provider, row.provider_id, error, row.rechecks)
+                    return "unchecked"
                 await services.reporter.report(row.provider, email, verdict)
             else:
                 scanned = await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
