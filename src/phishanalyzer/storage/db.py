@@ -304,15 +304,23 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first() is not None
 
     def save_result(
-        self, provider: str, email: Email, verdict: Verdict, rechecks: int = 0
+        self,
+        provider: str,
+        email: Email,
+        verdict: Verdict,
+        rechecks: int = 0,
+        incomplete: bool = False,
     ) -> ScannedEmail:
         """Save a verdict and return what is stored now.
 
         An incomplete check never makes an email look safer: when a service is down, a lower
         score can just mean that the bad news is missing. Then the earlier verdict stays.
+        `incomplete` says that checks were left out on purpose.
         """
-        if verdict.partial and (kept := self._keep_worse(provider, email, verdict, rechecks)):
-            return kept
+        if verdict.partial or incomplete:
+            kept = self._keep_worse(provider, email, verdict, rechecks)
+            if kept:
+                return kept
         row = ScannedEmail(
             provider=provider,
             provider_id=email.provider_id or "",
@@ -341,7 +349,8 @@ class Store:
             if (Level(row.level).rank, row.score or 0) <= (new.level.rank, new.score):
                 return None
             # Marked partial, so the missing checks are tried again later
-            row.partial, row.rechecks, row.scanned_at, row.error = True, rechecks, utcnow(), None
+            row.partial = row.partial or new.partial
+            row.rechecks, row.scanned_at, row.error = rechecks, utcnow(), None
             s.add(row)
             s.commit()
             s.refresh(row)

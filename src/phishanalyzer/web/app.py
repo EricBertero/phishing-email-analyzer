@@ -236,7 +236,7 @@ def create_app(services: Services) -> FastAPI:
                 try:
                     email = parse_message(raw, provider_id=row.provider_id)
                     verdict = await analyze_email(email, services.settings, scanner.analyzers)
-                    row = store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                    row = store.save_result(row.provider, email, verdict)
                     verdict = row.verdict()  # can be the earlier one, if this check was incomplete
                 except Exception as exc:
                     error = describe_error(exc)
@@ -244,7 +244,8 @@ def create_app(services: Services) -> FastAPI:
                     return "unchecked"
                 await services.reporter.report(row.provider, email, verdict)
             else:
-                scanned = await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
+                # Starts the count of automatic rechecks again, because the user asked for this one
+                scanned = await scanner.scan_message(row.provider_id)
                 if scanned.error:
                     return "unchecked"
         except MessageGone:
@@ -340,9 +341,10 @@ def create_app(services: Services) -> FastAPI:
             return fail("That doesn't look like an email (.eml) file.")
         analyzers = offline_analyzers() if offline else services.upload_analyzers
         verdict = await analyze_email(email, services.settings, analyzers)
-        row = store.save_result("upload", email, verdict)
+        # A local check leaves out the online ones, so it can't clear an earlier warning
+        row = store.save_result("upload", email, verdict, incomplete=offline)
         if report and services.reporter:
-            await services.reporter.report("upload", email, verdict)
+            await services.reporter.report("upload", email, row.verdict())
         return RedirectResponse(f"/emails/{row.id}", status_code=303)
 
     def _report_file(report_id: int, pdf: bool) -> Path:
