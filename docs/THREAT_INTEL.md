@@ -20,13 +20,14 @@ out. All of them are on by default (`intel.blocklists`).
 
 It lists popular sites and shared ones by mistake, so a match on a domain only counts if neither
 that domain nor anything below it is among Chrome's million most visited sites. A listed page with
-its full address counts anywhere, so a fake page on `telegra.ph` is flagged and the page next to
+its full address counts anywhere, however the link is written, so a fake page on `telegra.ph` is flagged and the page next to
 it isn't.
 
 Measured on 2026-12-27 against 100,000 popular sites: 40 matched before the filter and 26 after,
 such as `getpocket.com` and `angelfire.com`. Those 26 get 25 points, which is Low by itself.
-The filter also drops 19,081 of the 393,281 domains, mostly pages on `weebly.com`,
+The filter also drops about 19,000 of the 393,281 domains, mostly pages on `weebly.com`,
 `godaddysites.com` and `gitbook.io`, so those are often missed.
+The three new files add about 170 MB of memory while the app runs.
 
 Senders aren't compared with this list. Many entries are small companies whose website was hacked,
 and their own mail is fine.

@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+import posixpath
 import re
 import time
 import zlib
@@ -61,13 +62,21 @@ def parse_domains(text: str) -> set[str]:
     }
 
 
+# %XX codes of letters, digits and - . _ ~ mean exactly the same as the character itself
+PLAIN_CODE = re.compile(r"%(4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9ae]|3[0-9]|2[de])", re.IGNORECASE)
+
+
 def page_key(host: str, url: str) -> str:
-    """Host, path and query of a link, so http and https or a #part make no difference."""
-    # browsers treat a backslash as a slash
-    after = url.replace("\\", "/").split("#", 1)[0].partition("//")[2].lstrip("/")
-    # everything from the first slash or question mark is the page
-    page = re.search(r"[/?].*", after, flags=re.DOTALL)
-    return f"{host}{page[0] if page else ''}".rstrip("/")
+    """Host, path and query of a link, the same for every way of writing the same page."""
+    # browsers drop tabs and line breaks, and treat a backslash as a slash
+    after = re.sub(r"[\t\r\n]", "", url).split("#", 1)[0].replace("\\", "/")
+    after = after.partition("//")[2].lstrip("/")
+    after, _, query = after.partition("?")
+    path = after.partition("/")[2]
+    path = PLAIN_CODE.sub(lambda code: chr(int(code[1], 16)), path)
+    # /./a, //a and /x/../a all open /a, and a slash at the end changes nothing
+    path = posixpath.normpath("/" + path.lstrip("/")).rstrip("/")
+    return f"{host}{path}" + (f"?{query}" if query else "")
 
 
 def parse_pages(text: str) -> set[str]:
@@ -82,14 +91,23 @@ class PopularSites:
     def __init__(self, text: str):
         # each line is `https://www.example.com,1000`
         self.text = text.lower()
-        self.count = self.text.count("://")
+        # only lines we can really search, so a new file format is noticed
+        self.count = sum(1 for _ in re.finditer(r"^https?://[^,\s]+,\d+\s*$", self.text, re.M))
+        # answers so far, reading the whole text takes a moment
+        self._known: dict[str, bool] = {}
 
     def __len__(self) -> int:
         return self.count
 
     def covers(self, domain: str) -> bool:
         """True if this domain or any site below it is popular."""
-        return f"//{domain}," in self.text or f".{domain}," in self.text
+        if domain not in self._known:
+            self._known[domain] = f"//{domain}," in self.text or f".{domain}," in self.text
+        return self._known[domain]
+
+    def has(self, host: str) -> bool:
+        """True if this exact site is popular, with or without www."""
+        return f"//{host}," in self.text or f"//www.{host}," in self.text
 
 
 def parse_hashes(text: str) -> set[str]:

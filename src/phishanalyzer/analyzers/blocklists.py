@@ -27,18 +27,30 @@ from phishanalyzer.models import Email, Finding, Severity
 
 # no real host name is longer than this
 MAX_HOST = 253
-# most sites per email we look up in the popular list, each one takes a moment
-MAX_POPULAR = 25
+# invisible characters don't count, and anything longer than this can't be a real host either
+MAX_RAW_HOST = 4 * MAX_HOST
+
+
+def _visible(text: str) -> str:
+    """Without soft hyphens and zero-width characters, which browsers drop."""
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def shown(host: str, listed: str) -> str:
+    """The host to show, or the list's entry if the sender hid other text in the host name."""
+    return host if re.fullmatch(r"[a-z0-9._:-]+", host) else listed
 
 
 def browser_host(host: str) -> str | None:
     """The host name a browser would really open, however it was written in the email."""
     # %62ad.example is bad.example
-    host = unquote(host)
+    host = _visible(unquote(host))
+    # some characters turn into many letters, so a giant host would take seconds
+    if len(host) > MAX_RAW_HOST:
+        return None
     # full-width letters become normal ones, and other languages have their own dots
     host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
-    # soft hyphens and zero-width characters are invisible, so browsers drop them
-    host = "".join(c for c in host if unicodedata.category(c) != "Cf").lower().strip(".")
+    host = _visible(host).lower().strip(".")
     labels = []
     # cut first, turning a giant label into punycode is very slow
     for label in host[: MAX_HOST + 1].split("."):
@@ -52,7 +64,15 @@ def link_host(url: str) -> str | None:
     """Host of a link, reading the slashes the way a browser does."""
     # browsers treat a backslash as a slash and accept any number of slashes after https:
     url = re.sub(r"^\s*(https?):/*", r"\1://", url.replace("\\", "/"), flags=re.IGNORECASE)
-    host = hostname_of_url(url)
+    # the host ends at the first / ? or #, and anything before an @ is only a user name
+    found = re.match(r"([a-z]*:?//)([^/?#]*)", url, flags=re.IGNORECASE)
+    if not found:
+        return None
+    host = found[2].rpartition("@")[2]
+    # check the size first, reading a giant host takes seconds
+    if len(_visible(unquote(host))) > MAX_RAW_HOST:
+        return None
+    host = hostname_of_url(found[1] + host)
     return browser_host(host) if host else None
 
 
@@ -71,6 +91,11 @@ def listed_parent(host: str, domains) -> str | None:
     return None
 
 
+def _is_page(page: str, host: str, pages) -> bool:
+    """True if this is a listed page, and not just the front page of the host."""
+    return page != host and page in pages
+
+
 def plain_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     """The address, with ::ffff:1.2.3.4 turned back into 1.2.3.4."""
     ip = ipaddress.ip_address(value.strip("[]"))
@@ -87,11 +112,12 @@ class BlocklistAnalyzer:
         findings: list[Finding] = []
         errors: list[IntelUnavailable] = []
         # each check needs its own list, so one broken list doesn't stop the others
-        for check in (self._domains, self._second_list, self._attachments, self._sender_ip):
+        for check in (self._domains, self._attachments, self._sender_ip):
             try:
                 findings += await check(email)
             except IntelUnavailable as exc:
                 errors.append(exc)
+        findings += await self._second_list(email, errors)
         if errors:
             findings.append(unavailable(self.name, errors))
         return findings
@@ -110,7 +136,9 @@ class BlocklistAnalyzer:
         domains = await self.lists.entries("cert_pl")
         findings = []
 
-        links = [{"host": h, "listed": m} for h in hosts if (m := listed_parent(h, domains))]
+        links = [
+            {"host": shown(h, m), "listed": m} for h in hosts if (m := listed_parent(h, domains))
+        ]
         if links:
             findings.append(
                 Finding(
@@ -122,7 +150,11 @@ class BlocklistAnalyzer:
                     evidence={"hosts": links[:5]},
                 )
             )
-        listed = [{"domain": d, "listed": m} for d in senders if (m := listed_parent(d, domains))]
+        listed = [
+            {"domain": shown(d, m), "listed": m}
+            for d in senders
+            if (m := listed_parent(d, domains))
+        ]
         if listed:
             findings.append(
                 Finding(
@@ -136,7 +168,7 @@ class BlocklistAnalyzer:
             )
         return findings
 
-    async def _second_list(self, email: Email) -> list[Finding]:
+    async def _second_list(self, email: Email, errors: list[IntelUnavailable]) -> list[Finding]:
         """Phishing.Database, which adds less because it has more mistakes. Links only: many
         entries are small companies whose website was hacked, and their own mail is fine."""
         links = dict.fromkeys(
@@ -144,35 +176,49 @@ class BlocklistAnalyzer:
         )
         if not links:
             return []
-        domains = await self.lists.entries("phishing_db")
-        pages = await self.lists.entries("phishing_db_pages")
+
+        async def load(name: str):
+            # one broken file must not stop the other one
+            try:
+                return await self.lists.entries(name)
+            except IntelUnavailable as exc:
+                errors.append(exc)
+                return None
+
+        domains = await load("phishing_db") or ()
+        pages = await load("phishing_db_pages") or ()
         try:
             first_list = await self.lists.entries("cert_pl")
         except IntelUnavailable:
-            # the check above already reports this
+            # the check for that list already reported it
             first_list = ()
 
-        sites: dict[str, str] = {}
+        # sites to compare with the popular list: {site: (host to show, is it a listed page)}
+        sites: dict[str, tuple[str, bool]] = {}
         for host, page in links:
             # a link on both lists counts once
             if listed_parent(host, first_list):
                 continue
-            # this exact page is listed, so it doesn't matter how popular the site is
-            if page != host and page in pages:
-                return [self._second_finding(host, "page")]
-            # an entry without a path means the whole host
-            if listed_parent(host, domains) or host in pages:
-                sites.setdefault(registrable_domain(host) or host, host)
+            # this exact page is listed, so it doesn't matter how popular the site is.
+            # adding ?x=1 to a listed page still opens that page
+            if _is_page(page, host, pages) or _is_page(page.partition("?")[0], host, pages):
+                return [self._second_finding(shown(host, "a listed site"), "page")]
+            if host in pages:
+                # a front page is listed, which means this host and nothing next to it
+                sites.setdefault(host, (shown(host, "a listed site"), True))
+            elif listed := listed_parent(host, domains):
+                site = registrable_domain(listed) or listed
+                sites.setdefault(site, (shown(host, listed), False))
         if not sites:
             return []
 
-        popular = await self.lists.entries("popular_sites")
-        for site, host in list(sites.items())[:MAX_POPULAR]:
-            # reading the whole popular list is slow, so do it outside the main loop
-            if not await asyncio.to_thread(popular.covers, site):
+        popular = await load("popular_sites")
+        if popular is None:
+            return []
+        # reading the whole popular list is slow, so do it outside the main loop
+        for site, (host, exact) in sites.items():
+            if not await asyncio.to_thread(popular.has if exact else popular.covers, site):
                 return [self._second_finding(host, "site")]
-        if len(sites) > MAX_POPULAR:
-            raise IntelUnavailable("phishing_db: too many listed sites in one email")
         return []
 
     @staticmethod
