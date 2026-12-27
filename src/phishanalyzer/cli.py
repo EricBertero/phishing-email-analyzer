@@ -23,7 +23,13 @@ from phishanalyzer.intel import Intel
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_file, parse_message
 from phishanalyzer.pipeline import analyze_email
-from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
+from phishanalyzer.providers import (
+    AuthRequired,
+    MailProvider,
+    MessageGone,
+    ProviderError,
+    connect,
+)
 from phishanalyzer.reporting.ai_summary import Summarizer
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
@@ -152,12 +158,12 @@ def _setup_logging(verbose: bool = False) -> None:
     logging.getLogger("googleapiclient").setLevel(logging.WARNING)
 
 
-def _gmail(settings, interactive: bool = False):
-    from phishanalyzer.providers.gmail import GmailProvider
-
+def _connect(settings: Settings, interactive: bool = False) -> MailProvider:
     try:
-        return GmailProvider.from_settings(settings, interactive=interactive)
-    except AuthRequired as exc:
+        provider = connect(settings, interactive=interactive)
+        provider.mailbox()  # looks up the account now, so a dead connection fails here
+        return provider
+    except ProviderError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(1) from exc
 
@@ -187,17 +193,17 @@ async def _scan_files(files: list[Path], settings: Settings, offline: bool, repo
 
 @app.command()
 def auth(config_path: ConfigOption = None) -> None:
-    """Authorise access to your Gmail account (opens a browser window)."""
+    """Authorise access to your mailbox (opens a browser window)."""
     settings = load_settings(config_path)
-    provider = _gmail(settings, interactive=True)
-    typer.echo(f"Authorised as {provider.account()}; token saved to {settings.paths.gmail_token}")
+    provider = _connect(settings, interactive=True)
+    typer.echo(f"Authorised as {provider.account()} ({provider.name.title()})")
 
 
 @app.command()
 def run(
     config_path: ConfigOption = None,
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Analyse and log, but never modify Gmail")
+        bool, typer.Option("--dry-run", help="Analyse and log, but never modify the mailbox")
     ] = False,
     once: Annotated[bool, typer.Option("--once", help="Poll a single time and exit")] = False,
     dashboard: Annotated[
@@ -212,20 +218,20 @@ def run(
         settings.dry_run = True
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
-    provider = _gmail(settings)
+    provider = _connect(settings)
     store = Store(settings.paths.db)
     log = logging.getLogger("phishanalyzer")
     log.info(
         "Watching %s every %ds%s",
-        provider.account(),
+        provider.mailbox(),
         settings.poll_interval_seconds,
-        " (dry run: Gmail will not be modified)" if settings.dry_run else "",
+        " (dry run: the mailbox will not be modified)" if settings.dry_run else "",
     )
 
     async def main() -> None:
         intel = Intel(settings, cache=store.intel_cache())
         log.info("Threat intel: %s", ", ".join(intel.enabled) or "none configured (offline)")
-        analyzers = build_analyzers(settings, intel, store, provider.name)
+        analyzers = build_analyzers(settings, intel, store, provider.mailbox())
         reporter = Reporter(settings, store, Summarizer(settings))
         scanner = Scanner(settings, provider, store, analyzers, reporter)
         worker = (
@@ -295,7 +301,7 @@ async def _run_until_stopped(
 ) -> None:
     """Run the mailbox poller, sandbox worker and dashboard side by side.
 
-    As soon as one of them ends, for any reason (Gmail access revoked, the dashboard
+    As soon as one of them ends, for any reason (mailbox access revoked, the dashboard
     stopped by Ctrl+C), the others are stopped too; a failure is re-raised.
     """
     stop = asyncio.Event()
@@ -376,7 +382,6 @@ def serve(
     """Serve the web dashboard only (use `phish run` to also watch the inbox)."""
     import tempfile
 
-    from phishanalyzer.providers.gmail import GmailProvider
     from phishanalyzer.web.app import Services, create_app
 
     _setup_logging()
@@ -403,12 +408,11 @@ def serve(
         scanner = None
         if not demo:
             try:
-                provider = GmailProvider.from_settings(settings)
-            except AuthRequired:
-                log.info("Gmail not authorised: re-analysing from the dashboard is disabled")
-            else:
-                analyzers = build_analyzers(settings, intel, store, provider.name)
+                provider = connect(settings)
+                analyzers = build_analyzers(settings, intel, store, provider.mailbox())
                 scanner = Scanner(settings, provider, store, analyzers, reporter)
+            except ProviderError as exc:
+                log.info("Re-analysing from the dashboard is disabled: %s", exc)
         web = create_app(
             Services(
                 settings,
@@ -438,26 +442,28 @@ def serve(
 
 @app.command("report")
 def report_command(
-    message_id: Annotated[str, typer.Argument(help="Gmail message id (see `phish recent --ids`)")],
+    message_id: Annotated[str, typer.Argument(help="Message id (see `phish recent --ids`)")],
     config_path: ConfigOption = None,
 ) -> None:
-    """Re-analyse one Gmail message and (re)write its report, whatever its level."""
+    """Re-analyse one message and (re)write its report, whatever its level."""
     _setup_logging()
     settings = load_settings(config_path)
-    provider = _gmail(settings)
+    provider = _connect(settings)
     store = Store(settings.paths.db)
 
     async def main():
         intel = Intel(settings, cache=store.intel_cache())
         reporter = Reporter(settings, store, Summarizer(settings))
         try:
+            mailbox = provider.mailbox()
+            store.claim_unowned(provider.name, mailbox)
             raw = await asyncio.to_thread(provider.get_raw, message_id)
             email = parse_message(raw, provider_id=message_id)
-            analyzers = build_analyzers(settings, intel, store, provider.name)
+            analyzers = build_analyzers(settings, intel, store, mailbox)
             verdict = await analyze_email(email, settings, analyzers)
-            row = store.get_row(provider.name, message_id)
-            store.save_result(provider.name, email, verdict, rechecks=row.rechecks if row else 0)
-            return await reporter.report(provider.name, email, verdict)
+            row = store.get_row(mailbox, message_id)
+            store.save_result(mailbox, email, verdict, rechecks=row.rechecks if row else 0)
+            return await reporter.report(mailbox, email, verdict)
         finally:
             await intel.aclose()
             await reporter.aclose()

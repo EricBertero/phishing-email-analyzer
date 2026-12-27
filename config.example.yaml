@@ -1,16 +1,24 @@
 # Copy to config.yaml to customise. Every key is optional; defaults are shown.
 
-# How often to poll Gmail for new mail, and how many recent messages to scan on first run.
+# Which mailbox to watch: gmail | outlook (Microsoft 365 and Outlook.com)
+mailbox: gmail
+
+# Needed for outlook only: the Application (client) ID from Microsoft Entra (see README).
+outlook:
+  client_id: null
+
+# How often to poll the mailbox for new mail, and how many recent messages to scan on first run.
 poll_interval_seconds: 60
 backfill_count: 25
 
-# Analyse and log decisions, but never write labels or move mail in Gmail.
+# Analyse and log decisions, but never write labels or move mail.
 dry_run: false
 
-# Label prefix in Gmail, e.g. "Phish/Critical".
+# Label prefix, e.g. "Phish/Critical". Outlook shows labels as categories.
 label_prefix: Phish
 
-# Move Critical mail out of the inbox (it keeps its label and stays in All Mail).
+# Move Critical mail out of the inbox. It keeps its label. In Gmail it stays in All Mail, in
+# Outlook it goes to a "Phish Quarantine" folder.
 quarantine_critical: false
 
 # Uploading a file to VirusTotal / Hybrid Analysis makes it visible to other users of
@@ -38,6 +46,7 @@ paths:
   reports: reports
   gmail_credentials: credentials.json
   gmail_token: token.json
+  outlook_token: outlook_token.bin
 
 # Threat-intel lookups (URLhaus, Spamhaus, AbuseIPDB, VirusTotal); each is enabled by
 # its API key in .env. Indicators (URLs, domains, IPs, file hashes) are sent to these

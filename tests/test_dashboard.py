@@ -57,7 +57,7 @@ def csrf_of(env) -> str:
 def deliver_and_scan(env, message_id="m1", raw=PHISH):
     env.gmail.deliver(message_id, raw)
     asyncio.run(env.scanner.poll_once())
-    return env.store.get_row("gmail", message_id)
+    return env.store.get_row("gmail:me@gmail.com", message_id)
 
 
 # --- pages ------------------------------------------------------------------------
@@ -127,7 +127,7 @@ def test_email_page_leads_with_what_to_do(env):
 def test_email_page_asks_before_sending_a_file_to_the_scanner(env):
     row = deliver_and_scan(env, "bad", PHISH)
     env.store.enqueue_job(
-        "gmail", "bad", "sha", "invoice\u202efdp.exe", 10, JobStatus.AWAITING_APPROVAL
+        row.provider, "bad", "sha", "invoice\u202efdp.exe", 10, JobStatus.AWAITING_APPROVAL
     )
     # Scanning is off by default, so there is nothing to approve
     page = env.client.get(f"/emails/{row.id}").text
@@ -158,7 +158,9 @@ def test_rescan_and_report_actions(env):
         f"/emails/{row.id}/report", data={"csrf": csrf_of(env)}, follow_redirects=False
     )
     assert response.headers["location"].endswith("notice=reported")
-    assert env.store.get_report("gmail", "m1") is not None  # report even for a clean email
+    assert (
+        env.store.get_report("gmail:me@gmail.com", "m1") is not None
+    )  # report even for a clean email
 
 
 def test_actions_need_csrf_token(env):
@@ -302,7 +304,7 @@ def test_brand_fonts_are_served_locally_and_theme_follows_the_system(env):
 
 def test_reports_are_served_with_script_free_csp(env):
     deliver_and_scan(env, "bad", PHISH)
-    report = env.store.get_report("gmail", "bad")
+    report = env.store.get_report("gmail:me@gmail.com", "bad")
     response = env.client.get(f"/reports/{report.id}")
     assert response.status_code == 200 and "CRITICAL" in response.text
     assert response.headers["content-security-policy"].startswith("default-src 'none'")
@@ -312,7 +314,7 @@ def test_reports_are_served_with_script_free_csp(env):
 
 def test_report_paths_outside_reports_dir_are_refused(env, tmp_path):
     deliver_and_scan(env, "bad", PHISH)
-    report = env.store.get_report("gmail", "bad")
+    report = env.store.get_report("gmail:me@gmail.com", "bad")
     secret = tmp_path / "secret.txt"
     secret.write_text("token")
     with Session(env.store.engine) as s:

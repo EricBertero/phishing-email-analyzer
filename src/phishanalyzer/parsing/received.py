@@ -12,7 +12,14 @@ _FROM = re.compile(r"\bfrom\s+(\S+)", re.I)
 _BY = re.compile(r"\bby\s+([A-Za-z0-9.:\-]+)", re.I)
 _PAREN = re.compile(r"\(([^()]*)\)")
 _IPV4 = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
-_IPV6 = re.compile(r"\[(?:IPv6:)?([0-9a-fA-F:]+:[0-9a-fA-F:.]*)\]")
+# An IPv6 address has at most 45 characters. Without that limit, a sender could write a very
+# long line of colons that takes minutes to check.
+_IPV6 = re.compile(r"\[(?:IPv6:)?((?=[0-9a-fA-F]*:)[0-9a-fA-F:.]{2,45})\]")
+# Exchange writes the address without square brackets: "(2603:10a6:20b:465::16)"
+_BARE_IPV6 = re.compile(r"^ ?((?=[0-9a-fA-F]*:)[0-9a-fA-F:.]{2,45}) ?$")
+# Microsoft's own servers pass a message around before and after the one that received it
+_MICROSOFT = ".outlook.com"
+_MICROSOFT_EDGE = ".mail.protection.outlook.com"
 _HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}\.?$")
 
 
@@ -33,7 +40,7 @@ def parse_hop(value: str) -> ReceivedHop:
     end = by.start() if by and by.start() > frm.end() else len(value)
     groups = _PAREN.findall(value[frm.end() : end])
     for group in groups:
-        for pattern in (_IPV6, _IPV4):
+        for pattern in (_IPV6, _BARE_IPV6, _IPV4):
             if ip := pattern.search(group):
                 hop.from_ip = ip.group(1)
                 break
@@ -59,4 +66,9 @@ def origin_hop(hops: list[ReceivedHop]) -> ReceivedHop | None:
     was written by the recipient's own infrastructure and is trustworthy. Everything
     below it could have been forged by the sender.
     """
+    if hops and (hops[0].by_host or "").endswith(_MICROSOFT):
+        # Microsoft's internal servers have public addresses too, so start at the server
+        # that took the message in. Without one, the mail never left Microsoft.
+        edge = (i for i, h in enumerate(hops) if (h.by_host or "").endswith(_MICROSOFT_EDGE))
+        hops = hops[next(edge, len(hops)) :]
     return next((hop for hop in hops if is_public_ip(hop.from_ip)), None)
