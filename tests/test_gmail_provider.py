@@ -79,7 +79,7 @@ def test_apply_level_creates_labels_once_and_replaces_previous_verdict(gmail, pr
     # Rescored later: the old verdict label is swapped, not accumulated.
     provider.apply_level("m1", Level.CRITICAL)
     assert gmail.label_names_of("m1") == {"INBOX", "Phish/Critical"}
-    assert gmail.calls.count("labels.create") == 6  # parent + 5 levels, created once
+    assert gmail.calls.count("labels.create") == 7  # parent, 5 levels and "Not checked"
 
 
 def test_existing_labels_are_reused(gmail):
@@ -88,7 +88,7 @@ def test_existing_labels_are_reused(gmail):
     gmail.deliver("m1", b"x")
     provider.apply_level("m1", Level.HIGH)
     assert "L2" in gmail.messages_by_id["m1"]["labelIds"]
-    assert gmail.calls.count("labels.create") == 4  # parent and High already existed
+    assert gmail.calls.count("labels.create") == 5  # parent and High already existed
 
 
 def test_label_colour_rejected_falls_back_to_plain(gmail, provider):

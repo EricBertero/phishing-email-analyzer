@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
@@ -168,6 +169,25 @@ def _connect(settings: Settings, interactive: bool = False) -> MailProvider:
         raise typer.Exit(1) from exc
 
 
+def _wait_for_mailbox(settings: Settings) -> MailProvider:
+    """Like _connect, but keeps trying while there is no internet, e.g. right after startup."""
+    log = logging.getLogger("phishanalyzer")
+    delay = 15
+    while True:
+        try:
+            provider = connect(settings)
+            provider.mailbox()
+            return provider
+        except AuthRequired as exc:
+            # Waiting won't fix this, the user has to sign in
+            typer.secho(str(exc), fg="red", err=True)
+            raise typer.Exit(1) from exc
+        except ProviderError as exc:
+            log.warning("Can't reach the mailbox yet: %s (trying again in %ds)", exc, delay)
+        time.sleep(delay)
+        delay = min(delay * 2, 300)
+
+
 async def _scan_files(files: list[Path], settings: Settings, offline: bool, report: bool):
     intel = None if offline else Intel(settings)
     analyzers = build_analyzers(settings, intel)
@@ -218,7 +238,11 @@ def run(
         settings.dry_run = True
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
-    provider = _connect(settings)
+    try:
+        provider = _connect(settings) if once else _wait_for_mailbox(settings)
+    except KeyboardInterrupt:
+        typer.echo("Stopped", err=True)
+        raise typer.Exit(130) from None
     store = Store(settings.paths.db)
     log = logging.getLogger("phishanalyzer")
     log.info(
