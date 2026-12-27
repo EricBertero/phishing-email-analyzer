@@ -326,6 +326,8 @@ people:
 - Uploading a file to VirusTotal or Hybrid Analysis makes it visible to other users of
   those services. Uploads are **off by default** (`sandbox_upload: never`); hash lookups
   are always private.
+- The installed app asks GitHub once a day for the newest version number. GitHub sees your
+  internet address, and nothing about you or your mail. `check_updates: false` turns it off.
 - Links in emails are never opened. URL checks are reputation lookups only.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep
