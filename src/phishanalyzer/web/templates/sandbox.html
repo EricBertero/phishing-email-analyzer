@@ -13,7 +13,7 @@
 </div>
 
 <div class="notice info">
-  {% if upload_mode == "never" %}Sandbox uploads are <strong>off</strong>: approving a file records your decision, but nothing is uploaded until <span class="mono">sandbox_upload</span> in config.yaml is set to <span class="mono">ask</span> or <span class="mono">always</span>.{% elif upload_mode == "ask" %}Sandbox uploads need <strong>your approval</strong>: each unknown file waits here until you upload or decline it.{% else %}Sandbox uploads are <strong>automatic</strong>: unknown files are uploaded without asking.{% endif %}
+  {% if installed_app %}The installed app has <strong>no sandbox</strong>: nothing is uploaded, whatever config.yaml says.{% elif upload_mode == "never" %}Sandbox uploads are <strong>off</strong>: approving a file records your decision, but nothing is uploaded until <span class="mono">sandbox_upload</span> in config.yaml is set to <span class="mono">ask</span> or <span class="mono">always</span>.{% elif upload_mode == "ask" %}Sandbox uploads need <strong>your approval</strong>: each unknown file waits here until you upload or decline it.{% else %}Sandbox uploads are <strong>automatic</strong>: unknown files are uploaded without asking.{% endif %}
   Uploading makes a file visible to other users of the sandbox service, so only approve files you are comfortable sharing.
 </div>
 

@@ -7,9 +7,12 @@
 import sys
 
 import pytest
+from conftest import make_email
 
 from phishanalyzer.config import NON_COMMERCIAL, Secrets, Settings
 from phishanalyzer.intel import Intel
+from phishanalyzer.models import Finding, Level, Severity, Verdict
+from phishanalyzer.storage import Store
 
 KEYS = {
     "urlhaus_auth_key": "k",
@@ -55,3 +58,28 @@ def test_installed_app_names_the_keys_it_ignores(settings, installed):
 
 def test_nothing_is_ignored_when_run_from_the_code(settings):
     assert settings.ignored_keys() == []
+
+
+@pytest.mark.parametrize(
+    ("signal", "stays"),
+    [
+        ("attachments.vt_malicious", True),
+        ("urls.urlhaus_online", True),
+        ("reputation.ip_blocklisted", True),
+        ("attachments.sandbox_malicious", True),
+        # this check still runs, so a better result now is a real one
+        ("urls.phishing_list", False),
+    ],
+)
+def test_bad_news_from_a_service_that_is_off_now_is_not_forgotten(
+    tmp_path, installed, signal, stays
+):
+    # someone ran the code with keys first, and then installed the app on the same data
+    store = Store(tmp_path / "test.db")
+    email = make_email()
+    email.provider_id = "1"
+    bad = Finding(signal=signal, points=80, severity=Severity.CRITICAL, message="x")
+    store.save_result("upload", email, Verdict(score=80, level=Level.CRITICAL, findings=[bad]))
+    clean = Verdict(score=0, level=Level.CLEAN, findings=[])
+    row = store.save_result("upload", email, clean)
+    assert (row.level == Level.CRITICAL) is stays

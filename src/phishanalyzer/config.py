@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from enum import StrEnum
 from pathlib import Path
@@ -146,6 +147,10 @@ NON_COMMERCIAL = (
     "hybrid_analysis_api_key",
     "abuseipdb_api_key",
     "spamhaus_dqs_key",
+)
+# What those services report, to recognize it in results saved before the app was installed
+NON_COMMERCIAL_SIGNALS = re.compile(
+    r"urls\.urlhaus_|\.vt_|\.sandbox_|\.ip_abuse_reports|\.\w+_blocklisted|\.link_domain_abused"
 )
 
 

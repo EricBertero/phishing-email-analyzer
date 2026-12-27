@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
-from phishanalyzer.config import Settings
+from phishanalyzer.config import Settings, is_installed_app
 from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
@@ -309,6 +309,7 @@ def create_app(services: Services) -> FastAPI:
             rows=rows,
             show=show,
             upload_mode=services.settings.sandbox_upload.value,
+            installed_app=is_installed_app(),
         )
 
     @app.post("/sandbox/decide")
