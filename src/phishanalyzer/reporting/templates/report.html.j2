@@ -8,7 +8,8 @@
     supports blocks and tables but not flexbox, grid or CSS variables, so colours are the
     ebertero-brand palette's hex values (light roles: this is a printable document).
     The @font-face block is for the browser view only; render_pdf() strips it, and the PDF
-    uses Helvetica, which every PDF reader has. -#}
+    uses Helvetica, which every PDF reader has, plus fonts from this computer for letters
+    Helvetica lacks (see fonts.py). -#}
 <style>
   /* screen-fonts:start */
   @font-face { font-family: "Geist"; font-weight: 100 900; font-display: swap;
@@ -18,7 +19,7 @@
   /* screen-fonts:end */
   @page { size: a4; margin: 1.6cm 1.4cm; }
   body { font-family: "Geist", Helvetica, Arial, sans-serif; font-size: 10pt; color: #0a0a0a;
-         line-height: 1.55; margin: 0; background: #ffffff; }
+         line-height: 1.55; margin: 0; background: #ffffff; word-wrap: break-word; }
   .page { max-width: 860px; margin: 0 auto; padding: 32px 24px; }
   .rule { width: 64px; height: 4px; background: #14746f; margin: 0 0 18px 0; }
   h1 { font-size: 20pt; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; margin: 4px 0 8px 0; }
