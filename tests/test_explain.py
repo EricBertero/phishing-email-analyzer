@@ -214,3 +214,30 @@ def test_real_analyzer_output_is_explained(settings):
     assert "185.12.4.9" in [e.mark for e in x.evidence]
     text = " ".join([x.title, x.text, *x.steps, *(r for e in x.evidence for r in e.reasons)])
     assert not any(word in text for word in ("DMARC", "SPF", "DKIM", "HTML", " IP "))
+
+
+@pytest.mark.parametrize(
+    ("signal", "evidence", "title", "shown"),
+    [
+        ("fraud.bank_change", {"phrase": "new bank details"}, "Don't pay anything", "new bank"),
+        ("fraud.gift_card", {"phrase": "gift cards"}, "Don't pay anything", "gift cards"),
+        ("fraud.qr_login", {"hosts": ["evil.example"]}, "Don't scan the code", "evil.example"),
+        (
+            "urls.phishing_list",
+            {"hosts": [{"host": "evil.example"}]},
+            "Don't click",
+            "evil.example",
+        ),
+        (
+            "attachments.malware_list",
+            {"files": [{"filename": "a.zip"}]},
+            "Don't open the attachment",
+            "a.zip",
+        ),
+    ],
+)
+def test_newer_checks_are_explained_in_plain_words(signal, evidence, title, shown):
+    x = explain(row(Level.HIGH, finding(signal, 40, message="Raw DMARC text", evidence=evidence)))
+    assert x.title.startswith(title)
+    assert shown in x.evidence[0].value + x.evidence[0].mark
+    assert "DMARC" not in " ".join(x.evidence[0].reasons)

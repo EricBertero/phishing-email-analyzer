@@ -1,4 +1,4 @@
-"""Local web dashboard: overview, scanned emails, sandbox approvals, reports, uploads."""
+"""Local web dashboard: home, scanned emails, sandbox approvals, reports, uploads."""
 
 from __future__ import annotations
 
@@ -28,13 +28,13 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, Store
 from phishanalyzer.web.explain import clean, explain
+from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
     REPORT_CSP,
     LocalOnlyMiddleware,
     csrf_ok,
     new_csrf_token,
 )
-from phishanalyzer.web.stats import build_overview
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +43,8 @@ HERE = Path(__file__).parent
 # application/octet-stream. Register the proper type once.
 mimetypes.add_type("font/woff2", ".woff2")
 PAGE_SIZE = 50
+# The verdict filters on the All emails page
+SHOW_KINDS = ("danger", "careful", "unchecked", "fine")
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
@@ -54,8 +56,8 @@ NOTICES = {
     "none": ("info", "Nothing was waiting for approval."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
-    "auth": ("error", "Gmail access expired. Run `phish auth` and restart."),
-    "no-mailbox": ("error", "Not connected to Gmail. Start the dashboard with `phish run`."),
+    "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
+    "no-mailbox": ("error", "Not connected to a mailbox. Start the dashboard with `phish run`."),
     "no-raw": ("error", "Uploaded files are not kept, so they can't be re-analysed."),
     "bad-csrf": ("error", "The form expired. Reload the page and try again."),
 }
@@ -75,7 +77,7 @@ class Services:
     store: Store
     upload_analyzers: list[Analyzer]
     reporter: Reporter | None = None
-    # Present when the dashboard runs inside `phish run` (or `serve` with Gmail access).
+    # Present when the dashboard runs inside `phish run` (or `serve` with mailbox access).
     scanner: Scanner | None = None
     csrf_token: str = ""
 
@@ -149,6 +151,7 @@ def create_app(services: Services) -> FastAPI:
                 "csrf": services.csrf_token,
                 "notice": notice,
                 "has_mailbox": services.scanner is not None,
+                "mailbox_name": services.scanner.provider.name.title() if services.scanner else "",
                 "awaiting": store.count_jobs(JobStatus.AWAITING_APPROVAL),
                 **context,
             },
@@ -165,28 +168,50 @@ def create_app(services: Services) -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     @app.get("/", response_class=HTMLResponse)
-    def overview(request: Request):
-        return page(request, "overview.html", nav="overview", o=build_overview(store))
+    def home(request: Request):
+        return page(
+            request,
+            "home.html",
+            nav="home",
+            h=build_home(store),
+            # Only ask about the scanner when scanning is turned on
+            scan_allowed=services.settings.sandbox_upload.value != "never",
+        )
 
     @app.get("/emails", response_class=HTMLResponse)
-    def emails(request: Request, level: str | None = None, q: str | None = None, p: int = 1):
-        selected = Level(level) if level in LEVEL_LABELS else None
-        p = max(1, p)
-        rows, total = store.search(selected, q, offset=(p - 1) * PAGE_SIZE, limit=PAGE_SIZE)
+    def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
+        # Anything that isn't a known verdict means "show all"
+        show = show if show in SHOW_KINDS else ""
+        # Keep huge numbers and very long searches from crashing the database
+        p = min(max(1, p), 100_000)
+        q = q[:200] if q else q
+        start = (p - 1) * PAGE_SIZE
+        if show:
+            # The verdict depends on the findings, so read every match and filter here
+            found, _ = store.search(None, q, offset=0, limit=None)
+            matches = [item for row in found if (item := make_item(row)).x.kind == show]
+            total, items = len(matches), matches[start : start + PAGE_SIZE]
+        else:
+            # No filter, so the database can do the paging
+            rows, total = store.search(None, q, offset=start, limit=PAGE_SIZE)
+            items = [make_item(row) for row in rows]
         pages = max(1, -(-total // PAGE_SIZE))
 
         def link(**changes) -> str:
-            params = {"level": selected.value if selected else None, "q": q or None, "p": p}
+            params = {"show": show, "q": q or None, "p": p}
             params.update(changes)
-            return "/emails?" + urlencode({k: v for k, v in params.items() if v not in (None, 1)})
+            # Leave out empty values and page 1, to keep the address short
+            return "/emails?" + urlencode(
+                {k: v for k, v in params.items() if v not in (None, "", 1)}
+            )
 
         return page(
             request,
             "emails.html",
             nav="emails",
-            rows=rows,
+            items=items,
             total=total,
-            level=selected.value if selected else None,
+            show=show,
             q=q or "",
             p=p,
             pages=pages,
@@ -214,8 +239,7 @@ def create_app(services: Services) -> FastAPI:
             other=other,
             report=store.get_report(row.provider, row.provider_id),
             jobs=store.jobs_for_message(row.provider, row.provider_id),
-            can_rescan=services.scanner is not None
-            and row.provider == services.scanner.provider.name,
+            can_rescan=services.scanner is not None and row.provider == services.scanner.mailbox,
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
@@ -225,7 +249,7 @@ def create_app(services: Services) -> FastAPI:
         if row.provider == "upload":
             return "no-raw"
         scanner = services.scanner
-        if scanner is None or row.provider != scanner.provider.name:
+        if scanner is None or row.provider != scanner.mailbox:
             return "no-mailbox"
         try:
             if write_report and services.reporter:

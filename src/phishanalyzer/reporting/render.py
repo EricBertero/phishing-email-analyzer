@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 from datetime import UTC, datetime
@@ -60,7 +61,7 @@ def default_actions(verdict: Verdict) -> list[str]:
     actions.append(
         "If you already entered a password, change it now and enable two-factor authentication."
     )
-    actions.append("Report the email as phishing in Gmail, then delete it.")
+    actions.append("Report the email as phishing in your mail app, then delete it.")
     return actions
 
 
@@ -97,7 +98,7 @@ def build_context(
     return {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "version": __version__,
-        "provider": provider,
+        "provider": provider.split(":")[0],
         "provider_id": provider_id,
         "level": verdict.level.value,
         "level_label": _LEVEL_LABEL[verdict.level],
@@ -180,8 +181,15 @@ def render_pdf(html: str) -> bytes:
 
 def report_basename(provider: str, provider_id: str) -> str:
     """Stable, filesystem-safe name, so a regenerated report replaces the old one."""
-    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", provider_id).strip("_")[:80] or "message"
-    return f"{provider}-{safe}"
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", provider_id).strip("_") or "message"
+    if len(safe) > 40 or safe != safe.lower():
+        # Outlook ids are long, start the same and differ only by case in places, which
+        # Windows file names ignore. Cutting one short could overwrite another report.
+        safe = hashlib.sha256(provider_id.encode()).hexdigest()[:32]
+    name, _, account = provider.partition(":")
+    if account:
+        name += "-" + hashlib.sha256(account.encode()).hexdigest()[:8]
+    return f"{name}-{safe}"
 
 
 def write_report(

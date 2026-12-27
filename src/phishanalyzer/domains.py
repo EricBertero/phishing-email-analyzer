@@ -26,7 +26,8 @@ def domain_of_address(address: str | None) -> str | None:
 
 def hostname_of_url(url: str) -> str | None:
     try:
-        host = urlsplit(url).hostname
+        # Browsers read "\\" as "/", so "http://evil.example\\@bank.example" opens evil.example
+        host = urlsplit(url.replace("\\", "/")).hostname
     except ValueError:
         return None
     return host.lower().rstrip(".") if host else None

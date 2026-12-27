@@ -15,6 +15,7 @@ htmlcov/
 .env
 credentials.json
 token.json
+outlook_token.bin*
 key.txt
 
 # Local config (copy from config.example.yaml)
