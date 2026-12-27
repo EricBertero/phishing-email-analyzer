@@ -28,6 +28,8 @@ def domain_of_address(address: str | None) -> str | None:
 
 # No real host name is longer than this
 MAX_HOST = 253
+# invisible characters don't count, and anything longer than this can't be a real host either
+MAX_RAW_HOST = 4 * MAX_HOST
 
 # Cyrillic and Greek letters that look the same as English ones
 LOOKALIKES = str.maketrans(
@@ -99,7 +101,10 @@ def _old_ipv4(host: str) -> str | None:
 def browser_host(host: str) -> str | None:
     """The host name a browser would really open, however it was written in the email."""
     # %62ad.example is bad.example
-    host = unquote(host)
+    host = drop_invisible(unquote(host))
+    # some characters turn into many letters, so reading a giant host would take seconds
+    if len(host) > MAX_RAW_HOST:
+        return None
     # full-width letters become normal ones, and other languages have their own dots
     host = unicodedata.normalize("NFKC", host).replace("\u3002", ".")
     # soft hyphens and other invisible characters are dropped by browsers

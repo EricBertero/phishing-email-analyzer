@@ -78,6 +78,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     "reputation.ip_blocklisted": (SENDER, "Security lists report the server that sent it."),
     "reputation.ip_abuse_reports": (SENDER, "Other people reported the server that sent it."),
     "reputation.sender_domain_new": (SENDER, "This address was set up only recently."),
+    "urls.second_phishing_list": (LINK, "Volunteers reported this website for phishing."),
     "urls.domain_new": (LINK, "This website was set up only recently, like most scam sites."),
     "urls.text_mismatch": (LINK, "The link shows one address but opens a different one."),
     "urls.ip_address": (LINK, "It opens a bare number instead of a website name."),
