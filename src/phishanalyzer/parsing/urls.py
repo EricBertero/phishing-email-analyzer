@@ -18,15 +18,19 @@ from phishanalyzer.models import Url
 # A link goes on until a space, a quote or a bracket.
 _URL_RE = re.compile(
     r"""
-    (
-        (?:https?|ftp)://
-        (?: \[[0-9a-f:.]+\]               # the site can be a number like [2001:db8::1]
-          | [^\s/$.?\#<>"'\[\]] )         # or a name, which can't start with one of these
+    (?: (?:https?|ftp)://
+        (?: \[[0-9a-f:.]+\]           # the site can be a number like [2001:db8::1]
+          | [^\s/$.?\#]\S? )        # or a name. Browsers allow odd characters at the start
       | www\.(?=[^\s<>"'\[\]])
     )
     [^\s<>"'\[\]]*
     """,
     re.IGNORECASE | re.VERBOSE,
+)
+# The same with a user name in front, like http://bank"x@site.example. Browsers accept quotes
+# and brackets in the user name, and open the site after the @. The pattern above stops too early.
+_URL_WITH_USER_RE = re.compile(
+    r"""(?:https?|ftp)://[^\s/?#\\@]{0,200}@(?:\[[0-9a-f:.]+\])?[^\s<>"'\[\]]*""", re.IGNORECASE
 )
 _TRAILING = (
     ".,;:!?)]}>'\""
@@ -61,7 +65,11 @@ def _is_web_url(url: str) -> bool:
 
 
 def urls_from_text(text: str) -> list[Url]:
-    found = (match.group() for match in _URL_RE.finditer(text or ""))
+    text = text or ""
+    found = [match.group() for match in _URL_RE.finditer(text)]
+    # Keep both readings, because a mail app and a browser can disagree about where a link ends
+    known = set(found)
+    found += [link for link in _URL_WITH_USER_RE.findall(text) if link not in known]
     return [Url(url=_drop_symbols(_clean(m)), source="text") for m in found]
 
 
