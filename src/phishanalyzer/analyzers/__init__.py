@@ -18,6 +18,7 @@ from phishanalyzer.analyzers.intel import (
     UrlhausAnalyzer,
     VirusTotalAnalyzer,
 )
+from phishanalyzer.analyzers.link_brands import LinkBrandAnalyzer
 from phishanalyzer.analyzers.lures import LureAnalyzer
 from phishanalyzer.analyzers.people import PeopleAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
@@ -27,11 +28,14 @@ from phishanalyzer.analyzers.urls import UrlAnalyzer
 if TYPE_CHECKING:
     from phishanalyzer.config import Settings
     from phishanalyzer.intel import Intel
+    from phishanalyzer.intel.blocklists import Blocklists
     from phishanalyzer.storage import Store
 
 
-def offline_analyzers(settings: Settings | None = None) -> list[Analyzer]:
-    """Checks that need no network access or API keys."""
+def offline_analyzers(
+    settings: Settings | None = None, lists: Blocklists | None = None
+) -> list[Analyzer]:
+    """Checks that need no network access or API keys. `lists` only makes them more exact."""
     # this one needs the list of people from the settings
     people = [PeopleAnalyzer(settings.people)] if settings and settings.people else []
     return [
@@ -42,6 +46,7 @@ def offline_analyzers(settings: Settings | None = None) -> list[Analyzer]:
         FraudAnalyzer(),
         LureAnalyzer(),
         UrlAnalyzer(),
+        LinkBrandAnalyzer(lists),
         AttachmentAnalyzer(),
         *people,
     ]
@@ -59,7 +64,7 @@ def build_analyzers(
     them the sandbox analyzer only looks up existing Hybrid Analysis reports (as in
     `scan-eml`).
     """
-    analyzers = offline_analyzers(settings)
+    analyzers = offline_analyzers(settings, intel.blocklists if intel else None)
     # a mailbox has history to compare with, a single uploaded email doesn't
     if store and provider:
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
@@ -102,6 +107,7 @@ __all__ = [
     "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
+    "LinkBrandAnalyzer",
     "LureAnalyzer",
     "PeopleAnalyzer",
     "PsblAnalyzer",
