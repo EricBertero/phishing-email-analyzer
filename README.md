@@ -147,8 +147,9 @@ Forwarded emails work too: the original sender in the forwarded block is analyse
 
 ## Threat intel
 
-Three free lists work without a key: phishing and scam sites from CERT Polska, malware file
-hashes published by ESET and Cisco Talos, and criminal networks from Spamhaus DROP. They're
+Four free lists work without a key: phishing and scam sites from CERT Polska, more phishing sites
+from Phishing.Database, malware file hashes published by ESET and Cisco Talos, and criminal
+networks from Spamhaus DROP. A list of popular websites keeps those from being flagged by mistake. They're
 downloaded to `data/lists`, refreshed when mail is checked, and compared on your computer, so nothing about your mail is sent
 out. Turn them off with `intel.blocklists: false`. Sources and terms are in
 [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
@@ -289,7 +290,8 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 ## Privacy
 
 - Results and reports are deleted after 90 days while `phish run` is on. Change `keep_days` in
-  `config.yaml`, or set it to 0 to keep them.
+  `config.yaml`, or set it to 0 to keep them. Sender addresses are kept longer, so the app can
+  tell strangers from people who wrote before.
 - `phish delete-data` deletes all results, reports and saved sign-ins from this computer. Your
   emails and their labels stay. Close `phish run` and `phish serve` first.
 - The saved sign-in can only be read by your user account. On Windows it's encrypted.

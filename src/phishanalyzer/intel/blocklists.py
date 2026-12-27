@@ -14,8 +14,10 @@ import json
 import logging
 import math
 import os
+import posixpath
 import re
 import time
+import zlib
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +25,7 @@ from typing import Any
 
 import httpx
 
+from phishanalyzer.domains import hostname_of_url, split_url
 from phishanalyzer.intel.base import IntelUnavailable
 
 HOUR = 3600
@@ -57,6 +60,51 @@ def parse_domains(text: str) -> set[str]:
         for line in _lines(text)
         if "." in line and not re.search(r"[\s<>/]", line)
     }
+
+
+# %XX codes of letters, digits and - . _ ~ mean exactly the same as the character itself
+PLAIN_CODE = re.compile(r"%(4[1-9a-f]|5[0-9af]|6[1-9a-f]|7[0-9ae]|3[0-9]|2[de])", re.IGNORECASE)
+
+
+def page_key(host: str, url: str) -> str:
+    """Host, path and query of a link, the same for every way of writing the same page."""
+    page = split_url(url)[1].partition("#")[0]
+    path, _, query = page.partition("?")
+    path = PLAIN_CODE.sub(lambda code: chr(int(code[1], 16)), path)
+    # /./a, //a and /x/../a all open /a, and a slash at the end changes nothing
+    path = posixpath.normpath("/" + path.lstrip("/")).rstrip("/")
+    return f"{host}{path}" + (f"?{query}" if query else "")
+
+
+def parse_pages(text: str) -> set[str]:
+    """One full link per line."""
+    links = (line for line in _lines(text) if re.match(r"https?://", line, re.IGNORECASE))
+    return {page_key(host, link) for link in links if (host := hostname_of_url(link))}
+
+
+class PopularSites:
+    """The most visited websites, kept as one text because a set of a million names is big."""
+
+    def __init__(self, text: str):
+        # each line is `https://www.example.com,1000`
+        self.text = text.lower()
+        # only lines we can really search, so a new file format is noticed
+        self.count = sum(1 for _ in re.finditer(r"^https?://[^,\s]+,\d+\s*$", self.text, re.M))
+        # answers so far, reading the whole text takes a moment
+        self._known: dict[str, bool] = {}
+
+    def __len__(self) -> int:
+        return self.count
+
+    def covers(self, domain: str) -> bool:
+        """True if this domain or any site below it is popular."""
+        if domain not in self._known:
+            self._known[domain] = f"//{domain}," in self.text or f".{domain}," in self.text
+        return self._known[domain]
+
+    def has(self, host: str) -> bool:
+        """True if this exact site is popular, with or without www."""
+        return f"//{host}," in self.text or f"//www.{host}," in self.text
 
 
 def parse_hashes(text: str) -> set[str]:
@@ -100,6 +148,9 @@ class ListSource:
     terms: str = ""
     credit: str = ""
     max_bytes: int = 50_000_000
+    # the file is a .gz, and this is the most it may unpack to
+    gzipped: bool = False
+    max_unpacked_bytes: int = 100_000_000
 
 
 # Terms were read on 2026-12-27, see docs/THREAT_INTEL.md
@@ -148,6 +199,46 @@ SOURCES = [
         max_age_seconds=14 * DAY,
         terms="https://www.spamhaus.org/drop/terms/",
         credit="The Spamhaus Project",
+    ),
+    # Weaker than CERT Polska: it also lists popular sites and small companies that were hacked
+    ListSource(
+        name="phishing_db",
+        url="https://phish.co.za/latest/phishing-domains-ACTIVE.txt",
+        parse=parse_domains,
+        min_entries=50_000,
+        refresh_seconds=DAY,
+        max_age_seconds=14 * DAY,
+        max_unchanged_seconds=30 * DAY,
+        terms="https://github.com/Phishing-Database/Phishing.Database/blob/master/LICENSE",
+        credit="Copyright (c) Mitchell Krog, Nissar Chababy and Phishing.Database "
+        "Contributors (MIT)",
+    ),
+    ListSource(
+        name="phishing_db_pages",
+        url="https://phish.co.za/latest/phishing-links-ACTIVE.txt",
+        parse=parse_pages,
+        min_entries=5_000,
+        refresh_seconds=DAY,
+        max_age_seconds=14 * DAY,
+        max_unchanged_seconds=30 * DAY,
+        terms="https://github.com/Phishing-Database/Phishing.Database/blob/master/LICENSE",
+        credit="Copyright (c) Mitchell Krog, Nissar Chababy and Phishing.Database "
+        "Contributors (MIT)",
+    ),
+    # Not a threat list: these sites are never flagged because of the list above
+    ListSource(
+        name="popular_sites",
+        url="https://raw.githubusercontent.com/zakird/crux-top-lists/"
+        "main/data/global/current.csv.gz",
+        parse=PopularSites,
+        min_entries=500_000,
+        # Google publishes it once a month
+        refresh_seconds=7 * DAY,
+        max_age_seconds=60 * DAY,
+        max_unchanged_seconds=120 * DAY,
+        terms="https://developer.chrome.com/docs/crux/methodology",
+        credit="Chrome UX Report by Google (CC BY 4.0), collected by zakird/crux-top-lists",
+        gzipped=True,
     ),
 ]
 
@@ -262,6 +353,8 @@ class Blocklists:
         return bytes(body)
 
     def _parse(self, source: ListSource, body: bytes) -> Collection[Any]:
+        if source.gzipped:
+            body = _unpack(body, source.max_unpacked_bytes)
         entries = source.parse(body.decode("utf-8", errors="replace"))
         if len(entries) < source.min_entries:
             raise IntelUnavailable(f"only {len(entries)} entries, so the file looks wrong")
@@ -330,6 +423,20 @@ class Blocklists:
         temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         temp.write_bytes(data)
         temp.replace(path)
+
+
+def _unpack(body: bytes, limit: int) -> bytes:
+    """Unpack a .gz file, stopping at the limit so a small file can't fill the memory."""
+    # 31 tells zlib to expect the gzip format
+    unpacker = zlib.decompressobj(31)
+    try:
+        text = unpacker.decompress(body, limit)
+    except zlib.error as exc:
+        raise IntelUnavailable("the compressed file is damaged") from exc
+    # not at the end means the file was cut off or is bigger than the limit
+    if not unpacker.eof:
+        raise IntelUnavailable("the compressed file is cut off or too large")
+    return text
 
 
 def _past_time(meta: dict[str, Any], key: str, now: float = math.inf) -> float:

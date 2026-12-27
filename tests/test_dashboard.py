@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from phishanalyzer.analyzers import offline_analyzers
-from phishanalyzer.models import Level
+from phishanalyzer.models import Finding, Level, Severity, Verdict
 from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
@@ -298,6 +298,54 @@ def test_upload_rejects_bad_files(env, content, status, message):
     assert response.status_code == status and message in response.text
 
 
+@pytest.mark.parametrize("offline", [True, False])
+def test_uploading_again_with_fewer_checks_does_not_clear_a_warning(env, offline):
+    class Lookup:
+        """Finds a bad link the first time. After that the service is down."""
+
+        name = "lookup"
+        down = False
+
+        async def analyze(self, email):
+            return [
+                Finding(
+                    signal="urls.known_bad",
+                    points=0,
+                    severity=Severity.CRITICAL,
+                    message="link check",
+                    force_critical=not self.down,
+                    unavailable=self.down,
+                )
+            ]
+
+    lookup = Lookup()
+    env.services.upload_analyzers = [*offline_analyzers(), lookup]
+
+    def upload(offline):
+        env.client.post(
+            "/upload",
+            data={"csrf": csrf_of(env), "report": "true", "offline": str(offline).lower()},
+            files={"file": ("x.eml", build_eml(), "message/rfc822")},
+            follow_redirects=False,
+        )
+        [row] = env.store.recent()
+        return row, env.store.get_report("upload", row.provider_id)
+
+    row, report = upload(False)
+    assert row.level is Level.CRITICAL and report.level is Level.CRITICAL
+    lookup.down = True
+    row, report = upload(offline)
+    assert row.level is Level.CRITICAL and report.level is Level.CRITICAL
+    assert row.partial is not offline  # leaving checks out on purpose isn't a failure
+
+
+def test_rescan_by_hand_starts_the_automatic_rechecks_again(env):
+    row = deliver_and_scan(env)
+    env.store.stop_rechecks(row.id)
+    env.client.post(f"/emails/{row.id}/rescan", data={"csrf": csrf_of(env)})
+    assert env.store.get_row_by_id(row.id).rechecks == 0
+
+
 def test_upload_needs_csrf(env):
     response = env.client.post(
         "/upload", data={"csrf": "nope"}, files={"file": ("x.eml", PHISH, "message/rfc822")}
@@ -416,7 +464,6 @@ def _email(provider_id, subject):
 
 
 def _verdict(level):
-    from phishanalyzer.models import Verdict
 
     return Verdict(
         score={Level.CLEAN: 0, Level.CRITICAL: 90}.get(level, 50), level=level, findings=[]
