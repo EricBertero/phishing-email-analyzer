@@ -163,6 +163,10 @@ def create_app(services: Services) -> FastAPI:
             services.scanner, services.watching = None, False
 
         services.setup.on_stopped = stopped
+        # from the sign-in on, hide what an earlier account left behind
+        services.setup.on_signed_in = store.set_current_mailbox
+        if services.setup.state == "signed_in":
+            store.set_current_mailbox(services.setup.provider.mailbox())
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
@@ -185,9 +189,9 @@ def create_app(services: Services) -> FastAPI:
     def shown_mailbox() -> str | None:
         """Only this mailbox's emails are shown, so changing the account doesn't mix them.
 
-        Without a sign-in it's the last one that was checked. None before the first one.
+        Without a sign-in it's the last one that had one. None before the first one.
         """
-        return services.scanner.mailbox if services.scanner else store.last_mailbox()
+        return services.scanner.mailbox if services.scanner else store.current_mailbox()
 
     def is_shown(provider: str) -> bool:
         return shown_mailbox() in (None, provider) or provider == "upload"

@@ -87,13 +87,13 @@ def test_failed_upgrade_leaves_the_old_database_alone(old_db, monkeypatch):
     ],
 )
 def test_damaged_result_does_not_stop_the_upgrade(old_db, change):
+    # A second email like the first one, with something broken in it
+    names = shape(old_db)["scanned_emails"][0] - {"id", "provider_id", "from_addr"}
+    same = ", ".join(sorted(names))
     with closing(sqlite3.connect(old_db)) as conn, conn:
         conn.execute(
-            "INSERT INTO scanned_emails SELECT 2, provider, 'm2', message_id, subject, "
-            "'bob@other.example', from_display, sender_ip, sent_at, scanned_at, score, level, "
-            "partial, findings, labeled, error"
-            + (", 0" if len(shape(old_db)["scanned_emails"][0]) > 16 else "")
-            + " FROM scanned_emails"
+            f"INSERT INTO scanned_emails (id, provider_id, from_addr, {same}) "
+            f"SELECT 2, 'm2', 'bob@other.example', {same} FROM scanned_emails"
         )
         conn.execute(f"UPDATE scanned_emails SET {change} WHERE id = 2")
     store = Store(old_db)

@@ -117,6 +117,15 @@ class PollState(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class AppState(SQLModel, table=True):
+    """Small things the app has to remember, one per row."""
+
+    __tablename__ = "app_state"
+
+    key: str = Field(primary_key=True)
+    value: str
+
+
 class JobStatus(StrEnum):
     AWAITING_APPROVAL = (
         "awaiting_approval"  # sandbox_upload: ask; waits for `phish sandbox approve`
@@ -430,11 +439,17 @@ class Store:
         return SqlIntelCache(self.engine)
 
     # --- cursor -------------------------------------------------------------------------
-    def last_mailbox(self) -> str | None:
-        """The mailbox that was checked most recently, or None before the first one."""
+    def set_current_mailbox(self, mailbox: str) -> None:
+        """Remember who is signed in, so the dashboard shows only their emails."""
         with Session(self.engine) as s:
-            newest = PollState.updated_at.desc()  # type: ignore[attr-defined]
-            return s.exec(select(PollState.provider).order_by(newest).limit(1)).first()
+            s.merge(AppState(key="mailbox", value=mailbox))
+            s.commit()
+
+    def current_mailbox(self) -> str | None:
+        """The mailbox that was signed in last, or None before the first one."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, "mailbox")
+            return state.value if state else None
 
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
