@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning, NavigableString, T
 
 from phishanalyzer.domains import browser_url, drop_invisible, hostname_of_url, split_url
 from phishanalyzer.models import Url
+from phishanalyzer.parsing.wrappers import inner_links, unwrap
 
 # Ported from the hackathon version: http(s)/ftp URLs and bare www. links.
 _URL_RE = re.compile(r"((?:https?|ftp)://[^\s/$.?#].[^\s<>\"'\]\[]*|www\.[^\s<>\"'\]\[]+)", re.I)
@@ -192,6 +193,25 @@ def images_in_html(html: str) -> list[bytes]:
     return images
 
 
+# An email gets at most this many extra links from inside its links
+MAX_HIDDEN = 1_000
+
+
+def hidden_urls(urls: list[Url]) -> list[Url]:
+    """The links written inside other links, so that every link check sees them too."""
+    known = {u.url for u in urls}
+    hidden: list[Url] = []
+    for url in urls:
+        for link in inner_links(url.url) if url.source != "form" else []:
+            if link in known:
+                continue
+            known.add(link)
+            hidden.append(Url(url=link, source="inside"))
+            if len(hidden) == MAX_HIDDEN:
+                return hidden
+    return hidden
+
+
 def extract_urls(text: str, html: str) -> list[Url]:
     """All URLs in the email, de-duplicated; the richest occurrence of each URL wins.
 
@@ -199,6 +219,8 @@ def extract_urls(text: str, html: str) -> list[Url]:
     """
     seen: dict[str, Url] = {}
     for url in [*urls_from_html(html), *urls_from_text(text)]:
+        # read a link rewritten by a security product as the original one
+        url.url = unwrap(url.url)
         key = url.url if url.source != "form" else f"form:{url.url}"
         first = seen.setdefault(key, url)
         # the same link can come back with other words on it, and those need a check too

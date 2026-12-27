@@ -51,6 +51,7 @@ Made by Eric on 2026-12-27.
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory. The app uploads nothing. The EICAR test file is flagged. | Threat intel | done |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
+| 105 | Look inside links | A link rewritten by Microsoft Safe Links, Proofpoint, Cisco or Barracuda is checked as the original, and a link hidden in a redirect such as `google.com/url?q=` gets every link check. | Threat intel | done |
 | 104 | More free hosts | Listed names on 23 more hosts, such as mooo.com and short.gy, are flagged. Popular names on them aren't. | Threat intel | done |
 | 103 | Credits for the lists inside the app | A page linked from every screen names each list, who made it and its license, with the full text where the license asks for it. | Threat intel | done |
 | 102 | Listed phishing sites on free hosting | A listed name on Weebly, GoDaddy, GitBook and similar hosts is flagged, and other names on them aren't. | Threat intel | done |

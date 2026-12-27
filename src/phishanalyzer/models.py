@@ -47,7 +47,8 @@ class Url(BaseModel):
     display_text: str | None = None
     # Words on later copies of the same link
     other_texts: list[str] = Field(default_factory=list)
-    source: str = "text"  # "text" | "html" (link href) | "form" (form action) | "qr"
+    # "text" | "html" (link href) | "form" (form action) | "qr" | "inside" (part of another link)
+    source: str = "text"
 
 
 class ReceivedHop(BaseModel):
