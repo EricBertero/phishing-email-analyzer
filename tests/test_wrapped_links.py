@@ -211,3 +211,27 @@ def test_email_full_of_slow_links_is_cut_off():
     start = time.perf_counter()
     email = make_email(text=" ".join(f"https://s{i}.test/?{nested}" for i in range(1500)))
     assert time.perf_counter() - start < 20 and email.links_skipped
+
+
+def test_proofpoint_link_to_a_front_page_leaves_nothing_behind():
+    email = make_email(
+        text="Open https://urldefense.com/v3/__https://www.shop.example__;!!Ab!x$ now"
+    )
+    assert [u.url for u in email.urls] == ["https://www.shop.example"]
+
+
+@pytest.mark.parametrize("dots", ["..", "%2e%2e", ".%2E"])
+def test_share_address_that_leads_somewhere_else_is_read(dots):
+    link = f"https://www.facebook.com/share/{dots}/l.php?u={PACKED}"
+    assert inner_links(link) == [BAD]
+
+
+def test_link_packed_many_times():
+    packed = PACKED
+    for _ in range(3):
+        packed = packed.replace("%", "%25")
+    assert inner_links(f"https://www.google.com/url?q={packed}") == [BAD]
+    for _ in range(3):
+        packed = packed.replace("%", "%25")
+    # too deep to read, so it can't count as checked
+    assert make_email(text=f"https://www.google.com/url?q={packed}").links_skipped

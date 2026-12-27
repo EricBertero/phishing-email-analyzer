@@ -19,6 +19,8 @@ from phishanalyzer.domains import browser_url, hostname_of_url, registrable_doma
 MAX_LINK = 8_000
 # How many links inside one link are kept
 MAX_INSIDE = 20
+# How many times a link can be packed again and still be read
+MAX_PACKED = 5
 
 SAFE_LINKS = (".safelinks.protection.outlook.com", ".safelinks.protection.office365.us")
 PROOFPOINT = {"urldefense.proofpoint.com", "urldefense.com", "urldefense.us"}
@@ -31,7 +33,7 @@ _SHARE = re.compile(
     r"|(?:www\.)?(?:twitter|x)\.com/(?:intent|share)\b"
     r"|(?:www\.)?linkedin\.com/(?:sharearticle|sharing|cws/share)\b"
     r"|(?:www\.)?pinterest\.com/pin/create\b"
-    r"|(?:api\.whatsapp\.com/send|wa\.me/|t\.me/share)",
+    r"|(?:api\.whatsapp\.com/send|wa\.me/|t\.me/share\b)",
     re.I,
 )
 
@@ -136,7 +138,8 @@ def look_inside(url: str) -> tuple[list[str], bool]:
     """
     host = hostname_of_url(url) or ""
     rest = split_url(url)[1]
-    if _SHARE.match(host + rest[:100]):
+    # /share/../l.php opens /l.php, which does send the reader on
+    if _SHARE.match(host + rest[:100]) and ".." not in unquote(rest.partition("?")[0]):
         return [], False
     skipped = len(rest) > MAX_LINK
     rest = rest[:MAX_LINK]
@@ -152,18 +155,23 @@ def look_inside(url: str) -> tuple[list[str], bool]:
         found.append(f"https://{match.group(1)}")
 
     # it can be packed more than once
-    for _ in range(3):
+    for _ in range(MAX_PACKED):
         found += [m.group(1) or m.group(2) for m in _LINK.finditer(rest)]
         for packed in _BASE64_LINK.findall(rest):
             found += [m.group(1) for m in _LINK.finditer(_from_base64(packed)) if m.group(1)][:1]
         if (plain := unquote(rest)) == rest:
             break
         rest = plain
+    else:
+        # still packed after all that, so say that we didn't see everything
+        skipped |= bool(re.search(r"https?%", rest, re.I))
 
     links: list[str] = []
     # each one once, in the order they were found
     for link in dict.fromkeys(found):
         link = unwrap(browser_url(link))
+        # what's left of a Proofpoint link that couldn't be read as one, its own end isn't ours
+        link = link.partition("__;")[0]
         site = hostname_of_url(link)
         # a link back to the same site is normal, like the page to show after a login
         if not site or "." not in site or site == host or link in links:
