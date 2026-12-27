@@ -140,3 +140,77 @@ def test_hostile_text_stays_fast(part):
     start = time.perf_counter()
     found(part * (100_000 // len(part)), from_=GMAIL)
     assert time.perf_counter() - start < 5
+
+
+# ------------------------------------------------------------------ what the reviewers found
+@pytest.mark.parametrize(
+    ("signal", "text"),
+    [
+        ("secret_payment", "Please make a wire transfer of $24,500 today. Do not call the office."),
+        ("bank_change", "Voici notre nouveau RIB 30004 00012 pour le paiement de la facture."),
+        ("bank_change", "Because of recent scams we ask you to pay the invoice to our new IBAN."),
+        ("bank_change", "Bitte hinterlegen Sie unsere neue Bankverbindung in der Buchhaltung."),
+    ],
+)
+def test_words_that_must_not_hide_a_payment_scam(signal, text):
+    assert f"fraud.{signal}" in signals(run(FraudAnalyzer(), make_email(text=text)))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bonjour, le virement est a faire sur le compte de la societe, comme d'habitude.",
+        "Hola, adjunto la factura. Puede ingresar el importe en la cuenta de la empresa.",
+        "Il pagamento va fatto sul conto della societa, come sempre.",
+        "No need to check the stock. The payment of EUR 450 to the mill went out yesterday.",
+        "I paid the invoice, the bank transfer of 320 GBP is done. No need to call them.",
+        "Could you pick up two gift vouchers for the raffle? Keep the receipt and expense it back.",
+        "Here is the proof of our new gift cards. Can you check the front and back?",
+        "Nous avons cree un nouveau compte 6251 dans votre plan comptable pour les factures.",
+    ],
+)
+def test_everyday_money_talk_is_fine(text):
+    assert signals(run(FraudAnalyzer(), make_email(text=text))) == set()
+
+
+def test_passing_on_change_is_not_a_cheque_scam():
+    text = "The customer's cheque was £5 more than the bill. Can you pass the difference £5 to the "
+    assert "overpayment" not in found(text + "driver for him?")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Are you around? Can you transfer 20 for last night's dinner? I'll send my account details",
+        "How much is left to pay, what's the balance on my account? I'll make a transfer today. "
+        "Are you in the office?",
+    ],
+)
+def test_a_friend_who_wants_money_back_gets_no_warning(verdict_of, text):
+    assert verdict_of(make_email(text=text, from_=GMAIL)).score < 40
+
+
+def test_a_harmless_sentence_does_not_hide_the_code_request():
+    text = "Do not send me the code by post. Your security code arrives by text. Send me the code."
+    assert "asks_code" in found(text)
+
+
+def test_passwords_and_codes_are_not_saved():
+    zipped = [("a.zip", b"PK\x03\x04")]
+    for text, secret in [
+        ("Password: Winter2025", "Winter2025"),
+        ("The password is 48213", "48213"),
+        ("Your security code came by text. Send me 493022 the code", "493022"),
+        (f"Sign in with hunter2secret your email password: {LINK}", "hunter2secret"),
+    ]:
+        email = make_email(text=text, from_=GMAIL, attachments=zipped)
+        assert secret not in str([f.model_dump() for f in run(lures, email)])
+
+
+def test_a_password_that_expires_in_other_languages():
+    for text in (
+        "Su contrasena caduca hoy. Inicie sesion aqui",
+        "La sua password scade oggi, acceda qui",
+        "Ihr Passwort lauft heute ab, bitte anmelden",
+    ):
+        assert "mailbox_problem" in found(f"{text}: {LINK}")

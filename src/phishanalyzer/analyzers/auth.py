@@ -101,9 +101,9 @@ def written_by_receiver(email: Email) -> bool:
 
 
 # who sent it, as the SPF part of the header names it
-_SPF_DOMAIN = re.compile(r"smtp\.(?:mailfrom|helo)=([^\s;]+)", re.I)
+_SPF_DOMAIN = re.compile(r"(?:smtp\.(?:mailfrom|helo)|envelope-from)=([^\s;]+)", re.I)
 # what the sender's domain asks servers to do with fakes. Gmail puts it in a comment.
-_POLICY = re.compile(r"\bdmarc\s*=\s*[a-z]+\s*\(p=(none|quarantine|reject)\b", re.I)
+_POLICY = re.compile(r"\s*dmarc\s*=\s*[a-z]+\s*\(p=(none|quarantine|reject)\b", re.I)
 
 
 def _domain(pattern: re.Pattern[str], props: str) -> str | None:
@@ -111,7 +111,9 @@ def _domain(pattern: re.Pattern[str], props: str) -> str | None:
     match = pattern.search(props)
     if not match:
         return None
-    return match.group(1).rpartition("@")[2].strip("<>\"'").lower()[:253] or None
+    domain = match.group(1).rpartition("@")[2].strip("<>\"'").lower()[:253]
+    # Microsoft writes "none" when there is no domain
+    return None if domain in ("", "none") else domain
 
 
 def checks_summary(header: str | None, from_domain: str | None, trusted: bool) -> Finding:
@@ -119,7 +121,10 @@ def checks_summary(header: str | None, from_domain: str | None, trusted: bool) -
     results = parse_auth_results(header or "")
     spf, spf_props = next(iter(results.get("spf", [])), ("missing", ""))
     dmarc = next((result for result, _ in results.get("dmarc", [])), "missing")
-    policies = {p.lower() for p in _POLICY.findall(_QUOTED.sub("", header or ""))}
+    parts = _QUOTED.sub("", header or "").split(";")
+    policies = {m.group(1).lower() for part in parts if (m := _POLICY.match(part))}
+    if dmarc == "missing":
+        policies = set()
     return Finding(
         signal="auth.checks",
         points=0,
@@ -164,7 +169,10 @@ class AuthAnalyzer:
                     ),
                     checks_summary(None, from_domain, trusted=False),
                 ]
+            # only the result and the sender's address, the comment can hold anything
+            sender = re.search(r"\benvelope-from=[^\s;]+", _COMMENT.sub(" ", spf_header))
             header = "spf=" + spf_header.split()[0] if spf_header.split() else ""
+            header += f" {sender.group(0)}" if header and sender else ""
 
         results = parse_auth_results(header)
         trusted = written_by_receiver(email)

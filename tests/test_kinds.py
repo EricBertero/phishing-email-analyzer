@@ -5,10 +5,14 @@
 * Tests for the "likely spam or phishing" answer and for the check that finds junk adverts.
 """
 
+import json
+
 import pytest
-from conftest import make_email, run, signals
+from conftest import build_eml, make_email, run, signals
+from typer.testing import CliRunner
 
 from phishanalyzer.analyzers.adverts import AdvertAnalyzer
+from phishanalyzer.cli import app
 from phishanalyzer.models import Finding, Kind, Level, Severity, Verdict
 from phishanalyzer.scoring import score_findings
 
@@ -107,3 +111,30 @@ def test_normal_mail_is_not_an_advert(text):
 def test_an_old_email_being_quoted_is_not_an_advert():
     text = "Please block this sender.\n\n> We offer SEO services, order now, free quote."
     assert signals(run(adverts, make_email(text=text))) == set()
+
+
+def test_prize_scam_with_advert_words_is_not_spam(verdict_of):
+    text = (
+        "You have won a prize of $1,000,000! Claim your prize now. Please make a wire transfer of "
+        "the $500 fee. https://bit.ly/abc Buy now, limited time, 50% off, free shipping. SEO "
+        "services, discount, wholesale."
+    )
+    headers = [("Reply-To", "claims@prize-office.example")]
+    result = verdict_of(make_email(text=text, headers=headers, authenticated=False))
+    assert result.kind != Kind.SPAM
+
+
+def test_advert_from_a_badly_set_up_sender_is_not_phishing():
+    result = verdict(Level.SUSPICIOUS, spam__advert=20, auth__dmarc_fail=30)
+    assert result.kind == Kind.UNSURE
+
+
+def test_scan_eml_says_what_it_is(tmp_path):
+    file = tmp_path / "mail.eml"
+    file.write_bytes(
+        build_eml(text="Our bank details have changed, please pay the invoice to our new IBAN.")
+    )
+    result = CliRunner().invoke(app, ["scan-eml", str(file), "--offline"])
+    assert "likely phishing" in result.output
+    as_json = CliRunner().invoke(app, ["scan-eml", str(file), "--offline", "--json"])
+    assert json.loads(as_json.stdout)[0]["kind"] == "phishing"

@@ -366,7 +366,8 @@ _SCAN_FOR = any_of(
 # the buyer sends too much and wants the rest passed on, before the check bounces
 _OVERPAY = any_of(
     r"\b(?:cashier'?s?|certified|bank|personal) (?:check|cheque|draft)\b",
-    r"\b(?:cheques?|checks?)\b[^.?!\n]{0,80}\b(?:extra|more than|on top|surplus)\b",
+    r"\b(?:send|mail|issue|post)\b[^.?!\n]{0,40}\b(?:cheques?"
+    r"|checks?)\b[^.?!\n]{0,80}\b(?:extra|more than|on top|surplus)\b",
     r"\b(?:over ?paid|overpayment|sent too much|paid too much|extra funds)\b",
 )
 _PASS_ON = any_of(
@@ -515,7 +516,7 @@ _BILL_FOR_IT = any_of(
 # an honest one waits until you say yes
 _YOU_CHOOSE = any_of(
     r"\b(?:until you (?:confirm|agree)|if you(?:'d| would)? (?:want us|like us|like to (?:stop"
-    r"|keep|renew))|signed up for|only if you|nur auf ihren|si vous souhaitez)\b"
+    r"|keep|renew))|only if you|nur auf ihren|si vous souhaitez)\b"
 )
 _HURRY_UP = any_of(
     r"\b(?:within|in|dans les|sous|entro|en|innerhalb|binnen) (?:\w+ )?\d+ (?:\w+ )?(?:days?|jours"
@@ -537,6 +538,8 @@ _INSTITUTION = any_of(
 
 
 # Stories that honest companies also tell. They only raise a warning when something else is off.
+# the words around these can hold a real password or code
+_SECRETS = {"asks_password", "asks_card_details", "mail_password", "asks_code"}
 _COMMON = {
     f"fraud.{name}"
     for name in (
@@ -692,9 +695,11 @@ class LureAnalyzer:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
             words = phrase.group(0).split()
             # what sits between "enter" and "password" could be a real password
-            if signal in ("asks_password", "asks_card_details") and len(words) > 2:
+            if signal in _SECRETS and len(words) > 2:
                 words = [words[0], "...", words[-1]]
-            findings.append(make_finding(signal, points, severity, message, phrase=" ".join(words)))
+            # here the password is the last word, so nothing from the message is kept
+            saved = {} if signal == "file_password" else {"phrase": " ".join(words)}
+            findings.append(make_finding(signal, points, severity, message, **saved))
 
         if any(u.source == "qr" for u in email.urls) and not official:
             scan = _together(text, _SCAN, _SCAN_FOR)

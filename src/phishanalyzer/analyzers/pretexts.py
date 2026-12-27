@@ -104,12 +104,10 @@ _LATER = any_of(
 )
 # only somebody planning a theft asks what is on the account
 _BALANCE = any_of(
-    r"\b(?:how much|what)\b[^.?!\n]{0,40}\b(?:available|balance|left|have)\b[^.?!\n]{0,30}"
+    r"\b(?:how much|what)\b[^.?!\n]{0,40}\b(?:available|left|have)\b[^.?!\n]{0,30}"
     r"\b(?:account|bank)\b",
-    r"\b(?:current|available|account|bank) balance\b",
     r"\bquanto\b[^.?!\n]{0,40}\bsul conto\b|\bcombien\b[^.?!\n]{0,40}\bsur le compte\b",
     r"\bcuanto\b[^.?!\n]{0,40}\ben la cuenta\b|\bwie ?viel\b[^.?!\n]{0,40}\bauf dem konto\b",
-    r"\b(?:saldo|solde)\b",
 )
 
 # ------------------------------------------------------------------ mailbox trouble
@@ -121,6 +119,9 @@ _MAILBOX = any_of(
     r"\b(?:casella(?: \w+)?(?: pec| di posta)?|posta elettronica|spazio (?:mail|di posta))\b",
     r"\b(?:buzon|bandeja de entrada|cuenta de correo|correo (?:electronico|corporativo))\b",
     r"\b(?:postfach|e-?mail-?(?:konto|speicher)|mailkonto|speicherplatz)\b",
+    # the English one is in content.py
+    r"\b(?:mot de passe|contrasena|clave de acceso|passwort|kennwort|wachtwoord|senha)\b"
+    r"|\b(?:sua|tua|la) password\b",
     r"\b(?:caixa de (?:entrada|correio)|postvak|mailbox)\b",
 )
 _MAILBOX_TROUBLE = any_of(
@@ -347,8 +348,8 @@ def soft_stories(
                 secret,
             )
 
-    code = find_request(_CODE, text) and find_request(_GIVE_CODE, text, near=_CODE)
-    if code and not _NOT_WANTED.search(text[max(0, code.start() - 40) : code.start()]):
+    code = find_request(_CODE, text) and _wanted(_GIVE_CODE, text, _CODE)
+    if code:
         add(
             "asks_code",
             40,
@@ -376,14 +377,7 @@ def soft_stories(
             "school's or company's name for this. Call the buyer on the number from its site.",
             credit,
         )
-    untraceable = next(
-        (
-            m
-            for m in find_requests(_UNTRACEABLE, text, near=_OWED)
-            if not _NOT_WANTED.search(text[max(0, m.start() - 40) : m.start()])
-        ),
-        None,
-    )
+    untraceable = _wanted(_UNTRACEABLE, text, _OWED)
     if untraceable and not official and find_request(_PRESSED, text):
         add(
             "odd_payment",
@@ -392,6 +386,14 @@ def soft_stories(
             "office, police or real company asks for that.",
             untraceable,
         )
+
+
+def _wanted(pattern: re.Pattern[str], text: str, near: re.Pattern[str]) -> re.Match[str] | None:
+    """The first request that isn't "don't do this". One such sentence must not hide the rest."""
+    for match in find_requests(pattern, text, near=near):
+        if not _NOT_WANTED.search(text[max(0, match.start() - 40) : match.start()]):
+            return match
+    return None
 
 
 def _known_person(text: str, webmail: bool, add: Add) -> None:
@@ -411,7 +413,8 @@ def _known_person(text: str, webmail: bool, add: Add) -> None:
     if sure or len(signs) >= 4:
         add(
             "person_in_a_hurry",
-            40 if sure else 25,
+            # three signs can still be a friend who wants 20 for dinner
+            40 if sure and len(signs) >= 4 else 30 if sure else 25,
             "Someone writes from a free email address, wants a favour or money, and gives "
             "reasons why you can't reach them the usual way. Call them on a number you already "
             "have.",
