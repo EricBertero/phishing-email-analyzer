@@ -85,7 +85,8 @@ Made by Eric on 2026-12-27.
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
 | 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | todo |
-| 26 | Signed installer with updates | A Windows installer that needs no Python, starts with the computer and updates itself. macOS follows. | Engineering | todo |
+| 508 | Windows installer | An installer that needs no Python or admin password. The app starts with Windows, has an icon next to the clock, and keeps its data in the user's own folder. Every build is installed and tried on a real Windows machine. | Engineering | done |
+| 26 | Signed installer with updates | The installer is signed, so Windows doesn't warn about it, and the app updates itself. macOS follows. Signing needs a certificate from Eric. | Engineering | needs Eric |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
 | 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
 | 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |
