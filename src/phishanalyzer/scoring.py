@@ -26,12 +26,21 @@ RISKY_FROM_STRANGERS = (
     "people.",
     "content.credential_request",
     "content.payment_lure",
+    "urls.imitates_brand",
+    "urls.knows_reader",
 )
 
 
 def _first_time_request(findings: list[Finding], settings: Settings) -> list[Finding]:
     """Extra points when a first-time sender asks for something risky."""
-    present = {f.signal for f in findings if f.points > 0 and not f.unavailable}
+    # a link that only mentions a brand, like an app for Shopify, isn't a request
+    present = {
+        f.signal
+        for f in findings
+        if f.points > 0
+        and not f.unavailable
+        and not (f.signal == "urls.imitates_brand" and f.evidence.get("match") == "mention")
+    }
     risky = sorted(s for s in present if s.startswith(RISKY_FROM_STRANGERS))
     if not STRANGERS & present or not risky:
         return []
@@ -74,6 +83,11 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
     weighted += _first_time_request(weighted, settings)
     weighted += _combinations(weighted)
     total = sum(max(f.points, 0) for f in weighted if not f.unavailable)
+    # An advert is a nuisance and not a danger. It can make an email Low, but it can't cause a
+    # warning or make one worse.
+    rest = total - sum(max(f.points, 0) for f in weighted if f.signal == "spam.advert")
+    if total != rest:
+        total = max(rest, min(total, settings.thresholds.suspicious - 1))
     score = min(total, MAX_SCORE)
     level = settings.thresholds.level_for(score)
 

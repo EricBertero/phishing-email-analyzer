@@ -21,6 +21,7 @@ import re
 from phishanalyzer.analyzers.auth import parse_auth_results, written_by_receiver
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.fraud import (
+    CLICK_TRACKERS,
     NEAR,
     any_of,
     find_request,
@@ -30,7 +31,13 @@ from phishanalyzer.analyzers.fraud import (
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
 from phishanalyzer.analyzers.pretexts import PAGE_ENDINGS, soft_stories
-from phishanalyzer.domains import domain_of_address, hostname_of_url, is_webmail, registrable_domain
+from phishanalyzer.domains import (
+    domain_of_address,
+    hostname_of_url,
+    is_webmail,
+    registrable_domain,
+    same_org,
+)
 from phishanalyzer.models import Email, Finding, Severity
 from phishanalyzer.parsing.text import message_text, normalise
 
@@ -144,7 +151,7 @@ _BILLED = any_of(
     r"\b(?:subscription|order|purchase|invoice|plan|membership|transaction)\b",
 )
 _AMOUNT = re.compile(
-    r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp|cad)) ?\d{2,}|\b\d{2,}(?:[.,]\d\d)? ?"
+    r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp|cad)) ?\d[\d.,]{0,12}\d|\b\d[\d.,]{0,12}\d ?"
     r"(?:[$\u20ac\u00a3]|(?:usd|eur|euros?|gbp|cad|dollars?|pounds?)\b)",
     re.I,
 )
@@ -310,6 +317,7 @@ _CARD_SECRET = re.compile(
     r"|credentials|password)|carte bancaire|numero de carte|code confidentiel|(?:datos|numero) de "
     r"(?:su |la |tu )?tarjeta|(?:dati|numero) (?:della|di) (?:sua |tua )?carta|codice (?:pin|otp)"
     r"|kartennummer|kreditkarte\w*|kartendaten|tan)\b"
+    r"|\bwith your (?:online )?bank(?:ing)? (?:login|credentials|password|account)\b"
     r"|\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
     re.I,
 )
@@ -345,7 +353,9 @@ _SCAN = any_of(
     r"|\binquadr\w+\b|\bscannen\b"
 )
 _SCAN_FOR = any_of(
-    r"\b(?:fax|voice ?mail|document|pay|fine|fee|bank|refund|confirm|verify|claim|password"
+    r"\b(?:sign(?![- ]?(?:in|on|up)\b)|signature|fax|voice ?mail|document|pay|fine|fee|bank"
+    r"|refund|confirm|verify"
+    r"|claim|password"
     r"|benefits?"
     r"|payroll|salary|payslip|bonus)\b",
     r"\b(?:payer|regler|amende|banque|confirmer|verifier|remboursement|salaire)\b",
@@ -369,6 +379,7 @@ _COPYRIGHT = any_of(
     r"\b(?:using|used|use|copied|stole|stolen|published?)\b[^.?!\n]{0,40}\b(?:my|our|the) "
     r"(?:\w+ )?(?:images?|photos?|pictures?|photographs?|work|content|video|music|font)\b",
     r"\bcopyright (?:infring\w+|violation|claim|complaint)\b",
+    r"\bowns? (?:the )?(?:images?|photos?|pictures?|photographs?)\b",
     r"\b(?:mes|nos) (?:photos|images)\b[^.?!\n]{0,60}\bsans (?:autorisation|licence)\b",
 )
 # said as a threat, and not "no legal action needed"
@@ -376,7 +387,8 @@ _LEGAL = any_of(
     r"\b(?:my|our) (?:lawyer|attorney|legal team)\b|\b(?:this is|it is|it's) illegal\b",
     r"\b(?<!no )(?:legal action|lawsuit)\b(?! (?:is )?(?:needed|required))|\bsue you\b"
     r"|\bin court\b",
-    r"\bcopyright (?:infring\w+|violation)\b|\bviolat(?:es|ing) (?:my|our) (?:rights|copyright)\b",
+    r"\bcopyright (?:infring\w+|violation)\b|\b(?:avoid|legal|court) proceedings\b"
+    r"|\bviolat(?:es|ing) (?:my|our) (?:rights|copyright)\b",
     r"\b(?:avocat|tribunal|abogado|avvocato|anwalt)\b",
 )
 _PROOF = any_of(
@@ -461,6 +473,9 @@ _HIDDEN_FILE = any_of(
     r"|proposal|agreement|invoice|statement)\b",
     r"\b(?:document|file|contract|statement) (?:\w+ ){0,4}(?:shared with you|waiting for you"
     r"|ready (?:for you|to (?:view|sign)))\b",
+    r"\b(?:pay ?slip|pay ?stub|statement|bonus letter)\b[^.?!\n]{0,20}\b(?:is ready"
+    r"|is available)\b",
+    r"\b(?:signature is (?:requested|required|needed)|please sign)\b",
     r"\b(?:message vocal|messagerie vocale|document (?:partage|securise)|documento (?:compartido"
     r"|condiviso|protetto)|mensaje de voz|messaggio vocale|sprachnachricht|dokument (?:freigegeben"
     r"|geteilt))\b",
@@ -486,15 +501,21 @@ _FALSE_REGISTRY = any_of(
 # lists of companies or trademarks that send bills nobody asked for
 _REGISTER = any_of(
     r"\b(?:trade ?marks?|patents?|(?:business|company|corporate|trade|industry) (?:\w+ )?"
-    r"(?:directory|register|registry|guide|listing)|domain (?:listing|search registration))\b",
+    r"(?:directory|register|registry|guide|listing)|domain (?:\w+ )?(?:listing|registration))\b",
     r"\b(?:annuaire|registre) (?:des |du |de |professionnel|commercial)\w*|\bmarque deposee\b",
     r"\b(?:directorio|guia|registro) (?:de |mercantil|empresarial|comercial)\w*",
     r"\b(?:elenco|registro|annuario) (?:delle |degli |di |aziendale|imprese)\w*",
-    r"\b(?:firmen|branchen|gewerbe|unternehmens)(?:verzeichnis|register|eintrag|buch)\w*",
+    r"\b(?:firmen|branchen|gewerbe|unternehmens|marken)(?:verzeichnis|register|eintrag|buch)\w*",
 )
 _BILL_FOR_IT = any_of(
-    r"\b(?:fee|payable|past due|overdue|invoice|solicitation|annual|jahresbeitrag|jahresgebuhr"
+    r"\b(?:fee|payable|past due|overdue|invoice|solicitation|annual|payment|zahlbar|berechnen"
+    r"|rechnung|jahresbeitrag|jahresgebuhr"
     r"|gebuhr\w*|cotisation|frais|tarif|cuota|importe|tasa|canone|quota|costo)\b"
+)
+# an honest one waits until you say yes
+_YOU_CHOOSE = any_of(
+    r"\b(?:until you (?:confirm|agree)|if you(?:'d| would)? (?:want us|like us|like to (?:stop"
+    r"|keep|renew))|signed up for|only if you|nur auf ihren|si vous souhaitez)\b"
 )
 _HURRY_UP = any_of(
     r"\b(?:within|in|dans les|sous|entro|en|innerhalb|binnen) (?:\w+ )?\d+ (?:\w+ )?(?:days?|jours"
@@ -520,7 +541,7 @@ _COMMON = {
     f"fraud.{name}"
     for name in (
         "small_fee", "refund_lure", "loss_threat", "file_behind_login", "mail_login",
-        "asks_password", "mailbox_problem", "shared_document",
+        "asks_password", "mail_password", "mailbox_problem", "shared_document",
         "qr_request", "cancel_by_phone", "easy_money", "false_registry",
     )
 }  # fmt: skip
@@ -555,6 +576,9 @@ _PLAIN_WORDS = {
     "messagerie", "meet", "network", "now", "ops", "paiement", "pagamento", "pago", "paket",
     "posta", "postfach", "pro", "rechnung", "regler", "rinnovo", "rinnova", "sede", "sendung",
     "sicher", "spedizione", "tech", "tributaria", "verificacion", "verifica", "video", "virement",
+    "apply", "approval", "check", "doc", "drop", "erneuern", "esign", "folder", "invite",
+    "listings", "loan", "loans", "paystub", "payslip", "preview", "quote", "redeliver", "rfq",
+    "salary", "scan", "send", "signing", "tan", "upload", "vendor", "view", "voicemails",
     "zahlung", "zentral", "zentrale", "zustellen", "zustellung",
 }  # fmt: skip
 
@@ -594,11 +618,30 @@ def _is_plain(word: str) -> bool:
 def _invented_name(email: Email) -> list[str] | None:
     """The words, when the sender's or a link's domain is nothing but everyday words."""
     hosts = [domain_of_address(email.from_addr), *(hostname_of_url(u.url) for u in email.urls[:50])]
-    for host in hosts:
-        words = (registrable_domain(host) or "").split(".")[0].split("-") if host else []
-        # one real name in a domain is fine, like in "coastal-bank"
-        if len(words) > 1 and sum(_is_plain(w) for w in words) >= max(2, len(words) - 1):
-            return words[:5]
+    return next((words for host in hosts if (words := _made_of_words(host))), None)
+
+
+def _made_of_words(host: str | None) -> list[str] | None:
+    words = (registrable_domain(host) or "").split(".")[0].split("-") if host else []
+    # one real name in a domain is fine, like in "coastal-bank"
+    if len(words) > 1 and sum(_is_plain(w) for w in words) >= max(2, len(words) - 1):
+        return words[:5]
+    return None
+
+
+def _odd_link(email: Email) -> str | None:
+    """The first link to a made-up looking site that has nothing to do with the sender."""
+    brands = set().union(*load_brands().values())
+    senders = [email.from_addr, email.forwarded.from_addr if email.forwarded else None]
+    for url in email.urls[:50]:
+        host = hostname_of_url(url.url)
+        domain = registrable_domain(host) if host else None
+        if not domain or domain in brands or domain in CLICK_TRACKERS:
+            continue
+        if any(same_org(host, domain_of_address(address)) for address in senders):
+            continue
+        if _made_of_words(host):
+            return host[:100]
     return None
 
 
@@ -694,9 +737,21 @@ class LureAnalyzer:
                     "you to follow a link.",
                 )
             )
+        if not official and (host := _odd_link(email)):
+            findings.append(
+                make_finding(
+                    "odd_link_domain",
+                    20,
+                    Severity.MEDIUM,
+                    "The link doesn't go to the sender's site or to a company we know. Its address "
+                    "is made of everyday words, like the ones scammers register.",
+                    host=host,
+                )
+            )
         # The rest only matters when the message also wants something from you
         wants = findings or find_request(CREDENTIAL_REQUEST, text)
-        if _known_domain(email) or not clicks or not wants:
+        calls = any(f.signal == "fraud.bank_callback" for f in findings)
+        if _known_domain(email) or not (clicks or calls) or not wants:
             return findings
         invented = _invented_name(email)
         if invented:
@@ -921,6 +976,8 @@ class LureAnalyzer:
 
         # an amount and a deadline for a listing nobody ordered makes it worse
         bill = _together(text, _REGISTER, _BILL_FOR_IT, _AMOUNT, _HURRY_UP)
+        if bill and find_request(_YOU_CHOOSE, text):
+            bill = None
         registry = bill or find_request(_FALSE_REGISTRY, text)
         if registry and not official:
             add(

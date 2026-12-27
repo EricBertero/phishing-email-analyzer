@@ -67,6 +67,9 @@ _REPORTED = any_of(
     r"|claims|pretend|pretends|try|tries|use|uses|may|might|will|can|could|often|pose|trick|make"
     r"|love|invent|demand|request|urge|call|calls|email|emails)\b",
     r"\bpretend(?:s|ing)? to be\b",
+    # "other scams ask you to pay in bitcoin"
+    r"\bscams?\b(?: \w+){0,6} (?:ask|asks|asking|tell|tells|want|wants|say|says) "
+    r"(?:you|people|staff)\b",
     r"\bif (?:you|anyone|someone|somebody) (?:ever )?(?:receives?|gets?|sees?|asks?|says?)\b",
     r"\b(?:emails?|messages?|calls?|someone|somebody|others|anyone) "
     r"(?:saying|claims?|claiming|says)\b",
@@ -83,11 +86,14 @@ _SPEECH = any_of(
     r"\b(?:another|one|emails?|messages?)\b[^.?!\n]{0,60}\b(?:says?|reads?|asks? (?:them|you|staff"
     r"|people) to)\W*$",
     r"\b(?:things|messages?|emails?|texts?|lines|phrases|something|subjects?) (?:like|such as)\W*$",
+    r"\b(?:typical|real|common) (?:\w+ )?(?:line|example|version|subject)s? (?:reads?|says?"
+    r"|is)\W*$",
     r"\bforwarded (?:us|me) this(?: one)?\W*$",
     r"\b(?:des messages comme|mensajes como|messaggi come|nachrichten wie)\W*$",
 )
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
 _NOT_MINE = re.compile(
+    r"(?<!could )(?<!can )(?<!would )(?<!will )"
     r"\b(?:your|you|you've|their|his|her|its|votre|vos|vous avez|tuo|tua|suo nuovo|tu|tus"
     r"|not|never|open(?:ing)?|create|creating) (?:(?:a|an|the|own) )?$",
     re.I,
@@ -146,7 +152,7 @@ _BANK_CHANGE = any_of(
     r"\b(?:old|previous|former|usual) (?:bank |banking )?(?:account|details|iban)\b",
     # German
     r"\b(?:neue|geanderte|aktualisierte)[nrs]? (?:bankverbindung|bankdaten|iban|kontodaten"
-    r"|kontoverbindung|konto)\b",
+    r"|kontoverbindung|konto)\b(?! in der buchhaltung)",
     r"\b(?:bankverbindung|bankdaten|iban|kontodaten|kontoverbindung)\b[^.?!\n]{0,40}"
     r"\b(?:geandert|gewechselt|aktualisiert)\b",
     r"\b(?:wir haben|ich habe)\b[^.?!\n]{0,30}\b(?:bank|konto|iban) gewechselt\b",
@@ -163,7 +169,8 @@ _BANK_CHANGE = any_of(
     r"\b(?:coordonnees bancaires|rib|iban) (?:ont|a) (?:ete )?"
     r"(?:change|modifiee?s?|mise?s? a jour)\b",
     r"\b(?:nous avons|j'ai) (?:recemment )?change de (?:banque|compte|rib)\b",
-    r"\bnouve(?:au|l|lles) (?:rib|iban|compte(?: bancaire)?|coordonnees bancaires)\b",
+    r"\bnouve(?:au|l|lles) (?:rib|iban|compte(?: bancaire)?|coordonnees bancaires)\b"
+    r"(?! (?:\d|comptable|client|utilisateur|en ligne))",
     r"\bchangement (?:de |du )?(?:rib|iban|banque|compte|coordonnees bancaires)\b",
     # Spanish
     r"\b(?:hemos|he) cambiado (?:de |la |el |nuestra )?(?:banco|cuenta|entidad|iban)\b",
@@ -187,6 +194,7 @@ _CARD = any_of(
     r"\b(?:apple|itunes|google ?play|steam|ebay|amazon|visa|target|walmart|razer|xbox"
     r"|playstation|psn|sephora|vanilla|nike|paysafe|neosurf|transcash)"
     r" (?:gift )?(?:cards?|vouchers?|e-?codes?)\b",
+    r"\b(?:pre-?paid (?:visa |mastercard )?|(?:visa|mastercard) pre-?paid )cards?\b",
     r"\bcartes?[- ]cadeaux?\b", r"\btarjetas? (?:de )?regalo\b", r"\b(?:carte|buoni) regalo\b",
     r"\b(?:geschenk|gutschein)-?(?:karten?|codes?)\b", r"\bgutscheine?\b",
 )  # fmt: skip
@@ -207,7 +215,8 @@ _CODES = any_of(
     r"\b(?:envi|mand)\w{1,6} (?:\w+ ){0,3}codigos?\b", r"\brasca\w{0,3}\b",
 )  # fmt: skip
 _PAY_BACK = any_of(
-    r"\breimburse you\b", r"\bpay you back\b",
+    r"\breimburse you\b", r"\b(?:expense|pay) it back\b", r"\bfront and back\b",
+    r"\bpay you back\b",
     r"\b(?:you're|you are|get you) (?:paid back|reimbursed)\b",
     r"\bvous? rembourse\w*\b", r"\bti rimbors\w+\b", r"\bte (?:devuelvo|devolvere|reembols\w+)\b",
 )  # fmt: skip
@@ -227,7 +236,7 @@ _PAYMENT_ASK = any_of(
     r"[^.?!\n]{0,50}\b(?:wire|bank transfer|transfer|payment|funds)\b",
     rf"\b(?:wire|transfer|payment|tranche|sum)\b[^.?!\n]{{0,40}}{_AMOUNT}",
     r"\b(?:deposit|payment|transfer|wire|sum|balance|virement|bonifico|transferencia) (?:of|de|di) "
-    r"(?:[a-z]{3} ?)?[$\u20ac\u00a3]? ?\d[\d., ]{2,}",
+    r"(?:[a-z]{2,3} ?)?[$\u20ac\u00a3]? ?\d[\d., ]{2,}",
     r"\b(?:get|push|put|do) (?:an? |the |this )?(?:\w+[ -]){0,3}(?:transfer|payment|wire)"
     r" (?:out|through|today|now|over)\b",
     r"\b(?:uberweisung|betrag|zahlung)\b[^.?!\n]{0,40}\d[\d., ]{2,} ?(?:eur|euro|\u20ac)",
@@ -248,6 +257,7 @@ _SECRECY = any_of(
     r"\b(?:confidential|sensitive|private) (?:transaction|payment|acquisition|matter|task|deal)\b",
     r"\bstrictly (?:confidential|private)\b", r"\b(?:discreet(?:ly)?|discretion)\b",
     r"\bbetween (?:us|you and me)\b",
+    r"\bnon parl\w+ (?:con|a) nessuno\b",
     r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",
     r"\bstrictement confidentiel(?:le)?\b", r"\bentre nous\b", r"\bn'en parlez a personne\b",
     r"\bestrictamente confidencial\b", r"\bentre nosotros\b", r"\bno (?:lo|se lo) coment\w+\b",
@@ -257,7 +267,7 @@ _NO_CALLS = any_of(
     r"\b(?:can't|cannot|can not|unable to) "
     r"(?:talk|speak|(?:take|receive|answer) (?:\w+ )?calls?)\b",
     r"\b(?:email only|no calls|only (?:by|via|through) email)\b",
-    r"\b(?:don't|do not) (?:try to )?(?:call|ring|phone)\b",
+    r"\b(?:don't|do not) (?:try to )?(?:call|ring|phone)\b(?! (?:it|them|that|this|the))",
     r"\b(?:nicht (?:telefonieren|ans telefon|anrufen)|nur per (?:e-?mail|mail))\b",
     r"\bnon posso (?:parlare|rispondere|telefonare)\b",
     r"\bpeux pas (?:parler|telephoner|repondre|prendre d'appels?)\b",
@@ -269,6 +279,7 @@ _SKIP_STEPS = any_of(
     r"(?:paperwork|invoice|po|purchase order|approval|documents?) (?:later|after\w*)\b",
     r"\b(?:skip|bypass|without) (?:the )?(?:usual |normal )?(?:approvals?|process|sign-?off"
     r"|checks)\b",
+    r"\bno need to (?:check|confirm|verify|call|ask|double[- ]check)\b",
     r"\b(?:before|miss) (?:the )?(?:bank )?cut-?off\b",
 )
 _CARD_EXTRA = any_of(*(p.pattern for p in (_CODES, _SECRECY, _NO_CALLS, _PAY_BACK)))

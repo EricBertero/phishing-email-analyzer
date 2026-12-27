@@ -15,11 +15,13 @@ import re
 from collections.abc import Callable
 
 from phishanalyzer.analyzers.fraud import (
+    _ASKS_NUMBER,
     _FAVOUR,
     _NO_CALLS,
     _SECRECY,
     any_of,
     find_request,
+    find_requests,
 )
 
 Add = Callable[[str, int, str, re.Match[str]], None]
@@ -56,6 +58,8 @@ _ONLY_WRITE = any_of(
 )
 _HELP = any_of(
     r"\b(?:need|want|like) (?:a hand|your help|you to (?:handle|take care|do|help|sort|run))\b",
+    r"\b(?:something|a few things) (?:done|handled|sorted)\b",
+    r"\b(?:operation|affaire|dossier) a (?:regler|traiter)\b",
     r"\b(?:something|a (?:quick |small )?(?:thing|job)) (?:for me|i need|you can)\b",
     r"\b(?:une )?petite? (?:course|service|tache|mission)\b|\b(?:te|vous) confier\b",
     r"\b(?:kurze bitte|kleine(?:n|r)? (?:aufgabe|gefallen|bitte))\b",
@@ -78,9 +82,14 @@ _EXCUSE = any_of(
 _WANTS_MONEY = any_of(
     r"\b(?:cover|lend me|spot me|borrow|transfer|wire|send) (?:about |around |[$\u20ac\u00a3] ?)?"
     r"\d{2}",
-    r"\b(?:payment|transfer|wire|invoice) (?:out|through|over|paid|sent|done|today)\b",
-    r"\b(?:client|customer|staff) gifts?\b|\bcadeaux? (?:pour les )?(?:clients?|du personnel)\b",
-    r"\b(?:virement|bonifico|uberweisung|uberweisen|transferencia)\b",
+    # "get a payment out today", and not "did the transfer arrive"
+    r"\b(?:get|push|make|send|put|need|do|process|arrange|approve) (?:an? |the |this |out )?"
+    r"(?:[\w-]+ ){0,3}(?:payment|transfer|wire)\b",
+    r"\b(?:buy|get|pick up|order|for the|about)\b[^.?!\n]{0,40}\b(?:client|customer"
+    r"|staff) gifts?\b",
+    r"\bpour les cadeaux\b|\bcadeaux? (?:clients?|du personnel)\b",
+    r"\b(?:serve|servono|fare|fai|faccia|besoin|faire|fais|faites|brauche|machen|necesito|hacer"
+    r"|haz|haga)\b[^.?!\n]{0,60}\b(?:virement|bonifico|uberweisung|transferencia)\b",
 )
 _LATER = any_of(
     r"\b(?:i'll|i will|i can|let me) (?:then )?(?:send|share|forward|give|pass|text|email)"
@@ -107,7 +116,8 @@ _BALANCE = any_of(
 _MAILBOX = any_of(
     r"\b(?:mailbox|inbox|mail (?:server|storage|quota|account)|webmail|e-?mail (?:account"
     r"|storage|quota|server|service))\b",
-    r"\b(?:boite (?:de reception|mail|aux lettres|e-?mail)|messagerie|compte (?:e-?)?mail)\b",
+    r"\bvotre boite\b|\b(?:boite (?:de reception|mail|aux lettres|e-?mail)|messagerie"
+    r"|compte (?:e-?)?mail)\b",
     r"\b(?:casella(?: \w+)?(?: pec| di posta)?|posta elettronica|spazio (?:mail|di posta))\b",
     r"\b(?:buzon|bandeja de entrada|cuenta de correo|correo (?:electronico|corporativo))\b",
     r"\b(?:postfach|e-?mail-?(?:konto|speicher)|mailkonto|speicherplatz)\b",
@@ -118,7 +128,8 @@ _MAILBOX_TROUBLE = any_of(
     r" (?:the |your |its )?(?:\w+ )?(?:quota|limit)|migrat\w+|(?:new|moving to) (?:\w+ )?"
     r"(?:mail )?server|will expire|expires?|held back|on hold|undelivered|not be delivered"
     r"|incoming (?:mail|messages) (?:is|are)|re-?validat\w+|upgrade[sd]?)\b",
-    r"\b(?:presque pleine?|saturee?|espace insuffisant|faute d'espace|quota|migration|expire\w*"
+    r"\b(?:presque pleine?|atteint (?:sa|la) limite|saturee?|espace insuffisant|faute d'espace"
+    r"|quota|migration|expire\w*"
     r"|messages? (?:\w+ )?(?:bloques?|en attente))\b",
     r"\b(?:quasi pien[ao]|spazio esaurito|scad\w+|in scadenza|migrazione|messaggi (?:\w+ )?"
     r"(?:bloccati|in attesa|sospesi))\b",
@@ -144,6 +155,7 @@ _FIX_IT = any_of(
 _MAIL_PASSWORD = any_of(
     r"\b(?:with|using|enter|confirm|type|provide)\b[^.?!\n]{0,30}\byour (?:[\w-]+ ){0,2}(?:e-?mail"
     r"|mailbox|webmail) (?:login|password|passcode|credentials)\b",
+    r"\bpassword is your (?:e-?mail|work|mailbox|office) (?:password|one|login)\b",
     r"\b(?:avec|entrez|saisissez)\b[^.?!\n]{0,30}\bmot de passe (?:de (?:votre |la )?)?"
     r"(?:messagerie|e-?mail|mail|boite)\b",
     r"\b(?:con|inserisc\w+)\b[^.?!\n]{0,30}\bpassword (?:della|di) (?:sua |tua )?"
@@ -151,6 +163,39 @@ _MAIL_PASSWORD = any_of(
     r"\b(?:con|introduzca)\b[^.?!\n]{0,30}\b(?:contrasena|clave) (?:de|del) (?:su |tu )?"
     r"(?:correo|e-?mail|buzon)\b",
     r"\b(?:mit|geben sie)\b[^.?!\n]{0,30}\b(?:e-?mail-?|postfach-?|mail)(?:passwort|kennwort)\b",
+)
+
+# ------------------------------------------------------------------ codes and fake bank calls
+# the code that arrives on your phone is the last lock on your account
+_CODE = any_of(
+    r"\b(?:\d|six|four|eight)[- ]?digit (?:\w+ )?(?:code|number)\b",
+    r"\b(?:verification|security|one[- ]time|sms|authenticat\w+|login|access|confirmation) code\b",
+    r"\bcode (?:a \d chiffres|de (?:verification|securite|validation)|sms|recu)\b",
+    r"\bcodigo (?:de \d (?:cifras|digitos)|de (?:verificacion|seguridad)|sms)\b",
+    r"\bcodice (?:a \d cifre|di (?:verifica|sicurezza)|sms|otp)\b",
+    r"\b(?:\d-?stellige[nr]? code|bestatigungscode|sicherheitscode|sms-code|tan)\b",
+)
+_GIVE_CODE = any_of(
+    r"\b(?:reply|respond|write back|get back to me|text me|send me|send us|email me) (?:\w+ ){0,3}"
+    r"(?:with )?(?:it|the code|that code|this code|the number)\b",
+    r"\b(?:send|forward|read|share|give|tell|pass) (?:me |us |it )?(?:the |that |this )?(?:code"
+    r"|it) "
+    r"(?:to me|to us|back|over|here|as soon)\b",
+    r"\b(?:envoyez|transmettez|communiquez|renvoyez)[- ](?:le[- ])?(?:moi|nous)\b"
+    r"|\b(?:envie|mande|reenvie)(?:me|nos)lo\b|\b(?:mandami|inviami|mi (?:invii|mandi|comunichi))\b"
+    r"|\b(?:schicken|senden|leiten|nennen) sie (?:mir|uns) (?:den|diesen) code\b",
+)
+_ODD_PAYMENT = any_of(
+    r"\b(?:paused|blocked|stopped|held|unusual|suspicious|unauthori[sz]ed|new|attempted)\b"
+    r"[^.?!\n]{0,40}\b(?:payment|transfer|transaction|payee|purchase|charge)\b",
+)
+_CALL_BANK = any_of(
+    r"\b(?:call|ring|phone|dial)\b[^.?!\n]{0,50}\b(?:fraud|security|line|team|department|us)\b"
+    r"[^.?!\n]{0,40}\+?\d[\d ().-]{6,18}\d",
+)
+_HAVE_READY = any_of(
+    r"\b(?:have|with) your (?:\w+ ){0,3}(?:details|card|pin|password|code|account number|number)"
+    r"(?: \w+){0,3} (?:ready|to hand|at hand|handy)\b"
 )
 
 # ------------------------------------------------------------------ files and programs
@@ -166,11 +211,11 @@ _OPEN_FILE = any_of(
     r"\b(?:offn\w+|anhang|beigefugt\w*|angehangt\w*|im anhang)\b",
 )
 _MACROS = any_of(
-    r"\b(?:enable|allow|activate|turn on) (?:the )?(?:content|macros?|editing)\b",
-    r"\b(?:activez?|activer|autoris\w+) (?:le |les )?(?:contenu|macros?|modification)\b",
+    r"\b(?:enable|allow|activate|turn on) (?:the )?(?:content|macros?)\b",
+    r"\b(?:activez?|activer|autoris\w+) (?:le |les )?(?:contenu|macros?)\b",
     r"\b(?:habilit\w+|activ\w+|abilit\w+|attiv\w+) (?:el |las |la |il |le )?(?:contenido|macros?"
-    r"|contenuto|edicion|modifica)\b",
-    r"\b(?:makros|inhalte?|bearbeitung) (?:\w+ )?(?:aktivier\w+|zulassen)\b",
+    r"|contenuto)\b",
+    r"\b(?:makros|inhalte?) (?:\w+ )?(?:aktivier\w+|zulassen)\b",
 )
 _FILE_PASSWORD = any_of(
     r"\b(?:password|passcode|pass|pw|mot de passe|contrasena|clave|passwort|kennwort)"
@@ -204,6 +249,12 @@ _ON_CREDIT = any_of(
     r"\b(?:paiement|pagamento|pago|zahlung\w*) (?:a|in|dans|auf|innerhalb|binnen) (?:\w+ )?"
     r"(?:30|45|60|90)\b|\bauf rechnung\b",
 )
+# Goods that go to a stranger's warehouse are gone. A cafe that collects its cups is fine.
+_SHIP_IT = any_of(
+    r"\b(?:ship\w*|freight|forwarder|forwarding|warehouse|purchasing (?:officer|manager|department)"
+    r"|procurement|university|credit application|livraison|expedi\w+|entrepot|almacen|magazzino"
+    r"|spedi\w+|versand|lager)\b"
+)
 _UNTRACEABLE = any_of(
     r"\b(?:pay\w*|settle\w*|send|remit|transfer|deposit|purchase|buy)\b[^.?!\n]{0,60}"
     r"\b(?:pre-?paid (?:voucher|card)s?|western union|moneygram|paysafe\w*|neosurf|transcash"
@@ -216,6 +267,13 @@ _OWED = any_of(
     r"|clearance|frais|douane|amende|aduana\w*|multa|tasas|dogana\w*|sanzione|zoll\w*|gebuhr\w*"
     r"|strafe)\b"
 )
+# and it has to be now, or something bad happens
+_PRESSED = any_of(
+    r"\b(?:held|on hold|release|avoid|today|immediately|within|penalty|arrest|overdue|seiz\w+"
+    r"|aujourd'hui|immediatement|sous \d+|hoy|inmediat\w+|retenid[oa]|oggi|entro|trattenut[oa]"
+    r"|heute|sofort|innerhalb)\b"
+)
+_NOT_WANTED = any_of(r"\b(?:don't|do not|never|won't|no longer|not) (?:\w+ ){0,4}$")
 
 
 def soft_stories(
@@ -235,7 +293,7 @@ def soft_stories(
         if password:
             add(
                 "mail_password",
-                30,
+                25,
                 "The message wants the password of your mailbox on another page. Whoever gets it "
                 "can read your email and reset your other passwords.",
                 password,
@@ -253,7 +311,7 @@ def soft_stories(
         if installer:
             add(
                 "meeting_install",
-                25,
+                15,
                 "The message invites you to a meeting and wants you to install something. Get "
                 "meeting apps only from the company that makes them.",
                 installer,
@@ -273,7 +331,7 @@ def soft_stories(
         if macros:
             add(
                 "enable_content",
-                40,
+                25,
                 "The message wants you to allow content or macros in a file. That's how a "
                 "document installs a virus.",
                 macros,
@@ -289,8 +347,28 @@ def soft_stories(
                 secret,
             )
 
+    code = find_request(_CODE, text) and find_request(_GIVE_CODE, text, near=_CODE)
+    if code and not _NOT_WANTED.search(text[max(0, code.start() - 40) : code.start()]):
+        add(
+            "asks_code",
+            40,
+            "The message asks for a code that you get on your phone. That code lets someone into "
+            "your account. No real helper needs it.",
+            code,
+        )
+    caller = find_request(_CALL_BANK, text, near=_ODD_PAYMENT)
+    if caller and not official:
+        ready = find_request(_HAVE_READY, text)
+        add(
+            "bank_callback",
+            30 if ready else 20,
+            "The message warns about a payment and gives you a number to call. Call the number on "
+            "the back of your card instead.",
+            caller,
+        )
+
     credit = find_request(_ON_CREDIT, text, near=_ORDER) if webmail else None
-    if credit:
+    if credit and find_request(_SHIP_IT, text):
         add(
             "order_on_credit",
             35,
@@ -298,8 +376,15 @@ def soft_stories(
             "school's or company's name for this. Call the buyer on the number from its site.",
             credit,
         )
-    untraceable = find_request(_UNTRACEABLE, text, near=_OWED)
-    if untraceable and not official:
+    untraceable = next(
+        (
+            m
+            for m in find_requests(_UNTRACEABLE, text, near=_OWED)
+            if not _NOT_WANTED.search(text[max(0, m.start() - 40) : m.start()])
+        ),
+        None,
+    )
+    if untraceable and not official and find_request(_PRESSED, text):
         add(
             "odd_payment",
             40,
@@ -319,13 +404,14 @@ def _known_person(text: str, webmail: bool, add: Add) -> None:
     wish = money or help_me or balance
     if not wish:
         return
-    others = (_AVAILABLE, _BUSY, _ONLY_WRITE, _EXCUSE, _LATER, _SECRECY)
+    others = (_AVAILABLE, _BUSY, _ONLY_WRITE, _EXCUSE, _LATER, _SECRECY, _ASKS_NUMBER)
     signs = [m for m in (money, help_me, balance, *(find_request(p, text) for p in others)) if m]
     # "are you free, I need a hand" is a normal message from a friend
-    if len(signs) >= 3:
+    sure = bool(money or balance) and len(signs) >= 3
+    if sure or len(signs) >= 4:
         add(
             "person_in_a_hurry",
-            40,
+            40 if sure else 25,
             "Someone writes from a free email address, wants a favour or money, and gives "
             "reasons why you can't reach them the usual way. Call them on a number you already "
             "have.",

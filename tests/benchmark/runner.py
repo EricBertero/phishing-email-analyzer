@@ -30,7 +30,7 @@ from sqlmodel import Session
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.analyzers.history import MIN_EMAILS
 from phishanalyzer.config import Secrets, Settings
-from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.models import Email, Kind, Level, Verdict
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.storage import Store
@@ -56,6 +56,9 @@ class Result:
 
     @property
     def correct(self) -> bool:
+        # nobody has to flag an advert, but calling it phishing is wrong
+        if self.case["label"] == "spam":
+            return self.verdict.kind != Kind.PHISHING
         # attacks should be flagged, normal emails should not
         return self.flagged == (self.case["label"] == "phishing")
 
@@ -143,6 +146,7 @@ def build(case: dict) -> bytes:
     if "attach" in case:
         ending = case["attach"].lower().rsplit(".", 1)[-1]
         content = {"pdf": plain_pdf(), "docx": empty_zip(), "xlsx": empty_zip()}
+        content |= {"zip": empty_zip(), "xlsm": empty_zip(), "docm": empty_zip()}
         main, sub = {"html": ("text", "html"), "htm": ("text", "html")}.get(
             ending, ("application", "octet-stream")
         )
@@ -178,8 +182,11 @@ def busy_mailbox() -> Store:
     return store
 
 
-def run_benchmark(strangers: bool = False) -> list[Result]:
-    """Score every email. With `strangers`, each sender is new to the mailbox."""
+def run_benchmark(strangers: bool = False, label: str | None = None) -> list[Result]:
+    """Score every email. With `strangers`, each sender is new to the mailbox.
+
+    With `label`, only the emails with that label are scored.
+    """
     # default settings and no API keys, so nothing leaves the computer
     settings = Settings(secrets=Secrets(_env_file=None))
     store = busy_mailbox() if strangers else None
@@ -188,7 +195,12 @@ def run_benchmark(strangers: bool = False) -> list[Result]:
     return [
         Result(case, asyncio.run(analyze_email(parse_message(build(case)), settings, analyzers)))
         for case in load_cases()
+        if label in (None, case["label"])
     ]
+
+
+def _share(count: int, total: int) -> str:
+    return f"{count}/{total} ({count / max(total, 1):.0%})"
 
 
 def summary(results: list[Result]) -> str:
@@ -204,10 +216,19 @@ def summary(results: list[Result]) -> str:
         # count what got flagged in each group
         caught = sum(r.flagged for r in attacks)
         alarms = sum(r.flagged for r in normal)
-        lines.append(
-            f"{name:8} caught {caught}/{len(attacks)} ({caught / len(attacks):.0%}), "
-            f"false alarms {alarms}/{len(normal)} ({alarms / len(normal):.0%})"
+        line = (
+            f"{name:8} caught {_share(caught, len(attacks))}, "
+            f"false alarms {_share(alarms, len(normal))}"
         )
+        # adverts don't have to be flagged, but they must not be called phishing
+        spam = [r for r in part if r.case["label"] == "spam"]
+        if spam:
+            kinds = [r.verdict.kind for r in spam]
+            line += (
+                f", adverts called spam {_share(kinds.count(Kind.SPAM), len(spam))}"
+                f" and phishing {_share(kinds.count(Kind.PHISHING), len(spam))}"
+            )
+        lines.append(line)
     return "\n".join(lines)
 
 

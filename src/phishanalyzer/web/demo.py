@@ -121,7 +121,7 @@ TEMPLATES = [
         2,
         "HR <hr@payroll-update.example>",
         "Updated salary review",
-        "Open the attached document and enable content.",
+        "The review is in the attached document.",
         attachments=(("salary_review.docm", b"PK\x03\x04demo"),),
         auth="partial",
     ),
