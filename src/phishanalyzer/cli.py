@@ -37,7 +37,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
-from phishanalyzer.web.setup import has_started, is_half_done, load_choices
+from phishanalyzer.web.setup import is_half_done, load_choices
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
 
@@ -241,10 +241,6 @@ def run(
     if dashboard and not once:
         _require_loopback(settings.dashboard.host)
     load_choices(settings)
-    if dashboard and not once and is_half_done(settings):
-        # they signed in last time but never pressed "Start checking"
-        _serve(settings, port=None, demo=False)
-        return
     try:
         provider = _connect(settings) if once else _wait_for_mailbox(settings)
     except AuthRequired as exc:
@@ -261,6 +257,11 @@ def run(
     except KeyboardInterrupt:
         typer.echo("Stopped", err=True)
         raise typer.Exit(130) from None
+    if dashboard and not once and is_half_done(settings):
+        # they signed in last time but never pressed "Start checking".
+        # This is after the wait above, so no internet at startup is already handled
+        _serve(settings, port=None, demo=False)
+        return
     store = Store(settings.paths.db)
     log = logging.getLogger("phishanalyzer")
     log.info(
@@ -314,6 +315,7 @@ def run(
                             upload_analyzers=build_analyzers(settings, intel),
                             reporter=reporter,
                             scanner=scanner,
+                            watching=True,
                         )
                     )
                     serve = _dashboard_runner(web, settings)
@@ -463,7 +465,6 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
             analyzers = build_analyzers(settings, intel, store, provider.mailbox())
             return Scanner(settings, provider, store, analyzers, reporter)
 
-        watch = None
         if not demo:
             setup = MailboxSetup(settings, make_scanner)
             try:
@@ -471,12 +472,8 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
                 if is_half_done(settings):
                     setup.resume(provider)
                 else:
-                    scanner = make_scanner(provider)
-                    if has_started(settings):
-                        # they set it up in the app, so keep checking after a restart
-                        watch = scanner
-                    else:
-                        setup = None
+                    # `serve` only shows results here, `phish run` is what watches
+                    scanner, setup = make_scanner(provider), None
             except AuthRequired as exc:
                 log.info("No mailbox connected yet: %s", exc)
             except ProviderError as exc:
@@ -495,8 +492,6 @@ def _serve(settings: Settings, port: int | None, demo: bool) -> None:
         log.info(
             "Dashboard: http://%s:%d", settings.dashboard.host, port or settings.dashboard.port
         )
-        if watch:
-            setup.watch(watch)
         try:
             await _dashboard_runner(web, settings, port)(asyncio.Event())
         finally:

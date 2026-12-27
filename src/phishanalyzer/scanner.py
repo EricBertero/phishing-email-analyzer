@@ -59,6 +59,8 @@ class Scanner:
         self.provider = provider
         self.mailbox = provider.mailbox()
         self.store = store
+        # moving mail out and moving it back must not happen at the same moment
+        self.moving = asyncio.Lock()
         # Results from before mailboxes were kept apart belong to this account.
         store.claim_unowned(provider.name, self.mailbox)
         self.analyzers = analyzers if analyzers is not None else offline_analyzers()
@@ -208,11 +210,21 @@ class Scanner:
             await self._label(row)
 
     async def _label(self, row: ScannedEmail) -> None:
+        async with self.moving:
+            # read it again, the person may have moved it back while we were checking
+            fresh = self.store.get_row_by_id(row.id) if row.id is not None else None
+            if fresh:
+                row.restored = fresh.restored
+            await self._label_now(row)
+
+    async def _label_now(self, row: ScannedEmail) -> None:
         # An email that failed again already has its label
         if row.id is None or row.labeled:
             return
         level = Level(row.level) if row.level else None  # None means it couldn't be checked
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
+        # the person already moved this one back, so leave it in their inbox
+        quarantine = quarantine and not row.restored
         if self.settings.dry_run:
             log.info(
                 "dry-run: would label %s as %s",
@@ -230,6 +242,8 @@ class Scanner:
             log.warning("Could not label %s (will retry): %s", row.provider_id, exc)
         else:
             self.store.mark_labeled(row.id)
+            if quarantine:
+                self.store.mark_quarantined(row.id)
 
     async def run_forever(self, stop: asyncio.Event | None = None) -> None:
         """Poll until `stop` is set. Backs off exponentially while the provider is failing."""
