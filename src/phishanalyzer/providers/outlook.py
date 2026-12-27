@@ -19,8 +19,10 @@ import httpx
 import msal
 import requests
 from msal_extensions import (
+    CrossPlatLock,
     FilePersistence,
     FilePersistenceWithDataProtection,
+    LockError,
     PersistedTokenCache,
 )
 from msal_extensions.persistence import PersistenceDecryptionError, PersistenceNotFound
@@ -64,14 +66,16 @@ def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
     # On Windows the file is encrypted for the signed-in user. Elsewhere only the owner can read it.
     kind = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
     store = kind(str(token_path))
-    try:
-        json.loads(store.load())
-    except PersistenceNotFound:
-        pass  # nobody signed in yet
-    except (ValueError, PersistenceDecryptionError):
-        # A damaged file would crash every command, even the one that signs in again
-        log.warning("The saved Outlook sign-in is damaged. Run `phish auth` to sign in again.")
-        store.save("{}")
+    if _is_damaged(store):
+        # Maybe another `phish` was saving it just now. Wait for its lock, then look again.
+        try:
+            with CrossPlatLock(f"{token_path}.lockfile"):
+                if _is_damaged(store):
+                    # It would crash every command, even the one that signs in again
+                    log.warning("The saved Outlook sign-in is damaged. Run `phish auth`.")
+                    store.save("{}")
+        except LockError as exc:
+            raise ProviderError("The saved Outlook sign-in is in use. Try again.") from exc
     try:
         # This already asks Microsoft for its sign-in addresses, so it can fail without internet
         return msal.PublicClientApplication(
@@ -81,6 +85,18 @@ def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
         raise ProviderError(f"Could not reach Microsoft's sign-in: {exc}") from exc
 
 
+def _is_damaged(store: FilePersistence) -> bool:
+    """True if the saved sign-in can't be read. A missing file is fine, nobody signed in yet."""
+    try:
+        saved = json.loads(store.load())
+    except PersistenceNotFound:
+        return False
+    except (ValueError, PersistenceDecryptionError):
+        return True
+    # It should be a dict of dicts, like {"Account": {...}, "AccessToken": {...}}
+    return not isinstance(saved, dict) or not all(isinstance(v, dict) for v in saved.values())
+
+
 class OutlookSession:
     """Hands out a valid access token and knows which account is signed in."""
 
@@ -88,9 +104,16 @@ class OutlookSession:
         self._app = app
         self._account_id: str | None = None
 
+    def _accounts(self) -> list[dict[str, Any]]:
+        try:
+            # This goes online when nobody is signed in
+            return self._app.get_accounts()
+        except (requests.RequestException, OSError) as exc:
+            raise ProviderError(f"Network error signing in to Microsoft: {exc}") from exc
+
     def _account(self) -> dict[str, Any]:
         """The signed-in account. Stays the same one for as long as this session lives."""
-        for account in self._app.get_accounts():
+        for account in self._accounts():
             if self._account_id in (None, account["home_account_id"]):
                 self._account_id = account["home_account_id"]
                 return account
@@ -102,6 +125,10 @@ class OutlookSession:
 
     def account(self) -> str:
         return self._account()["username"]
+
+    def account_id(self) -> str:
+        """Microsoft's own id for the account. Two accounts can share an address, but not this."""
+        return self._account()["home_account_id"]
 
     def token(self) -> str:
         account = self._account()
@@ -135,7 +162,7 @@ class OutlookSession:
         # The account id ends with the id of the company, or of Microsoft's personal accounts.
         # That tells a work and a personal account with the same address apart.
         ending = f".{claims.get('tid')}"
-        accounts = self._app.get_accounts()
+        accounts = self._accounts()
         same_name = [a for a in accounts if a["username"].lower() == name]
         keep = [a for a in same_name if a["home_account_id"].endswith(ending)] or same_name
         # Keep one account only, otherwise the app could keep watching the old mailbox
@@ -159,9 +186,7 @@ class OutlookProvider:
         self._http = http or httpx.Client(timeout=30, follow_redirects=False)
         self._label_prefix = label_prefix
         self._sleep = sleep
-        # Looked up once and then remembered
-        self._inbox_id: str | None = None
-        self._quarantine_id: str | None = None
+        self._inbox_id: str | None = None  # looked up once and then remembered
 
     @classmethod
     def from_settings(cls, settings: Settings, interactive: bool = False) -> OutlookProvider:
@@ -231,7 +256,8 @@ class OutlookProvider:
         return self._session.account()
 
     def mailbox(self) -> str:
-        return mailbox_key(self.name, self.account())
+        # Not the address, because a work and a personal account can have the same one
+        return mailbox_key(self.name, self._session.account_id())
 
     def current_cursor(self) -> str:
         """A bookmark for "now". Microsoft only gives one after listing the whole inbox."""
@@ -297,19 +323,8 @@ class OutlookProvider:
             self._request("PATCH", url, json={"categories": new}, gone=MessageGone)
         # Only move it out of the inbox. If the user already moved it, leave it there.
         if quarantine and message.get("parentFolderId") == self._inbox():
-            try:
-                self._move_to_quarantine(url)
-            except AuthRequired:
-                raise
-            except ProviderError:
-                # The user may have deleted the folder. Check that the email is still there,
-                # then find or create the folder again and try once more.
-                self._quarantine_id = None
-                self._json("GET", url, params={"$select": "id"}, gone=MessageGone)
-                self._move_to_quarantine(url)
-
-    def _move_to_quarantine(self, url: str) -> None:
-        self._request("POST", f"{url}/move", json={"destinationId": self._quarantine_folder()})
+            folder = self._quarantine_folder()
+            self._request("POST", f"{url}/move", json={"destinationId": folder})
 
     def _inbox(self) -> str:
         if self._inbox_id is None:
@@ -317,23 +332,24 @@ class OutlookProvider:
         return self._inbox_id
 
     def _quarantine_folder(self) -> str:
-        """Id of the quarantine folder, created the first time it's needed.
+        """Id of the quarantine folder, created if it isn't there.
+
+        Looked up every time, because the user can delete it. This list only has the top
+        folders, so one that was moved into Deleted Items isn't used anymore.
 
         Not Junk Email, because Outlook deletes old mail from there and a wrong verdict
         would then lose a real email.
         """
-        if self._quarantine_id is None:
-            name = f"{self._label_prefix} Quarantine"
-            folders = f"{GRAPH}/me/mailFolders"
-            # A quote inside a Graph filter is written as two quotes
-            found = self._json(
-                "GET",
-                folders,
-                params={"$filter": f"displayName eq '{name.replace(chr(39), chr(39) * 2)}'"},
-            ).get("value", [])
-            folder = found[0] if found else self._json("POST", folders, json={"displayName": name})
-            self._quarantine_id = folder["id"]
-        return self._quarantine_id
+        name = f"{self._label_prefix} Quarantine"
+        folders = f"{GRAPH}/me/mailFolders"
+        # A quote inside a Graph filter is written as two quotes
+        found = self._json(
+            "GET",
+            folders,
+            params={"$filter": f"displayName eq '{name.replace(chr(39), chr(39) * 2)}'"},
+        ).get("value", [])
+        folder = found[0] if found else self._json("POST", folders, json={"displayName": name})
+        return folder["id"]
 
 
 def _error_code(response: httpx.Response) -> str:

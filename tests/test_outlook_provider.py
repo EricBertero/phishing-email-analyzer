@@ -10,6 +10,7 @@ import asyncio
 import os
 import sys
 import time
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -49,9 +50,9 @@ def provider(graph, waits) -> OutlookProvider:
     return OutlookProvider(FakeSession(), graph.client(), sleep=waits.append)
 
 
-def test_mailbox_key_uses_the_account(provider):
+def test_mailbox_key_uses_microsofts_account_id(provider):
     assert provider.account() == "Me@Example.com"
-    assert provider.mailbox() == "outlook:me@example.com"
+    assert provider.mailbox() == "outlook:user-id.company-id"
 
 
 def test_every_request_asks_for_ids_that_survive_a_move(graph, provider):
@@ -127,27 +128,28 @@ def test_quarantine_leaves_mail_the_user_already_moved(graph, provider):
     assert graph.folder_of("a") == "Kept"
 
 
-def test_deleted_quarantine_folder_is_made_again(graph, provider):
+@pytest.mark.parametrize("moved_to_deleted_items", [True, False])
+def test_deleted_quarantine_folder_is_made_again(graph, provider, moved_to_deleted_items):
     graph.deliver("a")
     graph.deliver("b")
     provider.apply_level("a", Level.CRITICAL, quarantine=True)
-    # The user deletes the folder while the app keeps running
-    graph.folders = {"inbox-id": "Inbox", "spare": "Spare"}
-    graph.folders["another"] = "Another"
+    old = graph.messages["a"]["parentFolderId"]
+    if moved_to_deleted_items:
+        # The folder keeps its id but is not one of the top folders anymore
+        graph.folders[old] = "Deleted Items/Phish Quarantine"
+    else:
+        del graph.folders[old]
     provider.apply_level("b", Level.CRITICAL, quarantine=True)
     assert graph.folder_of("b") == "Phish Quarantine"
 
 
-def test_failed_quarantine_is_reported_so_it_gets_retried(graph, provider):
+def test_failed_quarantine_is_reported_so_it_gets_retried(graph, provider, monkeypatch):
     graph.deliver("a")
-    provider._inbox()
-    provider._quarantine_id = "gone"
-    # Finding the folder again fails too
-    real, provider._quarantine_folder = provider._quarantine_folder, lambda: "gone"
-    with pytest.raises(ProviderError) as caught:
-        provider.apply_level("a", Level.CRITICAL, quarantine=True)
-    assert not isinstance(caught.value, MessageGone)
-    provider._quarantine_folder = real
+    with monkeypatch.context() as broken:
+        broken.setattr(provider, "_quarantine_folder", lambda: "gone")
+        with pytest.raises(ProviderError):
+            provider.apply_level("a", Level.CRITICAL, quarantine=True)
+    assert graph.folder_of("a") == "Inbox"
     provider.apply_level("a", Level.CRITICAL, quarantine=True)
     assert graph.folder_of("a") == "Phish Quarantine"
 
@@ -211,7 +213,7 @@ def test_scanner_works_with_outlook(settings, graph, provider):
     assert asyncio.run(scanner.poll_once()).scanned == 1
     assert asyncio.run(scanner.poll_once()).scanned == 0
     assert graph.messages["old"]["categories"] == ["Phish/Clean"]
-    assert store.get_row("outlook:me@example.com", "new").labeled
+    assert store.get_row("outlook:user-id.company-id", "new").labeled
 
     # A bookmark Microsoft threw away: start over without scanning anything twice
     graph.oldest_token = 99
@@ -295,6 +297,24 @@ def test_work_and_personal_account_with_the_same_address():
     assert app.accounts == [account("me@x.example", COMPANY)]
 
 
+def test_same_address_does_not_mean_same_stored_data():
+    keys = {
+        OutlookProvider(OutlookSession(FakeApp(account("me@x.example", kind)))).mailbox()
+        for kind in (PERSONAL, COMPANY)
+    }
+    assert len(keys) == 2
+
+
+def test_losing_the_connection_while_signed_out_is_a_normal_error(monkeypatch):
+    def offline():
+        raise requests.ConnectionError("no internet")
+
+    app = FakeApp()
+    monkeypatch.setattr(app, "get_accounts", offline)
+    with pytest.raises(ProviderError, match="Network"):
+        OutlookSession(app).account()
+
+
 def test_changing_account_while_running_stops_the_old_session():
     app = FakeApp(account("alice@x.example"), silent={"access_token": "t"})
     running = OutlookSession(app)
@@ -305,15 +325,39 @@ def test_changing_account_while_running_stops_the_old_session():
         running.token()
 
 
-def test_damaged_sign_in_file_can_be_repaired(tmp_path, monkeypatch):
+DAMAGED = ['{"AccessToken": {"abc": {"cred', "", "null", "[]", '{"Account": []}']
+
+
+@pytest.mark.parametrize("content", DAMAGED)
+def test_damaged_sign_in_file_can_be_repaired(tmp_path, monkeypatch, content):
     monkeypatch.setattr(
         "phishanalyzer.providers.outlook.msal.PublicClientApplication", lambda *a, **k: "app"
     )
     path = tmp_path / "outlook_token.bin"
-    path.write_text('{"AccessToken": {"abc": {"cred')
+    path.write_text(content)
     assert build_app("client", path) == "app"
     if sys.platform != "win32":
         assert path.read_text() == "{}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows encrypts the file instead")
+def test_half_saved_sign_in_is_not_erased(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "phishanalyzer.providers.outlook.msal.PublicClientApplication", lambda *a, **k: "app"
+    )
+    path = tmp_path / "outlook_token.bin"
+    path.write_text('{"Account": {"half')
+    healthy = '{"Account": {}}'
+
+    @contextmanager
+    def other_program_finishes(lock_path):
+        # By the time we get the lock, the other program is done saving
+        path.write_text(healthy)
+        yield
+
+    monkeypatch.setattr("phishanalyzer.providers.outlook.CrossPlatLock", other_program_finishes)
+    build_app("client", path)
+    assert path.read_text() == healthy
 
 
 def test_no_internet_at_start_is_a_normal_error(tmp_path, monkeypatch):

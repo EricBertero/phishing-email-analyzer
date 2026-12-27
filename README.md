@@ -66,8 +66,8 @@ mail. Each message gets one of the labels `Phish/Clean`, `Phish/Low`, `Phish/Sus
 mail out of the inbox. If the mailbox can't be reached, nothing is skipped: the scanner backs
 off and resumes from where it stopped. The database stores only headers, scores and
 findings, never full message bodies or attachments. A finding can include a link or the short
-phrase that triggered it. Each mailbox has its own results, so changing account doesn't mix
-them.
+phrase that triggered it. Results are stored per mailbox, but
+if you change account the dashboard still lists the old account's results too.
 
 ## Watching Outlook
 

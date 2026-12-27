@@ -24,6 +24,9 @@ class FakeSession:
     def account(self) -> str:
         return self.email_address
 
+    def account_id(self) -> str:
+        return "User-Id.Company-Id"
+
     def token(self) -> str:
         return "test-token"
 

@@ -39,7 +39,10 @@ class MailProvider(Protocol):
     def account(self) -> str: ...
 
     def mailbox(self) -> str:
-        """Key for everything stored about this mailbox, e.g. "gmail:me@example.com"."""
+        """Key for everything stored about this mailbox, e.g. "gmail:me@example.com".
+
+        It must be different for every account.
+        """
         ...
 
     def current_cursor(self) -> str: ...
