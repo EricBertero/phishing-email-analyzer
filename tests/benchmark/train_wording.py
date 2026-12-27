@@ -21,6 +21,7 @@ import math
 import random
 import sys
 from collections import Counter
+from itertools import chain
 from pathlib import Path
 
 from phishanalyzer.analyzers.wording import features, words_of
@@ -45,7 +46,7 @@ def examples(cases: list[dict]) -> list[Example]:
     """The words of each email, and true when it's phishing."""
     found = []
     for case in cases:
-        for piece in words_of(parse_message(build(case))):
+        for piece in chain(*words_of(parse_message(build(case)))):
             found.append((features(piece), case["label"] == "phishing"))
     return found
 
@@ -59,7 +60,7 @@ def real_mail(folder: Path) -> list[Path]:
 
 def normal_examples(files: list[Path]) -> list[Example]:
     """The start of each real email. They only teach the model what's normal."""
-    pieces = [p for f in files for p in words_of(parse_message(f.read_bytes()))[:2]]
+    pieces = [p for f in files for v in words_of(parse_message(f.read_bytes())) for p in v[:2]]
     return [(features(piece), False) for piece in pieces]
 
 

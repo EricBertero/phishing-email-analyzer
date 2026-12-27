@@ -13,6 +13,9 @@ from conftest import make_email, run
 
 from phishanalyzer.analyzers import wording
 from phishanalyzer.config import Secrets, Settings
+from phishanalyzer.kinds import kind_of
+from phishanalyzer.models import Kind, Level
+from phishanalyzer.results import SERIOUS_POINTS, result_of
 from phishanalyzer.scoring import score_findings
 
 LENA = "Lena <lena@greenacre.example>"
@@ -67,13 +70,46 @@ def test_unknown_words_give_no_opinion():
     assert found("") == []
 
 
-def test_only_words_from_our_own_list_are_saved():
-    finding = found(f"{SCAM} Password: hunter2secret, code 482913")[0]
-    known = wording.load_model()["words"]
-    assert finding.evidence["words"]
-    assert all(word in known for word in finding.evidence["words"])
-    assert "hunter2secret" not in json.dumps(finding.model_dump(mode="json"))
-    assert "482913" not in json.dumps(finding.model_dump(mode="json"))
+def test_no_word_of_the_message_is_saved():
+    # "winter" is a normal word and could also be somebody's password
+    finding = found(f"{SCAM} Your new password is winter, code 482913")[0]
+    assert set(finding.evidence) == {"sure"}
+    assert "winter" not in json.dumps(finding.model_dump(mode="json"))
+
+
+def test_junk_in_the_version_nobody_sees_does_not_hide_a_scam():
+    junk = " ".join(f"zxq{chr(97 + n % 26)}{chr(97 + n // 26)}v" for n in range(100))
+    assert found(junk, html=f"<p>{SCAM}</p>")
+
+
+def test_the_home_page_does_not_warn_because_of_the_model_alone():
+    finding = found(SCAM)[0].model_dump(mode="json")
+    assert finding["points"] >= SERIOUS_POINTS
+    assert result_of("low", False, [finding]) == "fine"
+    assert result_of("low", False, [finding, finding | {"signal": "fraud.x"}]) == "careful"
+
+
+def test_the_model_does_not_choose_the_label():
+    # an advert stays spam, also when it's worded like phishing
+    model = found(SCAM)[0]
+    advert = model.model_copy(update={"signal": "spam.advert", "points": 15})
+    assert kind_of([model, advert], Level.LOW) == Kind.SPAM
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"weights": {"wording.like_phishing": 90}},
+        {"weights": {"history.first_time_sender": 15}},
+        {"thresholds": {"low": 10, "suspicious": 25}},
+    ],
+)
+def test_other_settings_do_not_let_it_warn_alone(settings):
+    settings = Settings(secrets=Secrets(_env_file=None), **settings)
+    model = found(SCAM)[0]
+    stranger = model.model_copy(update={"signal": "history.first_time_sender", "points": 5})
+    for findings in ([model], [model, stranger]):
+        assert score_findings(findings, settings).level.rank < Level.SUSPICIOUS.rank
 
 
 @pytest.mark.parametrize("text", ["password " * 100_000, "a1 " * 100_000, "\u0130" * 50_000])

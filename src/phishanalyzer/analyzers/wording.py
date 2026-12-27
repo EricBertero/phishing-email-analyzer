@@ -44,16 +44,8 @@ _LINK = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
 _WORD = re.compile(r"\w+")
 
 
-def words_of(email: Email) -> list[list[str]]:
-    """The words of an email in pieces, each with a few facts about the email added."""
-    # what the sender wrote, without the older messages below it
-    text, _ = split_quotes(message_text(email))
-    # links are judged by other checks, and digits only count as "some number"
-    text = re.sub(r"\d", "0", _LINK.sub(" link ", normalise(text))).lower()
-    words = _WORD.findall(text)
-    if len(words) > MAX_WORDS:
-        # look at the end too, or a scam could hide behind a long start
-        words = words[: MAX_WORDS // 2] + words[-MAX_WORDS // 2 :]
+def words_of(email: Email) -> list[list[list[str]]]:
+    """The words of each version of an email in pieces, with a few facts about it added."""
     facts = [
         name
         for name, true in (
@@ -64,7 +56,27 @@ def words_of(email: Email) -> list[list[str]]:
         )
         if true
     ]
-    # A long harmless text must not water down the scam in it, so every piece is judged alone.
+    bodies = [email.text_body, email.html_body]
+    # An email can have a plain and an HTML version, and most readers only see one of them. So
+    # they're judged apart, or junk in the version nobody sees could hide the scam in the other.
+    versions = [
+        email.model_copy(update={"text_body": bodies[0], "html_body": None}),
+        email.model_copy(update={"text_body": None, "html_body": bodies[1]}),
+    ]
+    used = [version for version, body in zip(versions, bodies, strict=True) if body]
+    return [_pieces(version, facts) for version in used or [email]]
+
+
+def _pieces(email: Email, facts: list[str]) -> list[list[str]]:
+    # what the sender wrote, without the older messages below it
+    text, _ = split_quotes(message_text(email))
+    # links are judged by other checks, and digits only count as "some number"
+    text = re.sub(r"\d", "0", _LINK.sub(" link ", normalise(text))).lower()
+    words = _WORD.findall(text)
+    if len(words) > MAX_WORDS:
+        # nobody reads this far, so the start and the end have to do
+        words = words[: MAX_WORDS // 2] + words[-MAX_WORDS // 2 :]
+    # Every piece is judged alone, so a harmless text around a scam doesn't water it down much.
     # The pieces overlap by half, so nothing falls between two of them.
     starts = list(range(0, max(len(words) - PIECE, 0), PIECE // 2))
     # the last piece always ends with the last word
@@ -78,16 +90,16 @@ def features(words: list[str]) -> dict[str, float]:
     return {word: 1 + math.log(n) for word, n in Counter(words + pairs).items()}
 
 
-def sureness(found: dict[str, float], model: dict) -> tuple[float, list[str]]:
-    """How much it looks like phishing from 0 to 1, and the words that say so."""
+def sureness(found: dict[str, float], model: dict) -> float:
+    """How much it looks like phishing, from 0 to 1."""
     weights = model["words"]
     known = {word: count for word, count in found.items() if word in weights}
     length = math.sqrt(sum((n * weights[w][0]) ** 2 for w, n in known.items())) or 1
     # each word has how rare it is and how much it speaks for phishing
-    parts = {w: n * weights[w][0] / length * weights[w][1] for w, n in known.items()}
-    total = model["start"] + sum(parts.values())
-    top = sorted((w for w in parts if parts[w] > 0 and w[0] != "_"), key=lambda w: -parts[w])
-    return 1 / (1 + math.exp(-max(min(total, 30), -30))), top
+    total = model["start"] + sum(
+        n * weights[w][0] / length * weights[w][1] for w, n in known.items()
+    )
+    return 1 / (1 + math.exp(-max(min(total, 30), -30)))
 
 
 def familiar(found: dict[str, float], model: dict) -> bool:
@@ -107,15 +119,7 @@ class WordingAnalyzer:
 
     async def analyze(self, email: Email) -> list[Finding]:
         model = load_model()
-        pieces = [p for p in words_of(email) if sum(w[0] != "_" for w in p) >= MIN_WORDS]
-        results = []
-        for number, found in enumerate(map(features, pieces)):
-            if familiar(found, model):
-                sure, words = sureness(found, model)
-                results.append((sure - MIDDLE if 0 < number < len(pieces) - 1 else sure, words))
-        if not results:
-            return []
-        sure, words = max(results, key=lambda result: result[0])
+        sure = max((_sure(pieces, model) for pieces in words_of(email)), default=0.0)
         points = next((points for least, points in STEPS if sure >= least), 0)
         if not points:
             return []
@@ -124,9 +128,20 @@ class WordingAnalyzer:
                 signal="wording.like_phishing",
                 points=points,
                 severity=Severity.MEDIUM,
-                message="The way it's written is closer to phishing than to normal mail. This is "
-                "an estimate from a word model, so look at the other signs too.",
-                # every word here is from our own list, so no password or code can be in it
-                evidence={"words": words[:5], "sure": round(sure, 2)},
+                message="It's worded more like phishing than normal mail, but that's only a guess.",
+                # the words themselves are never saved, one of them could be a password
+                evidence={"sure": round(sure, 2)},
             )
         ]
+
+
+def _sure(pieces: list[list[str]], model: dict) -> float:
+    """The highest answer of all the pieces that the model can judge."""
+    best = 0.0
+    for number, piece in enumerate(pieces):
+        found = features(piece)
+        if sum(word[0] != "_" for word in piece) < MIN_WORDS or not familiar(found, model):
+            continue
+        middle = 0 < number < len(pieces) - 1
+        best = max(best, sureness(found, model) - (MIDDLE if middle else 0))
+    return best

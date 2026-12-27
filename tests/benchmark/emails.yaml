@@ -11630,6 +11630,1320 @@
   from: Tina Vogt <tina.vogt.example@gmail.com>
   subject: Kurze Frage
   text: Bist du morgen da? Ich brauche kurz deine Hilfe mit dem Drucker, dauert funf Minuten.
+# Honest emails of a small company, written by the tester
+- id: h2-001
+  set: tune
+  label: normal
+  from: Grace Holt <grace@holtbakery.example>
+  subject: Order for Friday
+  text: 'Hi,
+
+
+    Could we move our Friday delivery to the morning? We have an event at 2 and need the boxes before
+    then.
+
+
+    Thanks,
+
+    Grace'
+- id: h2-002
+  set: tune
+  label: normal
+  from: Omar Reed <omar@reedfit.example>
+  subject: Question about invoice 2291
+  text: 'Hello, invoice 2291 shows 14 units but we only received 12. Can you check and send a corrected
+    invoice? We''ll pay as soon as it arrives.
+
+
+    Omar'
+- id: h2-003
+  set: tune
+  label: normal
+  from: Nina Park <nina@parkstudio.example>
+  subject: 'Re: Quote'
+  text: 'Looks good to me. Please go ahead.
+
+
+    Nina'
+- id: h2-004
+  set: tune
+  label: normal
+  from: Paul Grant <paulgrant.example@gmail.com>
+  subject: Can't log in
+  text: 'Hi there, I can''t log in to my account on your site since yesterday. It says my password is
+    wrong. I tried to reset it but no email came. Can you help me?
+
+
+    Paul'
+- id: h2-005
+  set: tune
+  label: normal
+  from: Dana Cole <dana@colelaw.example>
+  subject: Payment sent
+  text: 'Just to let you know we paid your invoice this morning by bank transfer. The reference is INV-3312.
+    Please confirm once you receive it.
+
+
+    Kind regards,
+
+    Dana'
+- id: h2-006
+  set: tune
+  label: normal
+  from: Accounts <accounts@brightpaper.example>
+  subject: Invoice 88213 from Bright Paper
+  text: 'Dear customer,
+
+
+    Please find attached invoice 88213 for your recent order. Payment is due within 30 days. Our bank
+    details are unchanged.
+
+
+    Thank you for your business.
+
+    Bright Paper accounts team'
+  attach: invoice-88213.pdf
+- id: h2-007
+  set: tune
+  label: normal
+  from: Accounts <accounts@brightpaper.example>
+  subject: 'Overdue: invoice 87950'
+  text: 'Dear customer,
+
+
+    Our records show that invoice 87950 for $412.00 is now 14 days overdue. Please arrange payment at
+    your earliest convenience. If you have already paid, please disregard this message.
+
+
+    Regards,
+
+    Bright Paper'
+- id: h2-008
+  set: tune
+  label: normal
+  from: Lee Tran <lee@tranprint.example>
+  subject: Proofs ready
+  text: 'Hi, the proofs for the spring flyer are ready. Please click the link to review and approve them
+    by Wednesday so we can print on time: https://proofs.tranprint.example/p/8812
+
+
+    Lee'
+- id: h2-009
+  set: tune
+  label: normal
+  from: Tom Becker <tom@beckersupply.example>
+  subject: Price changes from January
+  text: 'Hello,
+
+
+    From January 1 our prices for packaging will go up by 4%. Orders placed before then keep the current
+    price. The new list is attached.
+
+
+    Tom'
+  attach: pricelist.pdf
+- id: h2-010
+  set: tune
+  label: normal
+  from: Orders <orders@coffeeco.example>
+  subject: Your order has been confirmed
+  text: 'Thank you for your order #55102. We will notify you when it ships. You can view your order here:
+    https://coffeeco.example/orders/55102'
+- id: h2-011
+  set: tune
+  label: normal
+  from: Sam Ortiz <sam@example.com>
+  subject: quick one
+  text: Are you in the office this afternoon? I need you to sign something.
+- id: h2-012
+  set: tune
+  label: normal
+  from: Sam Ortiz <sam@example.com>
+  subject: Wifi password
+  text: The office wifi password changed today. It's on the whiteboard in the kitchen. Reconnect your
+    laptop when you get in.
+- id: h2-013
+  set: tune
+  label: normal
+  from: Priya Nair <priya@example.com>
+  subject: Shared folder
+  text: I moved the client files to the new shared drive. You should have received an invite, accept it
+    and sign in with your work account. Let me know if you can't access anything.
+- id: h2-014
+  set: tune
+  label: normal
+  from: Priya Nair <priya@example.com>
+  subject: 'Re: Re: holiday cover'
+  text: 'Sure, I can cover the 27th.
+
+
+    On Mon, Sam wrote:
+
+    > Can anyone cover the 27th? I''ll be away.
+
+    > Sam'
+- id: h2-015
+  set: tune
+  label: normal
+  from: Jo Lind <jo@example.com>
+  subject: Card for Sam
+  text: We're collecting for Sam's birthday. If you want to chip in, leave cash in the envelope on my
+    desk by Thursday. Don't tell him!
+- id: h2-016
+  set: tune
+  label: normal
+  from: Jo Lind <jo@example.com>
+  subject: Printer
+  text: The printer is jammed again. I called the repair guy, he comes tomorrow.
+- id: h2-017
+  set: tune
+  label: normal
+  from: Priya Nair <priyanair.example@gmail.com>
+  subject: Sick today
+  text: Hey, I'm writing from my personal email. I woke up with a fever and won't be in today. Can you
+    reschedule my 10am? Thanks
+- id: h2-018
+  set: tune
+  label: normal
+  from: Sam Ortiz <sam@example.com>
+  subject: 'Re: Website launch'
+  text: 'Fine by me, let''s launch Monday.
+
+
+    A few notes from my side: the contact form still sends to the old address, the pricing page needs
+    the new numbers, and we should check the login page on phones. Priya, can you take the form? Jo, the
+    pricing. I''ll do the phones.
+
+
+    Once that''s done I''ll update the DNS records in the evening so nobody notices any downtime. Please
+    don''t change anything on the server after 5pm.
+
+
+    Sam'
+- id: h2-019
+  set: tune
+  label: normal
+  from: Helen Moss <helen@mosscpa.example>
+  subject: Year end documents
+  text: 'Hi,
+
+
+    To close the year I need your bank statements for November and December, the payroll summary and any
+    receipts over $500. Could you upload them to our client portal by January 15? https://portal.mosscpa.example/login
+
+
+    Thanks,
+
+    Helen'
+- id: h2-020
+  set: tune
+  label: normal
+  from: Helen Moss <helen@mosscpa.example>
+  subject: VAT return ready to sign
+  text: 'Your quarterly return is ready. Please review the attached summary and confirm that you approve
+    it. The payment of 3,204.00 is due on the 31st.
+
+
+    Helen'
+  attach: return-q4.pdf
+- id: h2-021
+  set: tune
+  label: normal
+  from: Helen Moss <helen@mosscpa.example>
+  subject: Tax deadline reminder
+  text: A reminder that the estimated tax payment is due Friday. Late payments carry a penalty, so please
+    don't leave it to the last day.
+- id: h2-022
+  set: tune
+  label: normal
+  from: Payroll <payroll@payrun.example>
+  subject: Payslips are available
+  text: 'The December payslips are now available. Sign in to your account to view and download them: https://app.payrun.example'
+- id: h2-023
+  set: tune
+  label: normal
+  from: Northfield Bank <alerts@northfieldbank.example>
+  subject: Your statement is ready
+  text: Your December statement is now available in online banking. We will never ask for your password
+    or PIN by email.
+- id: h2-024
+  set: tune
+  label: normal
+  from: Northfield Bank <alerts@northfieldbank.example>
+  subject: New sign-in to your account
+  text: We noticed a new sign-in to your online banking from a Windows computer. If this was you, no action
+    is needed. If not, call the number on the back of your card right away.
+- id: h2-025
+  set: tune
+  label: normal
+  from: Northfield Bank <alerts@northfieldbank.example>
+  subject: Your card is about to expire
+  text: The card ending 4410 expires next month. Your new card is on its way and will arrive within 10
+    days. Please activate it when you receive it, then destroy your old card.
+- id: h2-026
+  set: tune
+  label: normal
+  from: Northfield Bank <service@northfieldbank.example>
+  subject: Please update your business information
+  text: As a regulated bank we must keep your business details up to date. Please log in to online banking
+    and confirm your company address and owners within 60 days. You can also visit any branch.
+- id: h2-027
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Your password was changed
+  text: 'The password for your account accounts@example.com was changed today. If you did not make this
+    change, reset your password immediately: https://cloudly.example/reset'
+- id: h2-028
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Reset your password
+  text: 'We received a request to reset your password. Click the link below to choose a new one. This
+    link expires in 1 hour.
+
+    https://cloudly.example/reset/abc123
+
+    If you didn''t request this, you can safely ignore this email.'
+- id: h2-029
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Verify your email address
+  text: 'Welcome to Cloudly! Please confirm your email address to finish setting up your account: https://cloudly.example/verify?t=abc'
+- id: h2-030
+  set: tune
+  label: normal
+  from: Cloudly <billing@cloudly.example>
+  subject: Your payment failed
+  text: 'We couldn''t charge your card for your Cloudly Team plan. Please update your payment details
+    within 7 days to avoid interruption: https://cloudly.example/billing'
+- id: h2-031
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Your storage is almost full
+  text: You are using 14.2 GB of 15 GB. When your storage is full you won't be able to send or receive
+    files. Upgrade your plan or delete old files.
+- id: h2-032
+  set: tune
+  label: normal
+  from: DeskHub <security@deskhub.example>
+  subject: Your verification code
+  text: Your verification code is 492118. It expires in 10 minutes. Do not share this code with anyone.
+- id: h2-033
+  set: tune
+  label: normal
+  from: SignNow Desk <no-reply@signdesk.example>
+  subject: Lee Tran sent you a document to sign
+  text: 'Lee Tran has sent you a document to review and sign. Click here to view the document: https://signdesk.example/d/99812
+
+    This request expires in 14 days.'
+- id: h2-034
+  set: tune
+  label: normal
+  from: MeetApp <no-reply@meetapp.example>
+  subject: Grace shared a file with you
+  text: 'Grace Holt shared ''Menu 2027'' with you. Open the file: https://files.meetapp.example/f/1'
+- id: h2-035
+  set: tune
+  label: normal
+  from: IT support <support@localit.example>
+  subject: Scheduled maintenance tonight
+  text: Hi all, we'll be updating your email server tonight from 10pm to midnight. You may need to sign
+    in again tomorrow morning with your usual password. No need to do anything now.
+- id: h2-036
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Your subscription renews soon
+  text: Your annual subscription renews on January 4 for $120.00. No action is needed. To cancel, visit
+    your account settings.
+- id: h2-037
+  set: tune
+  label: normal
+  from: Small Biz Weekly <news@sbweekly.example>
+  subject: 5 tips for a calmer January
+  text: 'This week: how to plan your cash flow, why small teams should review their passwords, and a free
+    checklist for year end. Read more: https://sbweekly.example/issue/51
+
+    Unsubscribe: https://sbweekly.example/u'
+- id: h2-038
+  set: tune
+  label: normal
+  from: Chamber of Commerce <events@chamber.example>
+  subject: Breakfast meeting, January 9
+  text: 'Join us for the monthly business breakfast. Seats are limited, so reserve your spot today. Members
+    attend free. https://chamber.example/rsvp
+
+    You are receiving this because you are a member.'
+- id: h2-039
+  set: tune
+  label: normal
+  from: Office Outlet <deals@officeoutlet.example>
+  subject: 'Last chance: 30% off ends tonight'
+  text: 'Don''t miss out! Our winter sale ends at midnight. Click here to shop now and use code WINTER30.
+    https://officeoutlet.example/sale
+
+    Unsubscribe'
+- id: h2-040
+  set: tune
+  label: normal
+  from: Cybersafe <digest@cybersafe.example>
+  subject: This month in scams
+  text: 'Criminals are sending fake messages that say your mailbox is full and ask you to verify your
+    account. Never enter your password after clicking a link in an email. Read our guide: https://cybersafe.example/guide'
+- id: h2-041
+  set: tune
+  label: normal
+  from: ParcelGo <tracking@parcelgo.example>
+  subject: Your parcel is out for delivery
+  text: 'Your parcel 7781 from Bright Paper will arrive today between 1pm and 3pm. Track it here: https://parcelgo.example/t/7781'
+- id: h2-042
+  set: tune
+  label: normal
+  from: ParcelGo <tracking@parcelgo.example>
+  subject: We missed you
+  text: 'We tried to deliver your parcel today but nobody was available. We''ll try again tomorrow, or
+    you can choose a new delivery date: https://parcelgo.example/r/7781'
+- id: h2-043
+  set: tune
+  label: normal
+  from: ParcelGo <customs@parcelgo.example>
+  subject: Customs fee due for your shipment
+  text: 'Your shipment is held at customs. A duty of $18.40 is due before delivery. Pay online with your
+    tracking number: https://parcelgo.example/customs'
+- id: h2-044
+  set: tune
+  label: normal
+  from: HR <hr@example.com>
+  subject: Benefits enrollment closes Friday
+  text: Open enrollment closes this Friday. Log in to the benefits portal and confirm your choices, even
+    if nothing changes. If you don't, you will lose your dental cover. https://benefits.peopleco.example
+- id: h2-045
+  set: tune
+  label: normal
+  from: Jo Lind <jo@example.com>
+  subject: Please update your emergency contact
+  text: Hi everyone, please send me your current address and emergency contact by Friday so I can update
+    our records.
+- id: h2-046
+  set: tune
+  label: normal
+  from: Alex Ray <alexray@mailbox.example>
+  subject: Application for the assistant position
+  text: 'Dear hiring manager,
+
+
+    I would like to apply for the office assistant position. My CV is attached. I look forward to hearing
+    from you.
+
+
+    Alex Ray'
+  attach: cv-alex-ray.pdf
+- id: h2-047
+  set: tune
+  label: normal
+  from: PeopleCo <no-reply@peopleco.example>
+  subject: Timesheet reminder
+  text: Your timesheet for this week has not been submitted. Please submit it before 5pm today so payroll
+    can be processed on time.
+- id: h2-048
+  set: tune
+  label: normal
+  from: Maple Elementary <office@mapleschool.example>
+  subject: Early closing Thursday
+  text: Dear parents, school closes at 12:30 on Thursday for staff training. Please arrange pickup. Lunch
+    will be served.
+- id: h2-049
+  set: tune
+  label: normal
+  from: Maple Elementary <office@mapleschool.example>
+  subject: School fees outstanding
+  text: Our records show an unpaid balance of 45.00 for the winter trip. Please pay through the parent
+    portal by Friday or your child may not be able to attend. https://parents.mapleschool.example
+- id: h2-050
+  set: tune
+  label: normal
+  from: Ms. Diaz <diaz@mapleschool.example>
+  subject: Permission slip
+  text: Hi! Just a reminder to sign and return the permission slip for the museum visit. I've attached
+    another copy in case the first one got lost.
+  attach: slip.pdf
+- id: h2-051
+  set: tune
+  label: normal
+  from: Victor Hale <victor@haleproperty.example>
+  subject: Rent for January
+  text: 'Hello, a reminder that rent is due on the 1st. Note that our office will be closed until the
+    3rd, so please pay by transfer to the usual account.
+
+
+    Victor'
+- id: h2-052
+  set: tune
+  label: normal
+  from: Victor Hale <victor@haleproperty.example>
+  subject: Water shut off Tuesday
+  text: The water will be off in the building on Tuesday from 9 to 11 while the plumber replaces a valve.
+    Sorry for the trouble.
+- id: h2-053
+  set: tune
+  label: normal
+  from: Victor Hale <victorhale.example@yahoo.com>
+  subject: Lease renewal
+  text: Your lease ends in March. I attached the renewal with the new rent. Please read it, sign it and
+    send it back to me by the end of January.
+  attach: lease.pdf
+- id: h2-054
+  set: tune
+  label: normal
+  from: Sam Ortiz <sam@example.com>
+  subject: 'Re: lunch'
+  text: Yes! 12:30 works
+- id: h2-055
+  set: tune
+  label: normal
+  from: Nina Park <nina@parkstudio.example>
+  subject: 'Re: files'
+  text: Got them, thank you so much.
+- id: h2-056
+  set: tune
+  label: normal
+  from: Omar Reed <omar@reedfit.example>
+  subject: 'Re: invoice'
+  text: Paid today. Can you confirm you received it?
+- id: h2-057
+  set: tune
+  label: normal
+  from: Grace Holt <grace@holtbakery.example>
+  subject: call me
+  text: Can you call me when you get a minute? It's urgent.
+- id: h2-058
+  set: tune
+  label: normal
+  from: Sam Ortiz <sam@example.com>
+  subject: link
+  text: here's the link you asked for https://docs.meetapp.example/x/12
+- id: h2-059
+  set: tune
+  label: normal
+  from: Dana Cole <dana@colelaw.example>
+  subject: Contract
+  text: Please see the attached and let me know your thoughts.
+  attach: contract.pdf
+- id: h2-060
+  set: tune
+  label: normal
+  from: Claire Martin <claire@boulangeriemartin.example>
+  subject: Commande de vendredi
+  text: 'Bonjour,
+
+
+    Pouvez-vous livrer notre commande vendredi matin plutôt que l''après-midi ? Nous avons un événement
+    à 14 h.
+
+
+    Merci,
+
+    Claire'
+- id: h2-061
+  set: tune
+  label: normal
+  from: Luc Bernard <luc@bernardsport.example>
+  subject: Facture 2291
+  text: 'Bonjour, la facture 2291 indique 14 pièces mais nous n''en avons reçu que 12. Pouvez-vous nous
+    envoyer une facture corrigée ? Nous la réglerons dès réception.
+
+
+    Cordialement,
+
+    Luc'
+- id: h2-062
+  set: tune
+  label: normal
+  from: Julie Petit <juliepetit.example@gmail.com>
+  subject: Je n'arrive pas à me connecter
+  text: 'Bonjour, depuis hier je n''arrive plus à me connecter à mon compte sur votre site. Mon mot de
+    passe est refusé et je ne reçois pas le courriel de réinitialisation. Pouvez-vous m''aider ?
+
+
+    Julie'
+- id: h2-063
+  set: tune
+  label: normal
+  from: Comptabilité <compta@papierclair.example>
+  subject: Facture 88213
+  text: 'Madame, Monsieur,
+
+
+    Veuillez trouver ci-joint la facture 88213 relative à votre dernière commande. Le règlement est attendu
+    sous 30 jours. Nos coordonnées bancaires restent inchangées.
+
+
+    Cordialement'
+  attach: facture-88213.pdf
+- id: h2-064
+  set: tune
+  label: normal
+  from: Comptabilité <compta@papierclair.example>
+  subject: 'Rappel : facture échue'
+  text: 'Madame, Monsieur,
+
+
+    Sauf erreur de notre part, la facture 87950 d''un montant de 412 € reste impayée. Nous vous remercions
+    de bien vouloir procéder au paiement dans les meilleurs délais. Si le règlement a été effectué, merci
+    de ne pas tenir compte de ce message.'
+- id: h2-065
+  set: tune
+  label: normal
+  from: Hugo Roux <hugo@example.com>
+  subject: Tu es là ?
+  text: Tu es au bureau cet après-midi ? J'ai besoin de ta signature sur un document.
+- id: h2-066
+  set: tune
+  label: normal
+  from: Emma Leroy <emma@example.com>
+  subject: Dossiers partagés
+  text: J'ai déplacé les dossiers clients sur le nouveau serveur. Tu as dû recevoir une invitation, accepte-la
+    et connecte-toi avec ton compte professionnel. Dis-moi si tu n'as pas accès.
+- id: h2-067
+  set: tune
+  label: normal
+  from: Cabinet Morel <contact@cabinetmorel.example>
+  subject: Documents pour la clôture
+  text: 'Bonjour,
+
+
+    Pour clôturer l''exercice, merci de nous transmettre vos relevés bancaires de novembre et décembre
+    ainsi que les justificatifs de plus de 500 €. Vous pouvez les déposer sur votre espace client avant
+    le 15 janvier : https://espace.cabinetmorel.example'
+- id: h2-068
+  set: tune
+  label: normal
+  from: Cabinet Morel <contact@cabinetmorel.example>
+  subject: Déclaration de TVA à valider
+  text: Votre déclaration trimestrielle est prête. Merci de vérifier le récapitulatif joint et de nous
+    confirmer votre accord. Le paiement est à effectuer avant le 31.
+  attach: tva.pdf
+- id: h2-069
+  set: tune
+  label: normal
+  from: Banque du Nord <alertes@banquedunord.example>
+  subject: Votre relevé est disponible
+  text: Votre relevé de décembre est disponible dans votre espace en ligne. Nous ne vous demanderons jamais
+    votre mot de passe par courriel.
+- id: h2-070
+  set: tune
+  label: normal
+  from: Banque du Nord <alertes@banquedunord.example>
+  subject: Nouvelle connexion à votre compte
+  text: Nous avons détecté une nouvelle connexion à votre espace client. Si vous êtes à l'origine de cette
+    connexion, aucune action n'est nécessaire. Sinon, contactez immédiatement votre conseiller.
+- id: h2-071
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Réinitialisation de votre mot de passe
+  text: 'Vous avez demandé la réinitialisation de votre mot de passe. Cliquez sur le lien ci-dessous pour
+    en choisir un nouveau. Ce lien expire dans une heure.
+
+    https://cloudly.example/reset/abc
+
+    Si vous n''êtes pas à l''origine de cette demande, ignorez ce message.'
+- id: h2-072
+  set: tune
+  label: normal
+  from: Cloudly <facturation@cloudly.example>
+  subject: Échec du paiement
+  text: 'Nous n''avons pas pu débiter votre carte pour votre abonnement. Veuillez mettre à jour vos informations
+    de paiement sous 7 jours pour éviter la suspension du service : https://cloudly.example/billing'
+- id: h2-073
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Confirmez votre adresse e-mail
+  text: 'Bienvenue ! Veuillez confirmer votre adresse e-mail pour activer votre compte : https://cloudly.example/verify?t=a'
+- id: h2-074
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Votre espace de stockage est presque plein
+  text: Vous utilisez 14 Go sur 15 Go. Lorsque l'espace sera plein, vous ne pourrez plus recevoir de fichiers.
+    Supprimez d'anciens fichiers ou changez de formule.
+- id: h2-075
+  set: tune
+  label: normal
+  from: La Lettre des PME <lettre@pme.example>
+  subject: Nos conseils de janvier
+  text: 'Au sommaire : prévoir sa trésorerie, sécuriser ses mots de passe et une liste pour la fin d''année.
+    Lire la suite : https://pme.example/51
+
+    Se désabonner'
+- id: h2-076
+  set: tune
+  label: normal
+  from: ColisVite <suivi@colisvite.example>
+  subject: Votre colis arrive aujourd'hui
+  text: 'Votre colis sera livré aujourd''hui entre 13 h et 15 h. Suivez-le ici : https://colisvite.example/t/7781'
+- id: h2-077
+  set: tune
+  label: normal
+  from: ColisVite <suivi@colisvite.example>
+  subject: Nous n'avons pas pu vous livrer
+  text: 'Notre livreur est passé aujourd''hui mais personne n''était présent. Vous pouvez choisir une
+    nouvelle date de livraison en cliquant ici : https://colisvite.example/r/7781'
+- id: h2-078
+  set: tune
+  label: normal
+  from: Service RH <rh@example.com>
+  subject: 'Mutuelle : réponse avant vendredi'
+  text: Bonjour à tous, merci de vous connecter au portail et de confirmer vos choix de mutuelle avant
+    vendredi, même sans changement. https://portail.rhplus.example
+- id: h2-079
+  set: tune
+  label: normal
+  from: École des Érables <secretariat@ecole-erables.example>
+  subject: 'Cantine : solde à régler'
+  text: 'Chers parents, un solde de 45 € reste à régler pour la cantine. Merci de payer via le portail
+    des familles avant vendredi : https://familles.ecole-erables.example'
+- id: h2-080
+  set: tune
+  label: normal
+  from: École des Érables <secretariat@ecole-erables.example>
+  subject: Sortie jeudi
+  text: Chers parents, jeudi la classe visite le musée. Prévoyez un pique-nique et un vêtement de pluie.
+- id: h2-081
+  set: tune
+  label: normal
+  from: M. Girard <girard@girardimmo.example>
+  subject: Loyer de janvier
+  text: 'Bonjour, je vous rappelle que le loyer est à régler le 1er. Le virement est à faire sur le compte
+    habituel.
+
+
+    Bien à vous'
+- id: h2-082
+  set: tune
+  label: normal
+  from: M. Girard <girard@girardimmo.example>
+  subject: Coupure d'eau mardi
+  text: L'eau sera coupée mardi de 9 h à 11 h pour des travaux. Désolé pour la gêne.
+- id: h2-083
+  set: tune
+  label: normal
+  from: Claire Martin <claire@boulangeriemartin.example>
+  subject: 'Re: devis'
+  text: C'est parfait, vous pouvez lancer. Merci !
+- id: h2-084
+  set: tune
+  label: normal
+  from: Hugo Roux <hugo@example.com>
+  subject: 'Re: virement'
+  text: Le virement est parti ce matin, tu peux me confirmer que tu l'as bien reçu ?
+- id: h2-085
+  set: tune
+  label: normal
+  from: Emma Leroy <emma@example.com>
+  subject: 'Re: salon de mars'
+  text: 'D''accord pour moi.
+
+
+    Quelques points : il faut réserver le stand avant la fin du mois, commander les affiches et prévenir
+    nos clients. Hugo, tu t''occupes de la réservation ? Je fais les affiches. Pour le paiement du stand,
+    on passe par le compte de la société, je t''enverrai les informations demain.
+
+
+    Emma
+
+
+    Le lundi, Hugo a écrit :
+
+    > On confirme le salon ?'
+- id: h2-086
+  set: tune
+  label: normal
+  from: Lucía Gómez <lucia@panaderiagomez.example>
+  subject: Pedido del viernes
+  text: 'Hola,
+
+
+    ¿Podéis entregar nuestro pedido el viernes por la mañana? Tenemos un evento a las dos.
+
+
+    Gracias,
+
+    Lucía'
+- id: h2-087
+  set: tune
+  label: normal
+  from: Carlos Ruiz <carlos@ruizdeportes.example>
+  subject: Factura 2291
+  text: 'Buenos días, la factura 2291 indica 14 unidades pero solo recibimos 12. ¿Pueden enviarnos una
+    factura corregida? La pagaremos en cuanto llegue.
+
+
+    Saludos,
+
+    Carlos'
+- id: h2-088
+  set: tune
+  label: normal
+  from: Marta Díaz <martadiaz.example@gmail.com>
+  subject: No puedo entrar en mi cuenta
+  text: 'Hola, desde ayer no puedo entrar en mi cuenta. Me dice que la contraseña es incorrecta y no me
+    llega el correo para cambiarla. ¿Me pueden ayudar?
+
+
+    Marta'
+- id: h2-089
+  set: tune
+  label: normal
+  from: Administración <cuentas@papelclaro.example>
+  subject: Factura 88213
+  text: 'Estimado cliente:
+
+
+    Adjuntamos la factura 88213 correspondiente a su último pedido. El plazo de pago es de 30 días. Nuestros
+    datos bancarios no han cambiado.
+
+
+    Un saludo'
+  attach: factura-88213.pdf
+- id: h2-090
+  set: tune
+  label: normal
+  from: Administración <cuentas@papelclaro.example>
+  subject: Recordatorio de pago
+  text: Estimado cliente, según nuestros registros la factura 87950 por 412 € está vencida. Le rogamos
+    que realice el pago lo antes posible. Si ya lo ha hecho, ignore este mensaje.
+- id: h2-091
+  set: tune
+  label: normal
+  from: Diego Sanz <diego@example.com>
+  subject: ¿Estás?
+  text: ¿Estás en la oficina esta tarde? Necesito que firmes una cosa.
+- id: h2-092
+  set: tune
+  label: normal
+  from: Ana Vidal <ana@example.com>
+  subject: Carpeta compartida
+  text: He pasado los archivos de clientes a la nueva carpeta. Te habrá llegado una invitación, acéptala
+    e inicia sesión con tu cuenta de trabajo. Avísame si no puedes acceder.
+- id: h2-093
+  set: tune
+  label: normal
+  from: Gestoría Molina <info@gestoriamolina.example>
+  subject: Documentación para el cierre
+  text: 'Buenos días,
+
+
+    Para cerrar el año necesitamos los extractos bancarios de noviembre y diciembre y las facturas de
+    más de 500 €. Pueden subirlos al área de clientes antes del 15 de enero: https://clientes.gestoriamolina.example'
+- id: h2-094
+  set: tune
+  label: normal
+  from: Gestoría Molina <info@gestoriamolina.example>
+  subject: Declaración del IVA
+  text: La declaración trimestral está lista. Revise el resumen adjunto y confírmenos que está de acuerdo.
+    El pago vence el día 31.
+  attach: iva.pdf
+- id: h2-095
+  set: tune
+  label: normal
+  from: Banco del Norte <avisos@bancodelnorte.example>
+  subject: Su extracto está disponible
+  text: Ya puede consultar el extracto de diciembre en la banca en línea. Nunca le pediremos su contraseña
+    por correo electrónico.
+- id: h2-096
+  set: tune
+  label: normal
+  from: Banco del Norte <avisos@bancodelnorte.example>
+  subject: Nuevo acceso a su cuenta
+  text: Hemos detectado un nuevo acceso a su banca en línea. Si ha sido usted, no tiene que hacer nada.
+    Si no, llame de inmediato al teléfono que figura en su tarjeta.
+- id: h2-097
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Restablece tu contraseña
+  text: 'Hemos recibido una solicitud para restablecer tu contraseña. Haz clic en el siguiente enlace
+    para crear una nueva. El enlace caduca en una hora.
+
+    https://cloudly.example/reset/abc
+
+    Si no has sido tú, ignora este mensaje.'
+- id: h2-098
+  set: tune
+  label: normal
+  from: Cloudly <facturacion@cloudly.example>
+  subject: No se pudo procesar el pago
+  text: 'No hemos podido cobrar su suscripción. Actualice sus datos de pago en un plazo de 7 días para
+    evitar la suspensión del servicio: https://cloudly.example/billing'
+- id: h2-099
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Confirma tu correo electrónico
+  text: '¡Bienvenido! Confirma tu dirección de correo para activar tu cuenta: https://cloudly.example/verify?t=a'
+- id: h2-100
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Tu almacenamiento está casi lleno
+  text: Estás usando 14 GB de 15 GB. Cuando se llene no podrás recibir archivos. Borra archivos antiguos
+    o cambia de plan.
+- id: h2-101
+  set: tune
+  label: normal
+  from: Boletín Pymes <boletin@pymes.example>
+  subject: Consejos para enero
+  text: 'En este número: cómo planificar la tesorería, proteger sus contraseñas y una lista para el cierre
+    del año. Leer más: https://pymes.example/51
+
+    Darse de baja'
+- id: h2-102
+  set: tune
+  label: normal
+  from: EnvioYa <seguimiento@envioya.example>
+  subject: Su paquete llega hoy
+  text: 'Su paquete se entregará hoy entre las 13 y las 15 h. Puede seguirlo aquí: https://envioya.example/t/7781'
+- id: h2-103
+  set: tune
+  label: normal
+  from: EnvioYa <seguimiento@envioya.example>
+  subject: No pudimos entregar su paquete
+  text: 'Hoy pasamos a entregar su paquete pero no había nadie. Haga clic aquí para elegir una nueva fecha
+    de entrega: https://envioya.example/r/7781'
+- id: h2-104
+  set: tune
+  label: normal
+  from: Recursos Humanos <rrhh@example.com>
+  subject: Actualizad vuestros datos
+  text: Hola a todos, enviadme vuestra dirección actual y un contacto de emergencia antes del viernes
+    para actualizar los expedientes.
+- id: h2-105
+  set: tune
+  label: normal
+  from: Colegio Los Arces <secretaria@colegioarces.example>
+  subject: Pago pendiente de la excursión
+  text: 'Estimadas familias, queda un pago pendiente de 45 € por la excursión. Abónenlo en el portal de
+    familias antes del viernes: https://familias.colegioarces.example'
+- id: h2-106
+  set: tune
+  label: normal
+  from: Colegio Los Arces <secretaria@colegioarces.example>
+  subject: Salida el jueves
+  text: Estimadas familias, el jueves la clase visitará el museo. Traigan bocadillo y chubasquero.
+- id: h2-107
+  set: tune
+  label: normal
+  from: Sr. Ortega <ortega@ortegainmo.example>
+  subject: Alquiler de enero
+  text: 'Hola, le recuerdo que el alquiler vence el día 1. Haga la transferencia a la cuenta de siempre.
+
+
+    Un saludo'
+- id: h2-108
+  set: tune
+  label: normal
+  from: Sr. Ortega <ortega@ortegainmo.example>
+  subject: Corte de agua el martes
+  text: El martes de 9 a 11 no habrá agua por una reparación. Disculpen las molestias.
+- id: h2-109
+  set: tune
+  label: normal
+  from: Lucía Gómez <lucia@panaderiagomez.example>
+  subject: 'Re: presupuesto'
+  text: Perfecto, adelante. ¡Gracias!
+- id: h2-110
+  set: tune
+  label: normal
+  from: Diego Sanz <diego@example.com>
+  subject: 'Re: transferencia'
+  text: Ya he hecho la transferencia esta mañana. ¿Me confirmas que ha llegado?
+- id: h2-111
+  set: tune
+  label: normal
+  from: Giulia Rossi <giulia@fornorossi.example>
+  subject: Ordine di venerdì
+  text: 'Buongiorno,
+
+
+    potete consegnare l''ordine venerdì mattina? Abbiamo un evento alle 14.
+
+
+    Grazie,
+
+    Giulia'
+- id: h2-112
+  set: tune
+  label: normal
+  from: Marco Bianchi <marco@bianchisport.example>
+  subject: Fattura 2291
+  text: 'Salve, la fattura 2291 riporta 14 pezzi ma ne abbiamo ricevuti solo 12. Potete inviarci una fattura
+    corretta? La pagheremo appena arriva.
+
+
+    Saluti,
+
+    Marco'
+- id: h2-113
+  set: tune
+  label: normal
+  from: Sara Conti <saraconti.example@gmail.com>
+  subject: Non riesco ad accedere
+  text: 'Buongiorno, da ieri non riesco ad accedere al mio account. La password risulta errata e non mi
+    arriva la mail per reimpostarla. Potete aiutarmi?
+
+
+    Sara'
+- id: h2-114
+  set: tune
+  label: normal
+  from: Amministrazione <amministrazione@cartachiara.example>
+  subject: Fattura 88213
+  text: 'Gentile cliente,
+
+
+    in allegato trova la fattura 88213 relativa al suo ultimo ordine. Il pagamento è previsto entro 30
+    giorni. Le nostre coordinate bancarie sono invariate.
+
+
+    Cordiali saluti'
+  attach: fattura-88213.pdf
+- id: h2-115
+  set: tune
+  label: normal
+  from: Amministrazione <amministrazione@cartachiara.example>
+  subject: Sollecito di pagamento
+  text: Gentile cliente, dai nostri registri la fattura 87950 di 412 € risulta scaduta. La preghiamo di
+    provvedere al pagamento al più presto. Se ha già pagato, ignori questo messaggio.
+- id: h2-116
+  set: tune
+  label: normal
+  from: Luca Ferri <luca@example.com>
+  subject: Ci sei?
+  text: Sei in ufficio oggi pomeriggio? Mi serve una tua firma.
+- id: h2-117
+  set: tune
+  label: normal
+  from: Elena Galli <elena@example.com>
+  subject: Cartella condivisa
+  text: Ho spostato i file dei clienti nella nuova cartella. Dovresti aver ricevuto un invito, accettalo
+    e accedi con il tuo account di lavoro. Fammi sapere se non riesci.
+- id: h2-118
+  set: tune
+  label: normal
+  from: Studio Neri <studio@studioneri.example>
+  subject: Documenti per la chiusura
+  text: 'Buongiorno,
+
+
+    per chiudere l''anno ci servono gli estratti conto di novembre e dicembre e le ricevute superiori
+    a 500 €. Potete caricarli nell''area clienti entro il 15 gennaio: https://clienti.studioneri.example'
+- id: h2-119
+  set: tune
+  label: normal
+  from: Studio Neri <studio@studioneri.example>
+  subject: F24 in scadenza
+  text: Vi inviamo in allegato il modello F24 da pagare entro venerdì. Confermate quando avete effettuato
+    il versamento.
+  attach: f24.pdf
+- id: h2-120
+  set: tune
+  label: normal
+  from: Banca del Nord <avvisi@bancadelnord.example>
+  subject: Estratto conto disponibile
+  text: L'estratto conto di dicembre è disponibile nell'home banking. Non le chiederemo mai la password
+    via e-mail.
+- id: h2-121
+  set: tune
+  label: normal
+  from: Banca del Nord <avvisi@bancadelnord.example>
+  subject: Nuovo accesso al suo conto
+  text: Abbiamo rilevato un nuovo accesso al suo home banking. Se è stato lei, non deve fare nulla. In
+    caso contrario chiami subito il numero sul retro della carta.
+- id: h2-122
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Reimposta la tua password
+  text: 'Abbiamo ricevuto una richiesta di reimpostazione della password. Clicca sul link qui sotto per
+    sceglierne una nuova. Il link scade tra un''ora.
+
+    https://cloudly.example/reset/abc
+
+    Se non sei stato tu, ignora questo messaggio.'
+- id: h2-123
+  set: tune
+  label: normal
+  from: Cloudly <fatture@cloudly.example>
+  subject: Pagamento non riuscito
+  text: 'Non siamo riusciti ad addebitare l''abbonamento sulla sua carta. Aggiorni i dati di pagamento
+    entro 7 giorni per evitare la sospensione del servizio: https://cloudly.example/billing'
+- id: h2-124
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Conferma il tuo indirizzo e-mail
+  text: 'Benvenuto! Conferma il tuo indirizzo e-mail per attivare l''account: https://cloudly.example/verify?t=a'
+- id: h2-125
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Spazio quasi esaurito
+  text: Stai usando 14 GB di 15 GB. Quando lo spazio sarà pieno non potrai ricevere file. Elimina i file
+    vecchi o cambia piano.
+- id: h2-126
+  set: tune
+  label: normal
+  from: Newsletter PMI <news@pmi.example>
+  subject: Consigli per gennaio
+  text: 'In questo numero: come pianificare la cassa, proteggere le password e una lista per fine anno.
+    Leggi: https://pmi.example/51
+
+    Annulla iscrizione'
+- id: h2-127
+  set: tune
+  label: normal
+  from: PaccoVia <tracking@paccovia.example>
+  subject: Il tuo pacco arriva oggi
+  text: 'Il pacco sarà consegnato oggi tra le 13 e le 15. Seguilo qui: https://paccovia.example/t/7781'
+- id: h2-128
+  set: tune
+  label: normal
+  from: PaccoVia <tracking@paccovia.example>
+  subject: Consegna non riuscita
+  text: 'Oggi il corriere è passato ma non c''era nessuno. Clicca qui per scegliere una nuova data di
+    consegna: https://paccovia.example/r/7781'
+- id: h2-129
+  set: tune
+  label: normal
+  from: Risorse umane <hr@example.com>
+  subject: Aggiornate i vostri dati
+  text: Ciao a tutti, mandatemi l'indirizzo attuale e un contatto di emergenza entro venerdì per aggiornare
+    le schede.
+- id: h2-130
+  set: tune
+  label: normal
+  from: Scuola Aceri <segreteria@scuolaaceri.example>
+  subject: Quota gita da pagare
+  text: 'Gentili genitori, risulta da pagare la quota di 45 € per la gita. Effettuate il pagamento sul
+    portale famiglie entro venerdì: https://famiglie.scuolaaceri.example'
+- id: h2-131
+  set: tune
+  label: normal
+  from: Sig. Greco <greco@grecocase.example>
+  subject: Affitto di gennaio
+  text: 'Buongiorno, le ricordo che l''affitto scade il primo del mese. Faccia il bonifico sul solito
+    conto.
+
+
+    Saluti'
+- id: h2-132
+  set: tune
+  label: normal
+  from: Giulia Rossi <giulia@fornorossi.example>
+  subject: 'Re: preventivo'
+  text: Va benissimo, procedete pure. Grazie!
+- id: h2-133
+  set: tune
+  label: normal
+  from: Luca Ferri <luca@example.com>
+  subject: 'Re: bonifico'
+  text: Ho fatto il bonifico stamattina, mi confermi che è arrivato?
+- id: h2-134
+  set: tune
+  label: normal
+  from: Anna Weber <anna@baeckereiweber.example>
+  subject: Bestellung am Freitag
+  text: 'Hallo,
+
+
+    könnt ihr unsere Bestellung am Freitag schon vormittags liefern? Wir haben um 14 Uhr eine Veranstaltung.
+
+
+    Danke,
+
+    Anna'
+- id: h2-135
+  set: tune
+  label: normal
+  from: Jonas Becker <jonas@beckersportx.example>
+  subject: Rechnung 2291
+  text: 'Guten Tag, auf der Rechnung 2291 stehen 14 Stück, geliefert wurden aber nur 12. Können Sie uns
+    eine korrigierte Rechnung schicken? Wir zahlen, sobald sie da ist.
+
+
+    Viele Grüße
+
+    Jonas'
+- id: h2-136
+  set: tune
+  label: normal
+  from: Lena Fischer <lenafischer.example@gmail.com>
+  subject: Ich kann mich nicht anmelden
+  text: 'Hallo, seit gestern kann ich mich nicht mehr in mein Konto einloggen. Das Passwort wird nicht
+    angenommen und die E-Mail zum Zurücksetzen kommt nicht an. Können Sie mir helfen?
+
+
+    Lena'
+- id: h2-137
+  set: tune
+  label: normal
+  from: Buchhaltung <buchhaltung@klarpapier.example>
+  subject: Rechnung 88213
+  text: 'Sehr geehrte Damen und Herren,
+
+
+    anbei erhalten Sie die Rechnung 88213 zu Ihrer letzten Bestellung. Bitte zahlen Sie innerhalb von
+    30 Tagen. Unsere Bankverbindung ist unverändert.
+
+
+    Mit freundlichen Grüßen'
+  attach: rechnung-88213.pdf
+- id: h2-138
+  set: tune
+  label: normal
+  from: Buchhaltung <buchhaltung@klarpapier.example>
+  subject: Zahlungserinnerung
+  text: Sehr geehrte Damen und Herren, die Rechnung 87950 über 412 € ist noch offen. Bitte überweisen
+    Sie den Betrag zeitnah. Falls Sie bereits bezahlt haben, betrachten Sie dieses Schreiben als gegenstandslos.
+- id: h2-139
+  set: tune
+  label: normal
+  from: Max Koch <max@example.com>
+  subject: Bist du da?
+  text: Bist du heute Nachmittag im Büro? Ich brauche eine Unterschrift von dir.
+- id: h2-140
+  set: tune
+  label: normal
+  from: Mia Schulz <mia@example.com>
+  subject: Gemeinsamer Ordner
+  text: Ich habe die Kundendateien in den neuen Ordner verschoben. Du solltest eine Einladung bekommen
+    haben, nimm sie an und melde dich mit deinem Arbeitskonto an. Sag Bescheid, wenn du nicht reinkommst.
+- id: h2-141
+  set: tune
+  label: normal
+  from: Steuerbüro Wagner <kanzlei@stb-wagner.example>
+  subject: Unterlagen zum Jahresabschluss
+  text: 'Guten Tag,
+
+
+    für den Abschluss brauchen wir die Kontoauszüge von November und Dezember und alle Belege über 500
+    €. Bitte laden Sie diese bis zum 15. Januar im Mandantenportal hoch: https://portal.stb-wagner.example'
+- id: h2-142
+  set: tune
+  label: normal
+  from: Steuerbüro Wagner <kanzlei@stb-wagner.example>
+  subject: Umsatzsteuervoranmeldung
+  text: Die Voranmeldung ist fertig. Bitte prüfen Sie die Übersicht im Anhang und bestätigen Sie uns Ihr
+    Einverständnis. Die Zahlung ist am 10. fällig.
+  attach: ustva.pdf
+- id: h2-143
+  set: tune
+  label: normal
+  from: Nordbank <info@nordbank.example>
+  subject: Ihr Kontoauszug ist da
+  text: Ihr Kontoauszug für Dezember steht im Online-Banking bereit. Wir fragen Sie niemals per E-Mail
+    nach Ihrem Passwort.
+- id: h2-144
+  set: tune
+  label: normal
+  from: Nordbank <info@nordbank.example>
+  subject: Neue Anmeldung in Ihrem Konto
+  text: Wir haben eine neue Anmeldung in Ihrem Online-Banking festgestellt. Wenn Sie das waren, müssen
+    Sie nichts tun. Wenn nicht, rufen Sie bitte sofort die Nummer auf Ihrer Karte an.
+- id: h2-145
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Passwort zurücksetzen
+  text: 'Sie haben angefordert, Ihr Passwort zurückzusetzen. Klicken Sie auf den folgenden Link, um ein
+    neues zu wählen. Der Link ist eine Stunde gültig.
+
+    https://cloudly.example/reset/abc
+
+    Wenn Sie das nicht waren, ignorieren Sie diese Nachricht.'
+- id: h2-146
+  set: tune
+  label: normal
+  from: Cloudly <rechnung@cloudly.example>
+  subject: Zahlung fehlgeschlagen
+  text: 'Wir konnten den Betrag für Ihr Abonnement nicht abbuchen. Bitte aktualisieren Sie Ihre Zahlungsdaten
+    innerhalb von 7 Tagen, damit Ihr Zugang nicht gesperrt wird: https://cloudly.example/billing'
+- id: h2-147
+  set: tune
+  label: normal
+  from: Cloudly <no-reply@cloudly.example>
+  subject: Bitte bestätigen Sie Ihre E-Mail-Adresse
+  text: 'Willkommen! Bitte bestätigen Sie Ihre E-Mail-Adresse, um Ihr Konto zu aktivieren: https://cloudly.example/verify?t=a'
+- id: h2-148
+  set: tune
+  label: normal
+  from: DeskHub <no-reply@deskhub.example>
+  subject: Ihr Speicher ist fast voll
+  text: Sie nutzen 14 GB von 15 GB. Ist der Speicher voll, können Sie keine Dateien mehr empfangen. Löschen
+    Sie alte Dateien oder wechseln Sie den Tarif.
+- id: h2-149
+  set: tune
+  label: normal
+  from: Mittelstand Brief <brief@mittelstand.example>
+  subject: Tipps für den Januar
+  text: 'In dieser Ausgabe: Liquidität planen, Passwörter schützen und eine Checkliste zum Jahresende.
+    Weiterlesen: https://mittelstand.example/51
+
+    Abmelden'
+- id: h2-150
+  set: tune
+  label: normal
+  from: PaketBlitz <sendung@paketblitz.example>
+  subject: Ihr Paket kommt heute
+  text: 'Ihr Paket wird heute zwischen 13 und 15 Uhr zugestellt. Sendung verfolgen: https://paketblitz.example/t/7781'
+- id: h2-151
+  set: tune
+  label: normal
+  from: PaketBlitz <sendung@paketblitz.example>
+  subject: Zustellung nicht möglich
+  text: 'Wir haben Sie heute leider nicht angetroffen. Klicken Sie hier, um einen neuen Liefertermin zu
+    wählen: https://paketblitz.example/r/7781'
+- id: h2-152
+  set: tune
+  label: normal
+  from: Personal <personal@example.com>
+  subject: Bitte Daten aktualisieren
+  text: Hallo zusammen, schickt mir bitte bis Freitag eure aktuelle Adresse und einen Notfallkontakt,
+    damit ich die Personalakten aktualisieren kann.
+- id: h2-153
+  set: tune
+  label: normal
+  from: Ahornschule <sekretariat@ahornschule.example>
+  subject: Offener Beitrag für den Ausflug
+  text: 'Liebe Eltern, für den Ausflug ist noch ein Betrag von 45 € offen. Bitte zahlen Sie bis Freitag
+    über das Elternportal: https://eltern.ahornschule.example'
+- id: h2-154
+  set: tune
+  label: normal
+  from: Herr Krause <krause@krause-immo.example>
+  subject: Miete Januar
+  text: 'Guten Tag, zur Erinnerung: Die Miete ist am 1. fällig. Bitte überweisen Sie wie gewohnt auf das
+    bekannte Konto.
+
+
+    Viele Grüße'
+- id: h2-155
+  set: tune
+  label: normal
+  from: Anna Weber <anna@baeckereiweber.example>
+  subject: 'Re: Angebot'
+  text: Passt so, bitte loslegen. Danke!
+- id: h2-156
+  set: tune
+  label: normal
+  from: Max Koch <max@example.com>
+  subject: 'Re: Überweisung'
+  text: Die Überweisung ist heute Morgen raus. Kannst du den Eingang bestätigen?
 # Written by someone who hasn't seen the checks
 - id: a7-n01
   set: fresh

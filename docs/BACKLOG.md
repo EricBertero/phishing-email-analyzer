@@ -69,7 +69,7 @@ Made by Eric on 2026-12-27.
 | 205 | Say if a bad email is spam or phishing | A warning says likely phishing, likely spam or unsure, apart from the score. An advert is never called phishing on the test emails, and at least 60% of adverts nobody has read before are recognised when the sender is new. | Detection | done |
 | 206 | Record every sender check | SPF, DKIM and DMARC results are saved with each email, also the ones that passed or can't be trusted, so the email page can explain them. | Detection | done |
 | 207 | Recognise adverts from a new mailbox | The app also says likely spam before it knows who usually writes, and when the same company writes again. Today only 2 of 40 are recognised then. | Detection | todo |
-| 208 | Learn the wording of phishing | A small word model that runs on the computer adds up to 25 points. It never causes a warning by itself or pushes an email to High or Critical, and it adds no false alarms on emails nobody has read before. | Detection | done |
+| 208 | Learn the wording of phishing | A small word model that runs on the computer adds up to 25 points. It never causes a warning by itself or pushes an email to High or Critical, and it adds no warnings to the normal test emails on emails nobody has read before. | Detection | done |
 
 ## Phase 2: safe to use every day
 

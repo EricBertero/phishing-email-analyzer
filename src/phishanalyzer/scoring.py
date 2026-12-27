@@ -17,6 +17,7 @@ COMBINATIONS: list[tuple[frozenset[str], str, str]] = [
 ]
 
 # Signals whose points only count up to a limit, see score_findings
+MAX_GUESS = 25
 LIMITED = ("wording.like_phishing", "spam.advert")
 
 # A stranger who asks for money, a login or sends a risky file gets extra points. These
@@ -98,8 +99,14 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
     limits = settings.thresholds
     # The word model is a guess. It can help to reach Suspicious, but never High or Critical,
     # because a Critical email can be moved out of the inbox.
-    guess = total + points["wording.like_phishing"]
-    total = max(total, min(guess, limits.high - 1))
+    # It also needs a second sign, and being new to the mailbox isn't one.
+    second = any(
+        f.points > 0 and not f.unavailable and f.signal not in {*LIMITED, *STRANGERS}
+        for f in weighted
+    )
+    most = (limits.high if second else limits.suspicious) - 1
+    guess = min(points["wording.like_phishing"], MAX_GUESS)
+    total = max(total, min(total + guess, most))
     # An advert is a nuisance and not a danger. It can make an email Low, but it can't cause a
     # warning or make one worse.
     total = max(total, min(total + points["spam.advert"], limits.suspicious - 1))
