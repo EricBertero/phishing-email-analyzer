@@ -56,8 +56,8 @@ NOTICES = {
     "none": ("info", "Nothing was waiting for approval."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
-    "auth": ("error", "Gmail access expired. Run `phish auth` and restart."),
-    "no-mailbox": ("error", "Not connected to Gmail. Start the dashboard with `phish run`."),
+    "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
+    "no-mailbox": ("error", "Not connected to a mailbox. Start the dashboard with `phish run`."),
     "no-raw": ("error", "Uploaded files are not kept, so they can't be re-analysed."),
     "bad-csrf": ("error", "The form expired. Reload the page and try again."),
 }
@@ -77,7 +77,7 @@ class Services:
     store: Store
     upload_analyzers: list[Analyzer]
     reporter: Reporter | None = None
-    # Present when the dashboard runs inside `phish run` (or `serve` with Gmail access).
+    # Present when the dashboard runs inside `phish run` (or `serve` with mailbox access).
     scanner: Scanner | None = None
     csrf_token: str = ""
 
@@ -151,6 +151,7 @@ def create_app(services: Services) -> FastAPI:
                 "csrf": services.csrf_token,
                 "notice": notice,
                 "has_mailbox": services.scanner is not None,
+                "mailbox_name": services.scanner.provider.name.title() if services.scanner else "",
                 "awaiting": store.count_jobs(JobStatus.AWAITING_APPROVAL),
                 **context,
             },
@@ -238,8 +239,7 @@ def create_app(services: Services) -> FastAPI:
             other=other,
             report=store.get_report(row.provider, row.provider_id),
             jobs=store.jobs_for_message(row.provider, row.provider_id),
-            can_rescan=services.scanner is not None
-            and row.provider == services.scanner.provider.name,
+            can_rescan=services.scanner is not None and row.provider == services.scanner.mailbox,
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
@@ -249,7 +249,7 @@ def create_app(services: Services) -> FastAPI:
         if row.provider == "upload":
             return "no-raw"
         scanner = services.scanner
-        if scanner is None or row.provider != scanner.provider.name:
+        if scanner is None or row.provider != scanner.mailbox:
             return "no-mailbox"
         try:
             if write_report and services.reporter:

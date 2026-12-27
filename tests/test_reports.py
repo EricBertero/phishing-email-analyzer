@@ -378,9 +378,9 @@ def test_scanner_writes_report_for_critical_mail(report_settings):
         ),
     )
     asyncio.run(scanner.poll_once())
-    assert store.get_row("gmail", "bad").level is Level.CRITICAL
-    assert store.get_report("gmail", "bad") is not None
-    assert store.get_report("gmail", "safe") is None
+    assert store.get_row("gmail:me@gmail.com", "bad").level is Level.CRITICAL
+    assert store.get_report("gmail:me@gmail.com", "bad") is not None
+    assert store.get_report("gmail:me@gmail.com", "safe") is None
 
 
 def test_report_failure_never_stops_scanning(report_settings, monkeypatch):
@@ -392,4 +392,4 @@ def test_report_failure_never_stops_scanning(report_settings, monkeypatch):
     scanner = Scanner(report_settings, GmailProvider(gmail), store, None, Broken())
     gmail.deliver("m1", build_eml())
     assert asyncio.run(scanner.poll_once()).scanned == 1
-    assert store.get_row("gmail", "m1").labeled
+    assert store.get_row("gmail:me@gmail.com", "m1").labeled

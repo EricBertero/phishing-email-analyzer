@@ -26,7 +26,7 @@
     </nav>
     <div class="conn">
       <span class="dot {% if has_mailbox %}on{% endif %}" aria-hidden="true"></span>
-      <span>{% if has_mailbox %}Watching Gmail{% else %}Not watching a mailbox{% endif %}</span>
+      <span>{% if has_mailbox %}Watching {{ mailbox_name }}{% else %}Not watching a mailbox{% endif %}</span>
     </div>
   </div>
 </header>
