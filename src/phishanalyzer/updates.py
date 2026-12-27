@@ -23,6 +23,8 @@ LATEST = f"https://api.github.com/repos/{PROJECT}/releases/latest"
 # answer can't send the user somewhere else.
 DOWNLOAD_PAGE = f"https://github.com/{PROJECT}/releases/latest"
 CHECK_EVERY_SECONDS = 24 * 3600
+# After a failure, e.g. because the Wi-Fi wasn't connected yet when Windows started
+TRY_AGAIN_SECONDS = 15 * 60
 
 
 def _numbers(version: str) -> tuple[int, ...] | None:
@@ -54,15 +56,15 @@ class UpdateCheck:
 
     def __init__(self) -> None:
         self._newest: str | None = None
-        self._asked_at: float | None = None
+        self._ask_at = 0.0
         self._lock = threading.Lock()
 
     def newest(self) -> str | None:
         """The newer version if we know of one. Never waits for the internet."""
         with self._lock:
             now = time.monotonic()
-            if self._asked_at is None or now - self._asked_at > CHECK_EVERY_SECONDS:
-                self._asked_at = now
+            if now >= self._ask_at:
+                self._ask_at = now + CHECK_EVERY_SECONDS
                 threading.Thread(target=self._ask, daemon=True).start()
         return self._newest
 
@@ -70,5 +72,6 @@ class UpdateCheck:
         try:
             self._newest = ask_github()
         except (httpx.HTTPError, ValueError) as exc:
-            # Not a problem for the user, so only note it and try again tomorrow
+            # Not a problem for the user, so only note it and try again soon
+            self._ask_at = time.monotonic() + TRY_AGAIN_SECONDS
             log.info("Could not look for a new version: %s", type(exc).__name__)

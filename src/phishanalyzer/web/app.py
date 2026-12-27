@@ -155,6 +155,8 @@ def create_app(services: Services) -> FastAPI:
     store = services.store
     # from the source code, git does the updating
     updates = UpdateCheck() if is_installed_app() and services.settings.check_updates else None
+    if updates:
+        updates.newest()  # ask now, so the answer is there when Home opens
     if services.setup is not None:
         # if watching stops, forget the scanner so the pages stop saying "Watching"
         def stopped() -> None:

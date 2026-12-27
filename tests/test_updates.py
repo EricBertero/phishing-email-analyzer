@@ -75,10 +75,24 @@ def test_asks_once_a_day(monkeypatch):
     assert route.call_count == 2
 
 
+@respx.mock
+def test_tries_again_soon_after_a_failure(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(updates.time, "monotonic", lambda: now[0])
+    route = respx.get(LATEST)
+    route.mock(side_effect=httpx.ConnectError("no Wi-Fi yet"))
+    check = UpdateCheck()
+    check.newest()
+    route.mock(return_value=httpx.Response(200, json={"tag_name": "v1.0.0"}))
+    assert check.newest() is None
+    now[0] += updates.TRY_AGAIN_SECONDS
+    check.newest()
+    assert check.newest() == "1.0.0"
+
+
 def home(settings: Settings) -> str:
     services = Services(settings, Store(":memory:"), [])
     with TestClient(create_app(services), base_url="http://127.0.0.1:8000") as client:
-        client.get("/")
         return client.get("/").text
 
 
