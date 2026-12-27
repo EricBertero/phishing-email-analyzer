@@ -78,7 +78,11 @@ class DomainAgeAnalyzer:
                     points=40 if brand_new else 25,
                     severity=Severity.HIGH if brand_new else Severity.MEDIUM,
                     message=f"{what} {youngest} was registered {when}.",
-                    evidence={"age_in_days": new},
+                    evidence={
+                        # the page shows the site for links and the domain for senders
+                        **({"hosts": [youngest]} if names is links else {"domain": youngest}),
+                        "age_in_days": new,
+                    },
                 )
             )
         if errors:

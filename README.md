@@ -171,6 +171,7 @@ on VirusTotal, and Spamhaus's permanent test listings.
 | [Hybrid Analysis](https://www.hybrid-analysis.com/my-account?tab=%23api-key-tab) | existing sandbox reports for attachment hashes (a private lookup); also the sandbox itself, see below | free key |
 | [PSBL](https://psbl.org/) | if the sending IP recently mailed a spam trap, over DNS. Off by default, turn it on with `intel.psbl: true` | no key needed |
 | Domain age | how long ago the sender's and link domains were registered, asked from the domain registries. Off by default, turn it on with `intel.domain_age: true` | no key needed, 300/day |
+| Your antivirus (Windows) | attachments, checked in memory by the antivirus already on the computer. Malware forces Critical. On by default, turn it off with `intel.antivirus: false` | no key needed |
 | rspamd (self-hosted) | a real spam score from a full spam filter: Bayes, fuzzy hashes, RBLs | unlimited |
 
 Results are cached in the database (`intel.cache_hours`), so restarts don't use up quota.
@@ -279,7 +280,7 @@ score is their sum, capped at 100:
 | Critical   | 80–100 |
 
 Some indicators force **Critical** whatever the score: an attachment or link flagged by
-several VirusTotal engines, a URL that is live in URLhaus, a link domain listed by Spamhaus
+several VirusTotal engines or by the computer's own antivirus, a URL that is live in URLhaus, a link domain listed by Spamhaus
 for phishing or malware, a DBL-listed sender that also fails DMARC, or a malicious
 sandbox verdict.
 Thresholds and per-signal weights can be changed in `config.yaml`.
@@ -293,6 +294,9 @@ Thresholds and per-signal weights can be changed in `config.yaml`.
 - Threat-intel lookups send indicators only: URLs, domains, the sending IP and attachment
   hashes. They never get message text or attachments. Use `scan-eml --offline` to keep
   everything local.
+- On Windows, the antivirus already on your computer checks attachments. The app uploads
+  nothing, but the antivirus follows its own settings, and some send suspicious files to their
+  maker. Turn the check off with `intel.antivirus: false`.
 - The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
   `never`). It never gets message text. See [Sandbox](#sandbox).
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,
