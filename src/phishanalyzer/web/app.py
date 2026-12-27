@@ -53,16 +53,18 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
+    "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
-    "approved": ("ok", "Approved. `phish run` uploads it within one poll interval."),
+    "uploads-off": ("info", "Attachment scanning is turned off, so nothing can be sent."),
+    "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
     "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
-    "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
-    "no-mailbox": ("error", "Not connected to a mailbox. Start the dashboard with `phish run`."),
+    "auth": ("error", "We lost access to your mailbox. Close the app, open it and sign in again."),
+    "no-mailbox": ("error", "This email's mailbox isn't connected right now."),
     "no-raw": ("error", "Uploaded files are not kept, so they can't be re-analysed."),
     "bad-csrf": ("error", "The form expired. Reload the page and try again."),
 }
@@ -87,6 +89,8 @@ class Services:
     csrf_token: str = ""
     # Present when nobody is signed in yet, so the dashboard can do the sign-in
     setup: MailboxSetup | None = None
+    # True only while something is really checking new mail
+    watching: bool = False
 
     def __post_init__(self) -> None:
         self.csrf_token = self.csrf_token or new_csrf_token()
@@ -148,6 +152,12 @@ def create_app(services: Services) -> FastAPI:
         levels=[lv.value for lv in Level],
     )
     store = services.store
+    if services.setup is not None:
+        # if watching stops, forget the scanner so the pages stop saying "Watching"
+        def stopped() -> None:
+            services.scanner, services.watching = None, False
+
+        services.setup.on_stopped = stopped
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         notice = NOTICES.get(request.query_params.get("notice", ""))
@@ -187,6 +197,7 @@ def create_app(services: Services) -> FastAPI:
             h=build_home(store),
             # Show a way back to setup if the mailbox isn't connected
             needs_setup=first_run,
+            watching=services.watching,
             # Only ask about the scanner when scanning is turned on
             scan_allowed=services.settings.sandbox_upload.value != "never",
         )
@@ -222,7 +233,7 @@ def create_app(services: Services) -> FastAPI:
             return back("/setup", "mailbox")
         if scanner is None:
             return RedirectResponse("/setup", status_code=303)
-        services.scanner = scanner
+        services.scanner, services.watching = scanner, True
         return back("/", "watching")
 
     @app.get("/emails", response_class=HTMLResponse)
@@ -287,6 +298,7 @@ def create_app(services: Services) -> FastAPI:
             report=store.get_report(row.provider, row.provider_id),
             jobs=store.jobs_for_message(row.provider, row.provider_id),
             can_rescan=services.scanner is not None and row.provider == services.scanner.mailbox,
+            can_restore=can_restore(row),
         )
 
     async def _reanalyse(row_id: int, write_report: bool) -> str:
@@ -324,6 +336,48 @@ def create_app(services: Services) -> FastAPI:
         except ProviderError:
             return "mailbox"
         return "reported" if write_report else "rescanned"
+
+    def can_restore(row) -> bool:
+        # only emails we really moved, in the mailbox we're connected to now
+        scanner = services.scanner
+        return bool(
+            scanner
+            and row.provider == scanner.mailbox
+            and row.quarantined
+            and not row.restored
+            and not services.settings.dry_run
+        )
+
+    @app.post("/emails/{row_id}/restore")
+    async def restore(row_id: int, csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back(f"/emails/{row_id}", "bad-csrf")
+        row = store.get_row_by_id(row_id)
+        if row is None:
+            raise HTTPException(404, "No such email")
+        scanner = services.scanner
+        if scanner is None:
+            return back(f"/emails/{row_id}", "no-mailbox")
+        # one move at a time, so the checker can't move it out while we bring it back
+        async with scanner.moving:
+            # read it again, another click may have finished while we waited
+            row = store.get_row_by_id(row_id)
+            # a second click after it worked is not an error
+            if row.restored:
+                return back(f"/emails/{row_id}", "restored")
+            if not can_restore(row):
+                return back(f"/emails/{row_id}", "no-mailbox")
+            try:
+                await asyncio.to_thread(scanner.provider.restore, row.provider_id)
+            except MessageGone:
+                return back(f"/emails/{row_id}", "gone")
+            except AuthRequired:
+                return back(f"/emails/{row_id}", "auth")
+            except ProviderError:
+                return back(f"/emails/{row_id}", "mailbox")
+            # only mark it once it really moved, so a failure keeps the button
+            store.mark_restored(row_id)
+        return back(f"/emails/{row_id}", "restored")
 
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):
@@ -374,6 +428,9 @@ def create_app(services: Services) -> FastAPI:
             return back(target, "bad-csrf")
         if action not in ("approve", "reject"):
             raise HTTPException(400, "Unknown action")
+        # hiding the button isn't enough, an old open page could still send this
+        if action == "approve" and services.settings.sandbox_upload.value == "never":
+            return back(target, "uploads-off")
         count = store.decide_jobs(action == "approve", None if job_id is None else [job_id])
         if count == 0:
             return back(target, "none")

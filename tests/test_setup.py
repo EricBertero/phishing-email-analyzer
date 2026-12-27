@@ -16,7 +16,12 @@ from phishanalyzer.config import MailboxKind
 from phishanalyzer.providers import AuthRequired
 from phishanalyzer.storage import Store
 from phishanalyzer.web.app import Services, create_app
-from phishanalyzer.web.setup import MailboxSetup, load_choices, save_choices
+from phishanalyzer.web.setup import (
+    MailboxSetup,
+    is_half_done,
+    load_choices,
+    save_choices,
+)
 
 
 class FakeProvider:
@@ -114,10 +119,53 @@ def test_choices_are_remembered(settings, tmp_path):
     fresh = type(settings)(paths={"db": tmp_path / "app.db"})
     load_choices(fresh)
     assert fresh.mailbox is MailboxKind.OUTLOOK and fresh.quarantine_critical is True
-    # a value written in config.yaml is never overruled
-    fixed = type(settings)(mailbox="gmail", paths={"db": tmp_path / "app.db"})
-    load_choices(fixed)
-    assert fixed.mailbox is MailboxKind.GMAIL
+    # the screen's answer wins over the values the example config file fills in
+    copied = type(settings)(
+        mailbox="gmail", quarantine_critical=False, paths={"db": tmp_path / "app.db"}
+    )
+    load_choices(copied)
+    assert copied.mailbox is MailboxKind.OUTLOOK and copied.quarantine_critical is True
+
+
+def test_closing_before_step_two_is_remembered(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
+    wait_for(setup, "signed_in")
+    assert is_half_done(settings)
+
+
+def test_dashboard_stops_saying_watching_when_the_watcher_dies(make, settings):
+    class Dies(FakeScanner):
+        async def run_forever(self, stop):
+            raise AuthRequired("revoked")
+
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    setup.make_scanner = lambda provider: Dies()
+    with client:
+        token = services.csrf_token
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+        wait_for(setup, "signed_in")
+        client.post("/setup/start", data={"dangerous": "label", "csrf": token})
+        wait_for(setup, "start")
+        assert services.scanner is None
+        assert "lost access" in client.get("/setup").text
+
+
+def test_cancelled_gmail_sign_in_is_thrown_away_and_asked_again(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    settings.paths.gmail_token.write_text("old")
+
+    def connector(s, interactive):
+        # the saved sign-in no longer works
+        if s.paths.gmail_token.exists():
+            raise AuthRequired("revoked")
+        return FakeProvider()
+
+    setup, services, client = make(connector)
+    client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": services.csrf_token})
+    wait_for(setup, "signed_in")
 
 
 def test_run_without_a_sign_in_serves_the_setup_screen(monkeypatch, tmp_path):
@@ -140,3 +188,28 @@ def test_screen_says_when_nothing_is_set_up_for_sign_in(make):
     _, _, client = make(lambda s, interactive: FakeProvider())
     html = client.get("/setup").text
     assert "Gmail sign-in isn&#39;t set up" in html and "Outlook sign-in isn&#39;t set up" in html
+
+
+def test_home_says_it_is_checking_right_after_setup(make, settings):
+    settings.paths.gmail_credentials.write_text("{}")
+    setup, services, client = make(lambda s, interactive: FakeProvider())
+    with client:
+        token = services.csrf_token
+        client.post("/setup/sign-in", data={"mailbox": "gmail", "csrf": token})
+        wait_for(setup, "signed_in")
+        client.post("/setup/start", data={"dangerous": "move", "csrf": token})
+        html = client.get("/").text
+    assert "Checking your email" in html and 'http-equiv="refresh"' in html
+
+
+def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
+    monkeypatch, tmp_path, settings
+):
+    served, waited = [], []
+    monkeypatch.chdir(tmp_path)
+    settings.paths.db = tmp_path / "data" / "phishanalyzer.db"
+    save_choices(settings, started=False)
+    monkeypatch.setattr(cli, "_wait_for_mailbox", lambda s: waited.append(1))
+    monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(1))
+    assert CliRunner().invoke(cli.app, ["run"]).exit_code == 0
+    assert waited == [1] and served == [1]

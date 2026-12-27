@@ -81,7 +81,7 @@
     {% for job in jobs %}
       <li>
         <span><bdi dir="ltr">{{ job.filename | clean(True) or "Unnamed file" }}</bdi><br>
-          <span class="small muted">{% if job.status.value == "awaiting_approval" and not scan_allowed %}Not sent{% elif job.status.value == "done" %}{{ scan_result.get(job.verdict, "Finished, no clear result") }}{% else %}{{ scan_text[job.status.value] }}{% endif %}</span></span>
+          <span class="small muted">{% if job.status.value in ("awaiting_approval", "pending") and not scan_allowed %}Not sent{% elif job.status.value == "done" %}{{ scan_result.get(job.verdict, "Finished, no clear result") }}{% else %}{{ scan_text[job.status.value] }}{% endif %}</span></span>
         {% if job.status.value == "awaiting_approval" and scan_allowed %}
         <span class="actions">
           {% for action, label in (("approve", "Send to scanner"), ("reject", "Don't send")) %}
@@ -102,6 +102,17 @@
 </section>
 {% endif %}
 
+{# A way back, in case we moved a real email out of the inbox #}
+{% if can_restore %}
+<section class="card">
+  <h2>Is this a real email?</h2>
+  <p>Dangerous emails are moved out of your inbox. Only move it back if you're sure who sent it.</p>
+  <form method="post" action="/emails/{{ row.id }}/restore">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Move it back to my inbox</button>
+  </form>
+</section>
+{% endif %}
 {% if report %}
 <section class="card">
   <h2>Full report</h2>
