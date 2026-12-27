@@ -1,0 +1,141 @@
+"""Code Created by: Eric Bertero
+
+2026-12-27
+* test_qr.py
+* Checks that links inside QR codes are found, and that broken files don't crash the parser.
+"""
+
+import base64
+import io
+import time
+from email.message import EmailMessage
+
+import pytest
+from conftest import make_email, run, signals
+from PIL import Image
+
+from phishanalyzer.analyzers.urls import UrlAnalyzer
+from phishanalyzer.parsing import parse_message
+from phishanalyzer.parsing import qr as qr_module
+from phishanalyzer.parsing.qr import as_link
+from tests.benchmark.runner import qr_pdf, qr_png
+
+LINK = "https://bit.ly/abc"
+
+
+def test_qr_link_goes_through_the_normal_link_checks():
+    email = make_email(attachments=[("code.png", qr_png(LINK))])
+    assert [(u.url, u.source) for u in email.urls] == [(LINK, "qr")]
+    assert "urls.shortener" in signals(run(UrlAnalyzer(), email))
+
+
+def test_qr_link_in_pdf():
+    email = make_email(attachments=[("doc.pdf", qr_pdf(LINK))])
+    assert [u.url for u in email.urls] == [LINK]
+
+
+def test_inline_image_without_a_name():
+    msg = EmailMessage()
+    msg["From"] = "a@example.com"
+    msg.set_content("hi")
+    msg.add_related(qr_png(LINK), maintype="image", subtype="png", cid="<x>")
+    assert [u.url for u in parse_message(msg.as_bytes()).urls] == [LINK]
+
+
+def test_image_written_inside_the_html():
+    data = base64.b64encode(qr_png(LINK)).decode()
+    email = make_email(html=f'<img src="data:image/png;base64,{data}">')
+    assert LINK in [u.url for u in email.urls]
+
+
+@pytest.mark.parametrize(
+    ("text", "link"),
+    [
+        ("evil.example/login", "http://evil.example/login"),
+        ("evil.example:8080/login", "http://evil.example:8080/login"),
+        ("evil.example?u=1", "http://evil.example?u=1"),
+        ("192.0.2.9/login", "http://192.0.2.9/login"),
+        ("URL:https://evil.example/", "https://evil.example/"),
+        ("LT-20261219-ROWF-12", None),
+        ("WIFI:T:WPA;S:Guest;P:x;;", None),
+        ("A1.22", None),
+    ],
+)
+def test_which_qr_texts_are_links(text, link):
+    assert as_link(text) == link
+
+
+def test_later_frame_of_a_gif():
+    # the first picture is empty and the second one has the code
+    code = Image.open(io.BytesIO(qr_png(LINK))).convert("L")
+    buffer = io.BytesIO()
+    blank = Image.new("L", code.size, 255)
+    blank.save(buffer, "GIF", save_all=True, append_images=[code])
+    email = make_email(attachments=[("code.gif", buffer.getvalue())])
+    assert [u.url for u in email.urls] == [LINK]
+
+
+def test_too_many_pictures_are_reported(monkeypatch):
+    monkeypatch.setattr(qr_module, "MAX_PICTURES", 1)
+    files = [("a.png", qr_png("one")), ("b.png", qr_png(LINK))]
+    email = make_email(attachments=files)
+    assert email.qr_codes == ["one"] and email.qr_skipped
+
+
+def test_other_picture_formats_are_not_opened():
+    # an EPS file would make Pillow start another program
+    email = make_email(attachments=[("code.png", b"%!PS-Adobe-3.0 EPSF-3.0\n")])
+    assert email.qr_codes == []
+
+
+def busy_picture() -> Image.Image:
+    # a picture full of QR corner patterns is the slowest kind to search
+    corner = Image.new("L", (9, 9), 255)
+    corner.paste(0, (1, 1, 8, 8))
+    corner.paste(255, (2, 2, 7, 7))
+    corner.paste(0, (3, 3, 6, 6))
+    page = Image.new("L", (4995, 4995), 255)
+    row = Image.new("L", (4995, 9), 255)
+    for x in range(0, 4995, 9):
+        row.paste(corner, (x, 0))
+    for y in range(0, 4995, 9):
+        page.paste(row, (0, y))
+    return page
+
+
+def test_slow_pictures_stop_at_the_time_limit():
+    buffer = io.BytesIO()
+    busy_picture().save(buffer, "PNG")
+    start = time.monotonic()
+    make_email(attachments=[(f"{n}.png", buffer.getvalue()) for n in range(15)])
+    # about 4 seconds for one email plus one last picture
+    assert time.monotonic() - start < 15
+
+
+def test_slow_gif_stops_at_the_time_limit():
+    # each frame is a bit different, otherwise the GIF would keep only one
+    frames = [busy_picture().rotate(90 * n).crop((n, 0, 4000 + n, 4000)) for n in range(10)]
+    buffer = io.BytesIO()
+    frames[0].save(buffer, "GIF", save_all=True, append_images=frames[1:])
+    start = time.monotonic()
+    make_email(attachments=[("a.gif", buffer.getvalue())])
+    assert time.monotonic() - start < 12
+
+
+@pytest.mark.parametrize("data", [b"", b"%PDF-1.7 broken", b"\x89PNG broken", qr_png(LINK)[:60]])
+def test_broken_files_are_ignored(data):
+    assert make_email(attachments=[("x.pdf", data)]).urls == []
+
+
+def test_huge_image_is_skipped(monkeypatch):
+    # a tiny file can unpack to a huge picture, so the size is checked before reading it
+    monkeypatch.setattr(qr_module, "MAX_PIXELS", 100)
+    assert make_email(attachments=[("code.png", qr_png(LINK))]).urls == []
+    assert make_email(attachments=[("doc.pdf", qr_pdf(LINK))]).urls == []
+
+
+def test_qr_text_is_never_saved():
+    # setup codes for authenticator apps contain a secret
+    email = make_email(attachments=[("code.png", qr_png("otpauth://totp/x?secret=ABC"))])
+    assert email.qr_codes == ["otpauth://totp/x?secret=ABC"]
+    assert "secret=ABC" not in email.model_dump_json()

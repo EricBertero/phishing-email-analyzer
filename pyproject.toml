@@ -21,8 +21,10 @@ dependencies = [
     "jinja2>=3.1",
     "msal>=1.31",
     "msal-extensions>=1.2",
+    "pillow>=11",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
+    "pypdf>=5",
     "python-multipart>=0.0.9",
     "pyyaml>=6.0",
     "requests>=2.32",
@@ -32,6 +34,7 @@ dependencies = [
     "typer>=0.12",
     "uvicorn>=0.30",
     "xhtml2pdf>=0.2.16",
+    "zxing-cpp>=2.3",
 ]
 
 [project.optional-dependencies]
@@ -58,6 +61,8 @@ packages = ["src/phishanalyzer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# the tests import the benchmark emails from tests/benchmark
+pythonpath = ["."]
 addopts = "-ra"
 
 [tool.coverage.report]

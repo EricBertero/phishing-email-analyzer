@@ -38,19 +38,23 @@ Made by Eric on 2026-12-27.
 
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
-| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | todo |
-| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | todo |
+| 1 | Detection benchmark | A labelled set of made-up phishing and normal emails runs in CI and prints catch rate and false alarm rate. A pull request that makes either worse fails. | Detection | done |
+| 2 | Catch business email compromise | Gift card, changed bank details and fake boss emails with no link score Suspicious or higher, and normal invoices in the benchmark don't. | Detection | done |
 | 29 | Second phishing list | Phishing.Database is checked on the computer after popular and shared sites are filtered out, following the rules in THREAT_INTEL.md. A normal Google Sites link in the benchmark isn't flagged. | Threat intel | todo |
 | 30 | Domain age | A link or sender domain registered in the last 30 days adds points. An unknown age adds none. | Threat intel | todo |
 | 3 | Protect names inside the company | The user can list VIPs and their real addresses. The same name from another address gets flagged. | Detection | todo |
 | 4 | Flag first-time senders | A first message from a sender adds a small signal, stronger when combined with a payment request. | Detection | todo |
-| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | todo |
+| 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
 | 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | todo |
 | 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | todo |
 | 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
-| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | todo |
+| 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory and without uploading it. The EICAR test file is flagged. | Threat intel | todo |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
+| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
+| 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | todo |
+| 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
+| 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
@@ -58,7 +62,7 @@ Made by Eric on 2026-12-27.
 |---|---|---|---|---|
 | 12 | Separate data per mailbox | Results and the Gmail position are stored per account. | Engineering | done |
 | 18 | Outlook and Microsoft 365 mailboxes | Scanning, labels and quarantine work through Microsoft Graph. | Engineering | done |
-| 46 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
+| 501 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. One comment in `parsing/urls.py` says it was ported. | Engineering | todo |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` and `legacy` contain no real person's address. Old commits will still have them. | Detection | todo |
 | 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
@@ -81,9 +85,9 @@ Made by Eric on 2026-12-27.
 | 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | Engineering | needs Eric |
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
 | 36 | Google app verification | Google approves the app, and says in writing whether the security assessment applies. Needs item 27 and a website. | Engineering | needs Eric |
-| 47 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
-| 48 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
-| 49 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
+| 502 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
+| 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | todo |
+| 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
 
