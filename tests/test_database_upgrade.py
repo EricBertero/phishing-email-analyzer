@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from phishanalyzer.cleanup import delete_everything
 from phishanalyzer.config import Settings
@@ -65,13 +66,11 @@ def test_old_database_is_brought_up_to_date(old_db, tmp_path):
 
 def test_failed_upgrade_leaves_the_old_database_alone(old_db, monkeypatch):
     before = shape(old_db)
-
-    def fail(conn):
-        raise RuntimeError("power cut")
-
+    # The first change works and the second one doesn't
+    steps = ["ALTER TABLE scanned_emails ADD COLUMN half INTEGER", "ALTER TABLE nothing"]
     with monkeypatch.context() as patch:
-        patch.setattr(storage, "_fill_sightings", fail)
-        with pytest.raises(RuntimeError, match="power cut"):
+        patch.setattr(storage, "_missing_parts", lambda conn: steps)
+        with pytest.raises(OperationalError):
             Store(old_db)
     assert shape(old_db) == before
     assert Store(old_db).recent()[0].subject == "Lunch"
