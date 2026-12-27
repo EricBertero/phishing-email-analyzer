@@ -125,7 +125,8 @@ def test_parse_real_fixtures():
     assert test1.sender_ip == "51.210.183.120"
     assert test1.sender_rdns == "syn-051-210-183-120.res.spectrum.com"
     # every link to click goes there, and the other address is decoy text nobody can see
-    assert all("storage.googleapis.com" in u.url for u in test1.urls if u.source == "html")
+    hosts = {hostname_of_url(u.url) for u in test1.urls if u.source == "html"}
+    assert hosts == {"storage.googleapis.com"}
 
     test4 = parse_file(FIXTURES / "test4.eml")
     assert test4.forwarded is not None
