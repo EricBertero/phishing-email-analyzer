@@ -46,7 +46,18 @@ def row(level, *findings, **fields):
     ],
 )
 def test_five_levels_become_three_verdicts(level, kind):
-    assert explain(row(level, finding("auth.dmarc_fail"))).kind == kind
+    assert explain(row(level, finding("headers.dynamic_ip", 10))).kind == kind
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_low_score_with_a_serious_finding_is_not_fine(partial):
+    # A program in a zip scores low if the rest of the email is normal
+    hidden = finding("attachments.archive_dangerous", 35, evidence={"filename": "Invoice.zip"})
+    x = explain(row(Level.LOW, hidden, partial=partial))
+    assert x.kind == "careful" and x.evidence[0].value == "Invoice.zip"
+    # Never tell someone to open a program, even after asking the sender
+    assert x.title == "Don't open the attachment"
+    assert "Don't open the program" in x.steps[2]
 
 
 def test_unfinished_or_failed_checks_never_look_fine():
@@ -123,10 +134,61 @@ def test_link_row_shows_where_the_link_really_goes():
     assert x.evidence[0].mark == "evil.example"
 
 
+def test_long_or_tricky_links_still_show_the_real_website():
+    long = "http://www.bank.example." + "a" * 150 + ".evil.example/x"
+    slash = "http://evil.example\\@www.bank.example/x"
+    for url in (long, slash):
+        x = explain(row(Level.HIGH, finding("urls.ip_address", evidence={"urls": [url]})))
+        assert x.evidence[0].mark.endswith("evil.example")
+
+
+def test_a_harmless_first_link_does_not_hide_the_others():
+    urls = [f"http://site{n}.example/" for n in range(5)]
+    x = explain(row(Level.HIGH, finding("urls.ip_address", evidence={"urls": urls})))
+    assert x.evidence[0].mark == "site0.example, site1.example, site2.example and 2 more"
+
+
+def test_blank_looking_and_stacked_characters_are_removed():
+    assert clean("\u3164\u2800\u115f\u2028") == ""
+    assert len(clean("a" + "\u0301" * 200)) == 5
+
+
+def test_many_attachments_do_not_bury_the_advice():
+    files = [finding("attachments.html", evidence={"filename": f"{n}.html"}) for n in range(500)]
+    x = explain(row(Level.CRITICAL, *files))
+    assert len(x.evidence) == 11 and x.evidence[-1].place == "More"
+
+
+FORWARDED = {
+    "signal": "headers.forwarded",
+    "points": 0,
+    "message": "Forwarded message",
+    "evidence": {"original_from": "bill@evil.example"},
+}
+
+
+def test_forwarded_email_points_at_the_person_who_wrote_it():
+    x = explain(row(Level.SUSPICIOUS, FORWARDED, finding("attachments.macro", 30)))
+    assert x.first_sender == "bill@evil.example" and "wrote it first" in x.steps[0]
+    # Don't tell people to report their colleague
+    x = explain(row(Level.CRITICAL, FORWARDED, finding("attachments.macro", 30)))
+    assert "Report" not in " ".join(x.steps) and "warn the person who forwarded" in x.steps[2]
+
+
+def test_sender_can_not_pretend_the_email_was_forwarded():
+    message = "The sender calls itself 'PayPal original sender' but sends from evil.example."
+    for extra in ([], [FORWARDED]):
+        x = explain(
+            row(Level.HIGH, *extra, finding("headers.brand_impersonation", message=message))
+        )
+        assert x.evidence[0].place == "Sender"
+
+
 def test_forwarder_is_not_blamed_for_the_first_sender():
     x = explain(
         row(
             Level.HIGH,
+            FORWARDED,
             finding(
                 "headers.brand_impersonation",
                 message="The original sender calls itself 'PayPal'.",

@@ -21,10 +21,20 @@ from phishanalyzer.storage import ScannedEmail
 MAX_VALUE = 120
 # Findings worth fewer points than this stay in the technical details
 MIN_POINTS = 10
+# One finding worth this much is enough to say "Be careful", even if the total score is low
+SERIOUS_POINTS = 20
+# Most rows and most links we list, so an email with thousands of files can't bury the advice
+MAX_ROWS = 10
+MAX_LINKS = 3
+# Accents stacked on one letter. Real writing needs a few, more would draw over the page
+MAX_ACCENTS = 4
+# Letters that look like empty space, used to make a name or subject seem blank
+BLANKS = set("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0")
 
 SENDER, LINK, FILE, MESSAGE, OTHER = "Sender", "Link", "Attachment", "Message", "Other checks"
 # In a forwarded email, the person who wrote it first
 ORIGINAL = "First sender"
+FORWARD_START = "The original sender"
 
 UNCONFIRMED = "We couldn't confirm it was really sent from this address. It may be forged."
 BAD_LINK = "Security lists report this address as harmful."
@@ -72,7 +82,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     "urls.vt_detections": (LINK, BAD_LINK),
     "reputation.link_domain_blocklisted": (LINK, BAD_LINK),
     "reputation.link_domain_abused": (LINK, "Scammers are using this real website right now."),
-    "attachments.dangerous_type": (FILE, "This is a program, not a document."),
+    "attachments.dangerous_type": (FILE, "This type of file can run a program on your computer."),
     "attachments.double_extension": (FILE, "The name is made to look like a harmless document."),
     "attachments.type_mismatch": (FILE, "What's inside doesn't match the type in its name."),
     "attachments.macro": (FILE, "It contains macros, small programs that can install malware."),
@@ -92,6 +102,9 @@ PLAIN: dict[str, tuple[str, str]] = {
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
 }
+
+# Findings that mean the attachment is, or contains, a program
+PROGRAMS = {"attachments.dangerous_type", "attachments.archive_dangerous"}
 
 # Used when another part of the app adds a signal this file doesn't know yet
 PREFIX_PLACE = {"attachments": FILE, "urls": LINK, "headers": SENDER, "auth": SENDER}
@@ -116,30 +129,39 @@ class Explanation:
     text: str
     steps: list[str]
     evidence: list[Evidence]
+    # Who wrote a forwarded email first, or empty
+    first_sender: str = ""
     # True when the email has a risky file, so the page asks if it was opened
     has_file: bool = False
 
 
-def clean(value: Any, keep_end: bool = False) -> str:
+def clean(value: Any, keep_end: bool = False, limit: int = MAX_VALUE) -> str:
     """Make text from an email safe to show: no hidden characters, not too long."""
     if not isinstance(value, str):
         return ""
-    # Cc and Cf are invisible characters. Some of them flip the text direction, so that
-    # "invoice\u202efdp.exe" would show up as "invoiceexe.pdf"
-    text = "".join(
-        " " if ch in "\r\n\t" else ch
-        for ch in value
-        if ch in "\r\n\t" or unicodedata.category(ch) not in ("Cc", "Cf")
-    ).strip()
-    if len(text) <= MAX_VALUE:
+    # Cut very long text first, so the loop below stays fast. Leave room for removed characters
+    room = limit * 4
+    text = value[-room:] if keep_end else value[:room]
+    kept: list[str] = []
+    accents = 0
+    for ch in text:
+        kind = unicodedata.category(ch)
+        accents = accents + 1 if kind == "Mn" else 0
+        if ch in "\r\n\t" or kind in ("Zl", "Zp"):
+            kept.append(" ")
+        # Cc, Cf and Cs are invisible. Some of them flip the text direction, so that
+        # "invoice\u202efdp.exe" would show up as "invoiceexe.pdf"
+        elif kind not in ("Cc", "Cf", "Cs") and ch not in BLANKS and accents <= MAX_ACCENTS:
+            kept.append(ch)
+    text = "".join(kept).strip()
+    if len(text) <= limit and len(value) <= room:
         return text
-    # A file name keeps its end, because the end is its real type
-    return "…" + text[-MAX_VALUE:] if keep_end else text[:MAX_VALUE] + "…"
+    # A file name or web address keeps its end, because the end is what matters in it
+    return "…" + text[-limit:] if keep_end else text[:limit] + "…"
 
 
-def _first(value: Any) -> Any:
-    """First item of a list, or None if there isn't one."""
-    return value[0] if isinstance(value, list) and value else None
+def _items(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _host(value: Any) -> str:
@@ -147,33 +169,37 @@ def _host(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     try:
-        return clean(hostname_of_url(value) or "")
+        # Browsers read \ as /, so "http://evil.example\@bank.example" opens evil.example
+        return hostname_of_url(value.replace("\\", "/")) or ""
     except ValueError:
         return ""
 
 
 def _link_value(evidence: dict[str, Any]) -> str:
-    """Find the website name in the evidence. Each analyzer stores it a bit differently."""
-    link = _first(evidence.get("links"))
-    if isinstance(link, dict):
-        return _host(link.get("actual"))
-    url = _first(evidence.get("urls"))
-    if isinstance(url, dict):
-        url = url.get("url")
-    host = _first(evidence.get("hosts"))
-    if isinstance(host, dict):
-        host = host.get("host")
-    return _host(url) or _host(evidence.get("url")) or clean(host or evidence.get("domain"))
+    """List the websites in the evidence. Each analyzer stores them a bit differently."""
+    found: list[str] = []
+    for link in _items(evidence.get("links")):
+        if isinstance(link, dict):
+            found.append(_host(link.get("actual")))
+    for url in _items(evidence.get("urls")):
+        found.append(_host(url.get("url") if isinstance(url, dict) else url))
+    found.append(_host(evidence.get("url")))
+    for host in [*_items(evidence.get("hosts")), evidence.get("domain")]:
+        found.append(host.get("host") if isinstance(host, dict) else host)
+    # Clean them, then remove empty ones and repeats without changing the order
+    names = list(dict.fromkeys(n for f in found if (n := clean(f, keep_end=True))))
+    more = f" and {len(names) - MAX_LINKS} more" if len(names) > MAX_LINKS else ""
+    return ", ".join(names[:MAX_LINKS]) + more
 
 
 def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str, str]:
     """The text to show for a finding, and the end of it to highlight."""
     if place == SENDER:
-        address, domain = clean(row.from_addr, keep_end=True), clean(evidence.get("domain"))
+        domain = evidence.get("domain")
         # Some checks are about another address in the email, like its reply address
-        if domain and not address.lower().endswith(domain.lower()):
-            return "", domain
-        return clean(row.from_display), address
+        if isinstance(domain, str) and not (row.from_addr or "").lower().endswith(domain.lower()):
+            return "", clean(domain, keep_end=True)
+        return clean(row.from_display), clean(row.from_addr, keep_end=True)
     if place == ORIGINAL:
         # Don't blame the person who forwarded the email to us
         found = evidence.get("address") or evidence.get("domain")
@@ -183,7 +209,7 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
     if place == LINK:
         return "", _link_value(evidence)
     if place == FILE:
-        name = clean(evidence.get("filename"), keep_end=True)
+        name = clean(evidence.get("filename"), keep_end=True).rstrip(". ")
         stem, dot, ending = name.rpartition(".")
         # Highlight the ending only when the ending itself is the problem
         if dot and ending.strip().lower() in DANGEROUS_EXTENSIONS:
@@ -198,7 +224,7 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
     return "", ""
 
 
-def _collect(findings: list[dict[str, Any]], row: ScannedEmail) -> list[Evidence]:
+def _collect(findings: list[dict[str, Any]], row: ScannedEmail, forwarded: bool) -> list[Evidence]:
     """Group findings about the same thing, strongest first."""
     rows: dict[tuple[str, str, str], Evidence] = {}
     for f in findings:
@@ -207,7 +233,8 @@ def _collect(findings: list[dict[str, Any]], row: ScannedEmail) -> list[Evidence
         place, reason = PLAIN.get(
             signal, (PREFIX_PLACE.get(prefix, OTHER), clean(f.get("message")))
         )
-        if place == SENDER and "original sender" in str(f.get("message", "")).lower():
+        # Check the start only. The rest of the message can contain a name the sender chose
+        if place == SENDER and forwarded and str(f.get("message")).startswith(FORWARD_START):
             place = ORIGINAL
         evidence = f.get("evidence")
         value, mark = _value(place, evidence if isinstance(evidence, dict) else {}, row)
@@ -215,7 +242,12 @@ def _collect(findings: list[dict[str, Any]], row: ScannedEmail) -> list[Evidence
         # Two checks can mean the same thing to the reader, so say it once
         if reason and reason not in item.reasons:
             item.reasons.append(reason)
-    return list(rows.values())
+    found = list(rows.values())
+    if len(found) > MAX_ROWS:
+        extra = len(found) - MAX_ROWS
+        found = found[:MAX_ROWS]
+        found.append(Evidence("More", reasons=[f"{extra} more are in the technical details."]))
+    return found
 
 
 def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
@@ -225,7 +257,8 @@ def _title(findings: list[dict[str, Any]], danger: bool) -> tuple[str, bool]:
         PLAIN[s][0] if s in PLAIN else PREFIX_PLACE.get(s.split(".")[0], OTHER) for s in signals
     }
     has_file, has_link = FILE in places, LINK in places
-    until = "" if danger else " until you've checked with the sender"
+    # A program is never worth opening, whoever sent it
+    until = "" if danger or signals & PROGRAMS else " until you've checked with the sender"
     if has_file and has_link:
         return f"Don't open or click anything{until}", True
     if has_file:
@@ -258,18 +291,26 @@ def explain(row: ScannedEmail) -> Explanation:
         for f in row.findings
         if f.get("force_critical") or (f.get("points", 0) > 0 and not f.get("unavailable"))
     ]
+    # Emails someone forwarded have two senders: the forwarder and the person who wrote it
+    forward = next((f for f in row.findings if f.get("signal") == "headers.forwarded"), None)
+    evidence = forward.get("evidence") if forward else None
+    first = clean((evidence or {}).get("original_from"), keep_end=True)
+
     level = Level(row.level)
-    if level.rank <= Level.LOW.rank:
+    serious = any(f.get("force_critical") or f.get("points", 0) >= SERIOUS_POINTS for f in findings)
+    # A low score is only "fine" when no single finding is serious. A program hidden in a zip
+    # scores low when everything else about the email looks normal
+    if level.rank <= Level.LOW.rank and not serious:
         # A check that didn't run must never make an email look safe
         if row.partial:
             return Explanation(
                 "unchecked",
                 "Not fully checked",
                 "Some checks didn't finish",
-                "The checks that ran found nothing serious, but the others couldn't be "
-                "completed. Be careful with this email for now.",
-                ["Don't open files or click links in it unless you were expecting them."],
+                "We can't say if this email is safe yet. Some checks failed.",
+                ["Don't open files or click links in it until you've checked with the sender."],
                 [],
+                first,
             )
         return Explanation(
             "fine",
@@ -279,6 +320,7 @@ def explain(row: ScannedEmail) -> Explanation:
             "the sender on a number you already have before you do anything.",
             [],
             [],
+            first,
         )
 
     # Weak signs stay in the details, unless weak signs are all there is
@@ -286,7 +328,14 @@ def explain(row: ScannedEmail) -> Explanation:
     shown = strong or findings
     danger = level.rank >= Level.HIGH.rank
     title, has_file = _title(shown, danger)
+    rows = _collect(shown, row, forward is not None)
     if danger:
+        # Reporting a forwarded email would blame the colleague who passed it on
+        last = (
+            "Delete it, and warn the person who forwarded it to you."
+            if forward
+            else "Report it as phishing in your mailbox, then delete it."
+        )
         return Explanation(
             "danger",
             "Dangerous",
@@ -295,21 +344,29 @@ def explain(row: ScannedEmail) -> Explanation:
             [
                 "Don't click, open or reply to anything in it.",
                 "If you need to check an account, open the company's website or app yourself.",
-                "Report it as phishing in your mailbox, then delete it.",
+                last,
             ],
-            _collect(shown, row),
+            rows,
+            first,
             has_file,
         )
+    steps = [
+        "Contact the person who wrote it first, not only the one who forwarded it. Use a phone "
+        "number you already had."
+        if forward
+        else "Contact the sender another way, such as a phone number you already had.",
+        "Don't use a number or link from this email. It could be the scammer's.",
+        "Go ahead only if they say they really sent it.",
+    ]
+    if PROGRAMS & {str(f.get("signal")) for f in shown}:
+        steps[2] = "Don't open the program, even if they did send it. Ask for a normal document."
     return Explanation(
         "careful",
         "Be careful",
         title,
         "This email could be real, but something about it doesn't add up.",
-        [
-            "Contact the sender another way, such as a phone number you already had.",
-            "Don't use a number or link from this email. It could be the scammer's.",
-            "Go ahead only if they say they really sent it.",
-        ],
-        _collect(shown, row),
+        steps,
+        rows,
+        first,
         has_file,
     )

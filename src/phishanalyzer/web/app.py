@@ -131,6 +131,7 @@ def create_app(services: Services) -> FastAPI:
     templates.env.filters["ago"] = _ago
     templates.env.filters["stamp"] = _stamp
     templates.env.filters["filesize"] = _filesize
+    templates.env.filters["clean"] = clean
     templates.env.globals.update(
         version=__version__,
         asset_version=_asset_version(),
@@ -208,6 +209,7 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
+            scan_allowed=services.settings.sandbox_upload.value != "never",
             scored=scored,
             other=other,
             report=store.get_report(row.provider, row.provider_id),

@@ -9,6 +9,7 @@
 <div class="mail-id">
   <div class="mail-subject">{{ subject or "(no subject)" }}</div>
   <div class="muted">{% if sender %}<bdi>{{ sender }}</bdi> &middot; {% endif %}{{ address }}</div>
+  {% if x.first_sender %}<div class="muted">Forwarded. First written by <bdi>{{ x.first_sender }}</bdi></div>{% endif %}
 </div>
 
 <section class="verdict {{ x.kind }}">
@@ -32,7 +33,7 @@
     <div>
       <dt>{{ e.place }}</dt>
       <dd>
-        {% if e.value or e.mark %}<div class="found"><bdi>{{ e.value }}</bdi>{% if e.mark %}{% if e.value and e.place != "Attachment" %} {% endif %}<mark>{{ e.mark }}</mark>{% endif %}</div>{% endif %}
+        {% if e.value or e.mark %}<div class="found"><bdi{% if e.place == "Attachment" %} dir="ltr"{% endif %}>{{ e.value }}</bdi>{% if e.mark %}{% if e.value and e.place != "Attachment" %} {% endif %}<mark>{{ e.mark }}</mark>{% endif %}</div>{% endif %}
         {% for reason in e.reasons %}<div>{{ reason }}</div>{% endfor %}
       </dd>
     </div>
@@ -63,32 +64,43 @@
 </section>
 {% endif %}
 
-    {% if jobs %}
-    <section class="card">
-      <h2>Attachment scan</h2>
-      <ul class="list">
-      {% for job in jobs %}
-        <li>
-          <span><span class="mono">{{ job.filename or job.sha256[:12] }}</span><br>
-            <span class="small muted">{{ job.status.value | replace("_", " ") }}{% if job.verdict %} &middot; {{ job.verdict }}{% if job.threat_score is not none %} ({{ job.threat_score }}/100){% endif %}{% endif %}{% if job.error %} &middot; {{ job.error }}{% endif %}</span></span>
-          {% if job.status.value == "awaiting_approval" %}
-          <span class="actions">
-            {% for action, label in (("approve", "Upload"), ("reject", "Decline")) %}
-            <form class="inline" method="post" action="/sandbox/decide">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" name="job_id" value="{{ job.id }}">
-              <input type="hidden" name="action" value="{{ action }}">
-              <input type="hidden" name="next" value="/emails/{{ row.id }}">
-              <button class="btn{% if action == 'reject' %} danger{% endif %}" type="submit">{{ label }}</button>
-            </form>
-            {% endfor %}
-          </span>
-          {% endif %}
-        </li>
-      {% endfor %}
-      </ul>
-    </section>
-    {% endif %}
+{% if jobs %}
+{# What each scan state means for the reader #}
+{% set scan_text = {
+  "awaiting_approval": "Waiting for your answer", "pending": "Waiting to be scanned",
+  "submitted": "Being scanned", "failed": "The scan didn't work", "rejected": "Not sent"} %}
+{% set scan_result = {
+  "malicious": "Harmful", "suspicious": "Suspicious", "no specific threat": "No problem found", "whitelisted": "No problem found"} %}
+<section class="block">
+  <h2>Extra attachment scan</h2>
+  <div class="card">
+    <p class="scan-note">An online scanner can open a file on its own computers and see what it does.
+      {% if scan_allowed %}Other people who use the scanner may see the file, so don't send anything private.
+      {% else %}This scan is turned off, so nothing is sent.{% endif %}</p>
+    <ul class="list">
+    {% for job in jobs %}
+      <li>
+        <span><bdi dir="ltr">{{ job.filename | clean(True) or "Unnamed file" }}</bdi><br>
+          <span class="small muted">{% if job.status.value == "awaiting_approval" and not scan_allowed %}Not sent{% elif job.status.value == "done" %}{{ scan_result.get(job.verdict, "Finished, no clear result") }}{% else %}{{ scan_text[job.status.value] }}{% endif %}</span></span>
+        {% if job.status.value == "awaiting_approval" and scan_allowed %}
+        <span class="actions">
+          {% for action, label in (("approve", "Send to scanner"), ("reject", "Don't send")) %}
+          <form class="inline" method="post" action="/sandbox/decide">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="job_id" value="{{ job.id }}">
+            <input type="hidden" name="action" value="{{ action }}">
+            <input type="hidden" name="next" value="/emails/{{ row.id }}">
+            <button class="btn" type="submit">{{ label }}</button>
+          </form>
+          {% endfor %}
+        </span>
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
 
 {% if report %}
 <section class="card">
@@ -102,7 +114,7 @@
 <details class="tech">
   <summary>Technical details{% if row.level %} (score {{ row.score }} of 100, {{ level_labels[row.level.value] }}){% endif %}</summary>
   <div class="stack">
-    {% if row.error %}<div class="notice error">This email could not be analysed: <span class="mono">{{ row.error }}</span></div>{% endif %}
+    {% if row.error %}<div class="notice error">This email could not be analysed: <span class="mono">{{ row.error | clean(limit=500) }}</span></div>{% endif %}
     {% if row.partial %}<p class="small muted">Partial result: some lookups were unavailable.</p>{% endif %}
     <section class="card">
       <h2>Findings</h2>
@@ -114,7 +126,7 @@
           {% for f in scored %}
             <tr>
               <td class="num">{% if f.force_critical %}<span class="force">CRITICAL</span>{% else %}<span class="points">{{ f.points }}</span>{% endif %}</td>
-              <td>{{ f.message }}<div class="mono muted">{{ f.signal }}</div></td>
+              <td>{{ f.message | clean(limit=500) }}<div class="mono muted">{{ f.signal }}</div></td>
             </tr>
           {% endfor %}
           </tbody>
@@ -124,20 +136,24 @@
       {% if other %}
       <details class="table-view">
         <summary>{{ other | length }} other checks</summary>
-        <ul class="list">{% for f in other %}<li><span>{{ f.message }}</span>{% if f.unavailable %}<span class="tag">unavailable</span>{% endif %}</li>{% endfor %}</ul>
+        <ul class="list">{% for f in other %}<li><span>{{ f.message | clean(limit=500) }}</span>{% if f.unavailable %}<span class="tag">unavailable</span>{% endif %}</li>{% endfor %}</ul>
       </details>
       {% endif %}
     </section>
+    {% if jobs %}<section class="card">
+      <h2>Attachment scans</h2>
+      <ul class="list">{% for job in jobs %}<li><span><span class="mono">{{ job.filename | clean(True) or job.sha256[:12] }}</span><br><span class="small muted">{{ job.status.value | replace("_", " ") }}{% if job.verdict %} &middot; {{ job.verdict }}{% endif %}{% if job.threat_score is not none %} ({{ job.threat_score }}/100){% endif %}{% if job.error %} &middot; {{ job.error | clean(limit=500) }}{% endif %}</span></span></li>{% endfor %}</ul>
+    </section>{% endif %}
     <section class="card">
       <h2>Message</h2>
       <table class="data kv"><tbody>
         <tr><td>Scanned</td><td>{{ row.scanned_at | stamp }}</td></tr>
         {% if row.sent_at %}<tr><td>Sent</td><td>{{ row.sent_at | stamp }}</td></tr>{% endif %}
         {% if row.sender_ip %}<tr><td>Sending server</td><td class="mono">{{ row.sender_ip }}</td></tr>{% endif %}
-        <tr><td>Source</td><td>{{ "Uploaded file" if row.provider == "upload" else row.provider | capitalize }}</td></tr>
+        <tr><td>Source</td><td>{{ "Uploaded file" if row.provider == "upload" else row.provider.split(":")[0] | capitalize }}</td></tr>
         {% if row.provider != "upload" %}<tr><td>Labelled in mailbox</td><td>{{ "Yes" if row.labeled else "Not yet" }}</td></tr>{% endif %}
         {% if row.rechecks %}<tr><td>Re-checks</td><td>{{ row.rechecks }}</td></tr>{% endif %}
-        {% if row.message_id %}<tr><td>Message-ID</td><td class="mono">{{ row.message_id }}</td></tr>{% endif %}
+        {% if row.message_id %}<tr><td>Message-ID</td><td class="mono">{{ row.message_id | clean(limit=500) }}</td></tr>{% endif %}
         <tr><td>Id</td><td class="mono">{{ row.provider_id }}</td></tr>
       </tbody></table>
     </section>

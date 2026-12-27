@@ -124,6 +124,21 @@ def test_email_page_leads_with_what_to_do(env):
     assert "headers.brand_impersonation" in details
 
 
+def test_email_page_asks_before_sending_a_file_to_the_scanner(env):
+    row = deliver_and_scan(env, "bad", PHISH)
+    env.store.enqueue_job(
+        "gmail", "bad", "sha", "invoice\u202efdp.exe", 10, JobStatus.AWAITING_APPROVAL
+    )
+    # Scanning is off by default, so there is nothing to approve
+    page = env.client.get(f"/emails/{row.id}").text
+    assert "turned off" in page and "Send to scanner" not in page
+    assert "\u202e" not in page  # this character would make the .exe look like a .pdf
+    env.settings.sandbox_upload = "ask"
+    env.services.settings = env.settings.model_validate(env.settings.model_dump())
+    page = env.client.get(f"/emails/{row.id}").text
+    assert "Send to scanner" in page and "may see the file" in page
+
+
 def test_failed_email_does_not_look_safe(env):
     row = env.store.save_error("gmail", "broken", "ValueError: bad")
     page = env.client.get(f"/emails/{row.id}").text

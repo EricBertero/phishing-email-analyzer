@@ -261,6 +261,7 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .evidence .found { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .evidence mark { padding: 2px 3px; border-radius: 4px; background: var(--danger-bg); color: var(--danger); font-weight: 600; }
 .verdict.careful ~ .block mark { background: var(--careful-bg); color: var(--careful); }
+.scan-note { margin: 0 0 8px; }
 .aftermath { padding: 0; }
 .aftermath summary { padding: 16px 24px; cursor: pointer; font-weight: 500; }
 .aftermath ol { margin: 0; padding: 0 24px 20px 48px; }
