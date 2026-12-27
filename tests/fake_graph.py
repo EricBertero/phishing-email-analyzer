@@ -85,6 +85,9 @@ class FakeGraph:
             return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
         if action == "$value":
             return httpx.Response(200, content=message["raw"])
+        # Microsoft also accepts the plain name "inbox" for the inbox folder
+        if body.get("destinationId") == "inbox":
+            body["destinationId"] = "inbox-id"
         if action == "move" and body["destinationId"] not in self.folders:
             return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
         if action == "move":
