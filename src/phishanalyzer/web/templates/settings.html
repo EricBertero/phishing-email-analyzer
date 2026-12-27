@@ -1,0 +1,26 @@
+{# Code Created by: Eric Bertero
+
+[2026-12-27]
+* settings.html
+* Change what happens to dangerous emails after the first setup. #}
+{% extends "base.html" %}
+{# Text for the browser tab #}
+{% block title %}Settings · Phishing Email Analyzer{% endblock %}
+{% block content %}
+<div class="reading setup">
+  <h1>Settings</h1>
+  <form method="post" action="/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <fieldset class="choices">
+      <legend>What should happen to dangerous emails?</legend>
+      {# The one that is on now comes checked #}
+      <label class="check"><input type="radio" name="dangerous" value="move" {% if quarantine %}checked{% endif %}>
+        <span><strong>Move the worst ones out of my inbox</strong><br>So nobody opens one by accident. They aren't deleted.</span></label>
+      <label class="check"><input type="radio" name="dangerous" value="label" {% if not quarantine %}checked{% endif %}>
+        <span><strong>Leave them, but label them</strong><br>You'll see a warning label next to them.</span></label>
+    </fieldset>
+    <button class="btn primary">Save</button>
+  </form>
+  <p class="muted">This applies to emails checked from now on. Emails already moved stay where they are.</p>
+</div>
+{% endblock %}

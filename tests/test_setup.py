@@ -213,3 +213,13 @@ def test_run_waits_for_the_internet_before_finishing_a_half_done_setup(
     monkeypatch.setattr(cli, "_serve", lambda settings, port, demo: served.append(1))
     assert CliRunner().invoke(cli.app, ["run"]).exit_code == 0
     assert waited == [1] and served == [1]
+
+
+def test_dangerous_email_choice_can_be_changed_later(make, settings):
+    _, services, client = make(lambda s, interactive: FakeProvider())
+    client.post("/settings", data={"dangerous": "move", "csrf": services.csrf_token})
+    assert settings.quarantine_critical is True
+    assert 'value="move" checked' in client.get("/settings").text
+    # without the form token nothing changes
+    client.post("/settings", data={"dangerous": "label", "csrf": "wrong"})
+    assert settings.quarantine_critical is True
