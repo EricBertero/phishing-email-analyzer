@@ -222,6 +222,20 @@ def test_a_harmless_qr_code_does_not_hide_an_unreadable_one():
     assert "fraud.qr_unreadable" in found(from_=COMPANY, text=LOGIN, attachments=files)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Our director says "Our bank details have changed. Please pay the invoice there.',
+        "As they ask, our bank details have changed so pay the invoice there.",
+        "No fake invoices, our bank details have changed so pay the invoice there.",
+        "Unsere Bankverbindung hat sich geändert. Bitte überweisen Sie die Rechnung dorthin, die "
+        "neue IBAN steht unten.",
+    ],
+)
+def test_a_few_extra_words_do_not_hide_a_bank_change(text):
+    assert "fraud.bank_change" in found(from_=COMPANY, text=text)
+
+
 def test_blackmail():
     text = "I recorded you through your webcam. Send $900 in bitcoin."
     assert "fraud.blackmail" in found(from_=COMPANY, text=text)
@@ -235,7 +249,7 @@ def test_fake_renewal_bill():
         sum(f.points for f in run(lures, make_email(from_=sender, text=text)))
         for sender in (WEBMAIL, COMPANY)
     ]
-    assert points == [40, 30]
+    assert points == [40, 20]
 
 
 def test_own_domain_account_threat_adds_up():

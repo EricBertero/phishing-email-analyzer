@@ -4120,3 +4120,691 @@
   text: |
     Norton LifeLock sent you a money request for $612.40.
     Note from seller: Your antivirus auto-renewal. Don't recognise this? Phone our fraud line straight away: 1-888-555-0162.
+- id: q-inv1
+  set: tune
+  label: normal
+  subject: Invoice 2231 is overdue
+  from: Acme Print <billing@acmeprint.example>
+  html: <p>Your invoice 2231 for $340.00 is overdue. Please pay by Friday to avoid late fees. The courier
+    delivery of your business cards is included.</p><p><a href="https://acmeprint.example/x">View details</a></p>
+- id: q-inv2
+  set: tune
+  label: normal
+  subject: Payment failed
+  from: Ledgerly <noreply@ledgerly.example>
+  html: <p>We could not process your payment. Your account will be suspended within 3 days unless you
+    update your billing details.</p><p><a href="https://ledgerly.example/x">View details</a></p>
+- id: q-saas1
+  set: tune
+  label: normal
+  subject: New sign-in
+  from: Notion <team@notion.example>
+  html: <p>Sign in with your Google account to view the shared document. Jamie shared a file with you.</p><p><a
+    href="https://notion.example/x">View details</a></p>
+- id: q-saas2
+  set: tune
+  label: normal
+  subject: Sam shared a file
+  from: Figma <no-reply@figma.example>
+  html: <p>Sam shared a design file with you. Log in with your work email to view it.</p><p><a href="https://figma.example/x">View
+    details</a></p>
+- id: q-saas3
+  set: tune
+  label: normal
+  subject: You're invited
+  from: Trello <hello@trello.example>
+  html: <p>Alex shared a board. Sign in with your Google account to accept the invite.</p><p><a href="https://trello.example/x">View
+    details</a></p>
+- id: q-saas4
+  set: tune
+  label: normal
+  subject: Your workspace storage
+  from: Slack <feedback@slack.example>
+  html: <p>Your files older than 90 days will be deleted tomorrow unless you upgrade your plan. Your messages
+    will be hidden.</p><p><a href="https://slack.example/x">View details</a></p>
+- id: q-saas5
+  set: tune
+  label: normal
+  subject: New voicemail
+  from: Zoomy <no-reply@zoomy.example>
+  html: <p>You have a new voicemail from 604 555 0101. Sign in to the portal to listen.</p><p><a href="https://zoomy.example/x">View
+    details</a></p>
+- id: q-saas6
+  set: tune
+  label: normal
+  subject: Missed call and voice message
+  from: PhoneCo <voice@phoneco.example>
+  html: <p>Voice message received. Log in to your account to play it.</p><p><a href="https://phoneco.example/x">View
+    details</a></p>
+- id: q-saas7
+  set: tune
+  label: normal
+  subject: New fax received
+  from: ClinicFax <fax@efaxco.example>
+  html: <p>You received a fax (3 pages). Sign in to download it.</p><p><a href="https://efaxco.example/x">View
+    details</a></p>
+- id: q-saas8
+  set: tune
+  label: normal
+  subject: Bob sent you an invoice
+  from: Xero <messaging-service@post.xero.example>
+  html: <p>Bob&#x27;s Plumbing sent you an invoice. Log in to view and pay online.</p><p><a href="https://post.xero.example/x">View
+    details</a></p>
+- id: q-saas9
+  set: tune
+  label: normal
+  subject: Secure message
+  from: Portal <secure@lawfirm.example>
+  html: <p>You have a secure message from Dana Law. Verify your identity to read it.</p><p><a href="https://lawfirm.example/x">View
+    details</a></p>
+- id: q-sub1
+  set: tune
+  label: normal
+  subject: Your subscription renewed
+  from: Canva <billing@canva.example>
+  html: <p>Your Canva Pro subscription renewed and you were charged $149.99. To cancel or request a refund,
+    visit your account settings or call 1-800-555-0100.</p><p><a href="https://canva.example/x">View details</a></p>
+- id: q-sub2
+  set: tune
+  label: normal
+  subject: Renewal notice
+  from: Water Cooler Co <office@watercool.example>
+  text: Your service plan renews next month at $240. If you want to cancel, call us at 604-555-0123.
+- id: q-host1
+  set: tune
+  label: normal
+  subject: Your domain expires soon
+  from: HostPal <support@hostpal.example>
+  html: <p>Your domain example.com will be suspended in 3 days if not renewed. Renew now in your control
+    panel.</p><p><a href="https://hostpal.example/x">View details</a></p>
+- id: q-host2
+  set: tune
+  label: normal
+  subject: Storage almost full
+  from: HostPal <support@hostpal.example>
+  html: <p>Your mailbox storage is 95% full. Incoming emails may be rejected within 2 days. Upgrade your
+    plan.</p><p><a href="https://hostpal.example/x">View details</a></p>
+- id: q-host3
+  set: tune
+  label: normal
+  subject: Domain renewal
+  from: GoDaddy <renewals@godaddy.com>
+  html: <p>Your domain will be cancelled within 3 days unless you renew.</p><p><a href="https://godaddy.com/x">View
+    details</a></p>
+- id: q-host4
+  set: tune
+  label: normal
+  subject: Trademark renewal reminder
+  from: Registry Desk <admin@webreg.example>
+  html: <p>Your trademark registration renewal fee is due. Our firm manages your renewal as your agent
+    of record.</p><p><a href="https://webreg.example/x">View details</a></p>
+- id: q-ds1
+  set: tune
+  label: normal
+  subject: Please sign
+  from: DocuSign <dse@docusign.net>
+  html: <p>Priya sent you a document to review and sign.</p><p><a href="https://docusign.net/x">View details</a></p>
+- id: q-ds2
+  set: tune
+  label: normal
+  subject: Contract ready
+  from: Jane Roe via SignNow <noreply@signnow.example>
+  html: <p>Jane sent you a contract. The document is ready to sign. No need to sign in.</p><p><a href="https://signnow.example/x">View
+    details</a></p>
+- id: q-cour1
+  set: tune
+  label: normal
+  subject: 'Delivery on hold: duties'
+  from: ShipBuddy <track@shipbuddy.example>
+  html: <p>Your parcel is held at customs. Pay the duty of $18.40 to release it.</p><p><a href="https://shipbuddy.example/x">View
+    details</a></p>
+- id: q-cour2
+  set: tune
+  label: normal
+  subject: Customs fees
+  from: DHL <noreply@dhl.com>
+  html: <p>Your shipment is waiting. Pay customs duties of $4.90.</p><p><a href="https://dhl.com/x">View
+    details</a></p>
+- id: q-cour3
+  set: tune
+  label: normal
+  subject: Your order shipped
+  from: Print Shop <orders@printshop.example>
+  html: <p>Your package is on the way. Delivery is free; you paid $52.00. If you missed the delivery the
+    courier will hold it for 5 days. No extra charge.</p><p><a href="https://printshop.example/x">View
+    details</a></p>
+- id: q-cour4
+  set: tune
+  label: normal
+  subject: Delivery missed
+  from: Office Supply <orders@officesupply.example>
+  html: <p>We tried to deliver your order but could not complete delivery. Reschedule online. A redelivery
+    fee may apply if payment is outstanding.</p><p><a href="https://officesupply.example/x">View details</a></p>
+- id: q-cour5
+  set: tune
+  label: normal
+  subject: Monthly account statement
+  from: Courier Ltd <billing@courierltd.example>
+  html: '<p>Shipments this month: 14. Balance outstanding: $212.55. Please pay by the 15th to avoid late
+    fees.</p><p><a href="https://courierltd.example/x">View details</a></p>'
+- id: q-park
+  set: tune
+  label: normal
+  subject: Parking receipt
+  from: City Parking <noreply@parkco.example>
+  html: <p>Your parking charge of $6.50 is pending. Payment will be taken from your saved card.</p><p><a
+    href="https://parkco.example/x">View details</a></p>
+- id: q-toll
+  set: tune
+  label: normal
+  subject: Toll invoice
+  from: FleetCo <admin@fleetco.example>
+  html: '<p>Toll invoice for your vehicles: unpaid balance $8.75. Pay online.</p><p><a href="https://fleetco.example/x">View
+    details</a></p>'
+- id: q-lic
+  set: tune
+  label: normal
+  subject: Business licence renewal
+  from: Town of Elm <licensing@elmtown.example>
+  html: <p>Your business licence is due for renewal. The fee is $120. Pay online to avoid late fees.</p><p><a
+    href="https://elmtown.example/x">View details</a></p>
+- id: q-bank1
+  set: tune
+  label: normal
+  subject: Interac e-Transfer
+  from: RBC Royal Bank <alerts@rbc.com>
+  html: <p>You received an e-transfer. Deposit your money.</p><p><a href="https://rbc.com/x">View details</a></p>
+- id: q-bank2
+  set: tune
+  label: normal
+  subject: e-Transfer from Kim
+  from: Interac <notify@payments.interac.ca>
+  html: <p>Kim sent you money. Deposit it at your bank.</p><p><a href="https://payments.interac.ca/x">View
+    details</a></p>
+- id: q-bank3
+  set: tune
+  label: normal
+  subject: Refund issued
+  from: QuickPay <notify@quickpay.example>
+  html: <p>A refund of $45.00 has been issued to your card. Sign in to see the transaction.</p><p><a href="https://quickpay.example/x">View
+    details</a></p>
+- id: q-bank4
+  set: tune
+  label: normal
+  subject: Statement ready
+  from: Maple Credit Union <alerts@maplecu.example>
+  html: <p>Your statement is ready to view. Sign in to online banking.</p><p><a href="https://maplecu.example/x">View
+    details</a></p>
+- id: q-bank5
+  set: tune
+  label: normal
+  subject: Fraud tips
+  from: Vancity Credit Union <news@vancity.example>
+  html: <p>Never enter your PIN or card number after clicking a link. We will not ask you to confirm your
+    password.</p><p><a href="https://vancity.example/x">View details</a></p>
+- id: q-gov1
+  set: tune
+  label: normal
+  subject: Refund
+  from: Canada Revenue Agency <noreply@cra-arc.gc.ca>
+  html: <p>You are eligible for a GST refund. Sign in to claim it.</p><p><a href="https://cra-arc.gc.ca/x">View
+    details</a></p>
+- id: q-energy
+  set: tune
+  label: normal
+  subject: Credit on your account
+  from: GreenPower Energy <bills@greenpower.example>
+  html: <p>You were overcharged last quarter and a credit of $32.10 is due. Log in to request the refund
+    or leave it on your account.</p><p><a href="https://greenpower.example/x">View details</a></p>
+- id: q-airline
+  set: tune
+  label: normal
+  subject: Flight cancelled
+  from: Skyway <bookings@skyway.example>
+  html: <p>Your booking was cancelled. You are eligible for a refund of $412. Request your refund online.</p><p><a
+    href="https://skyway.example/x">View details</a></p>
+- id: q-event
+  set: tune
+  label: normal
+  subject: Event cancelled
+  from: TicketHub <help@tickethub.example>
+  html: <p>The event was cancelled. A refund of $80 will be sent automatically; no need to claim it.</p><p><a
+    href="https://tickethub.example/x">View details</a></p>
+- id: q-expense
+  set: tune
+  label: normal
+  subject: Expense reimbursement
+  from: Sam Lee <sam@ourco.example>
+  html: <p>I approved your reimbursement. You can submit the receipt in the portal to get the payment.</p><p><a
+    href="https://ourco.example/x">View details</a></p>
+- id: q-hr1
+  set: tune
+  label: normal
+  subject: Your pay stub
+  from: Gusto <no-reply@gusto.example>
+  html: <p>Your pay stub is ready. Sign in to view it.</p><p><a href="https://gusto.example/x">View details</a></p>
+- id: q-hr2
+  set: tune
+  label: normal
+  subject: T4s
+  from: Mina Accountant <mina@cpafirm.example>
+  text: Hi, can you send me all the employee T4s and the payroll summary for year end? Thanks, Mina
+- id: q-hr3
+  set: tune
+  label: normal
+  subject: Payslips
+  from: Mina Accountant <mina@cpafirm.example>
+  html: <p>Could you please send over the payslips for all staff for October? You can upload them to our
+    portal.</p><p><a href="https://cpafirm.example/x">View details</a></p>
+- id: q-hr4
+  set: tune
+  label: normal
+  subject: Staff list
+  from: Priya <priya@ourco.example>
+  text: Can you send me the staff list with everyone's phone numbers for the holiday party?
+- id: q-hr5
+  set: tune
+  label: normal
+  subject: Enrolment
+  from: Benefits Co <admin@benefitsco.example>
+  text: 'Please send us your employee census: all employees, date of birth, salary. We need it for the
+    renewal quote.'
+- id: q-hr6
+  set: tune
+  label: normal
+  subject: Set up direct deposit
+  from: HR Portal <noreply@hrportal.example>
+  html: <p>Log in and enter your social insurance number and banking details to finish onboarding.</p><p><a
+    href="https://hrportal.example/x">View details</a></p>
+- id: q-hr7
+  set: tune
+  label: normal
+  subject: Year-end
+  from: Payroll <payroll@payco.example>
+  html: <p>Your T4 is available. Please confirm your social insurance number in the portal.</p><p><a href="https://payco.example/x">View
+    details</a></p>
+- id: q-rec1
+  set: tune
+  label: normal
+  subject: Contract role $450/day
+  from: Lee Recruit <lee@talent.example>
+  html: <p>We saw your profile. Remote role, $450 per day, 6 months. Happy to chat on WhatsApp at +44
+    7700 900123.</p><p><a href="https://talent.example/x">View details</a></p>
+- id: q-rec2
+  set: tune
+  label: normal
+  subject: Part-time bookkeeper
+  from: Ana Recruit <ana@hire.example>
+  text: Part-time, flexible hours, $30 an hour. Reply with your CV.
+- id: q-rec3
+  set: tune
+  label: normal
+  subject: New jobs for you
+  from: Jobs Board <alerts@jobsboard.example>
+  html: <p>Work from home data entry, $22/hour, no experience needed. Join our Telegram channel for alerts.</p><p><a
+    href="https://jobsboard.example/x">View details</a></p>
+- id: q-loan
+  set: tune
+  label: normal
+  subject: You are pre-approved
+  from: BizLender <offers@bizlender.example>
+  html: <p>You&#x27;re pre-approved for a business loan up to $50,000, funding within 24 hours.</p><p><a
+    href="https://bizlender.example/x">View details</a></p>
+- id: q-invest
+  set: tune
+  label: normal
+  subject: GIC rates
+  from: Wealth Co <news@wealthco.example>
+  html: <p>Lock in guaranteed returns of 4.1% with our GIC. Small deposit minimum.</p><p><a href="https://wealthco.example/x">View
+    details</a></p>
+- id: q-ch1
+  set: tune
+  label: normal
+  subject: Holiday drive
+  from: Food Bank <hello@foodbank.example>
+  html: '<p>Please donate today. A donation of $25 feeds a family. You can also donate gift cards: we
+    accept grocery gift cards at the front desk.</p><p><a href="https://foodbank.example/x">View details</a></p>'
+- id: q-ch2
+  set: tune
+  label: normal
+  subject: Our lottery
+  from: Cancer Society <give@cancercare.example>
+  html: '<p>Buy tickets for our lottery: jackpot $1,000,000. Every donation funds cancer research. God
+    bless and thank you.</p><p><a href="https://cancercare.example/x">View details</a></p>'
+- id: q-ch3
+  set: tune
+  label: normal
+  subject: A gift in wills
+  from: Hope Trust <info@hopetrust.example>
+  html: <p>Leave an inheritance to charity. Terminally ill patients and widows benefit. Contact our lawyer
+    or send us your name and address.</p><p><a href="https://hopetrust.example/x">View details</a></p>
+- id: q-news_f
+  set: tune
+  label: normal
+  subject: Morning briefing
+  from: BizNews <daily@biznews.example>
+  html: <p>Acme raises $40 million. The company said talks were confidential. Reply with your address
+    to get our print edition.</p><p><a href="https://biznews.example/x">View details</a></p>
+- id: q-cu1
+  set: tune
+  label: normal
+  subject: Paying by check
+  from: Tom <tom.h@gmail.com>
+  text: I'll pay by personal check. I overpaid last time, can you refund the difference or apply it to
+    this invoice?
+- id: q-cu2
+  set: tune
+  label: normal
+  subject: Cheque sent
+  from: Wendy <wendy@client.example>
+  text: I mailed a certified cheque for the deposit. Our driver will pick up the order Friday; please
+    send the courier the receipt.
+- id: q-cu3
+  set: tune
+  label: normal
+  subject: Refund
+  from: Raj <raj@client.example>
+  text: You charged us twice. Please refund the balance to our account.
+- id: q-cu4
+  set: tune
+  label: normal
+  subject: Gift cards
+  from: Lou <lou@client.example>
+  text: Can we pay for the workshop with the gift cards we bought from you?
+- id: q-cp1
+  set: tune
+  label: normal
+  subject: Use of my photo
+  from: Nora Photo <nora@noraphoto.example>
+  html: <p>Hi, I noticed you are using my photo on your website without my permission. I attached a screenshot
+    as proof. Could you add a credit or remove it? I would rather not involve a lawyer.</p><p><a href="https://noraphoto.example/x">View
+    details</a></p>
+- id: q-cp2
+  set: tune
+  label: normal
+  subject: Licence for the shoot
+  from: Nora Photo <nora@noraphoto.example>
+  html: <p>You may use our photos in your brochure. Download the files here. No legal action needed, the
+    attached licence covers it.</p><p><a href="https://noraphoto.example/x">View details</a></p>
+- id: q-cp3
+  set: tune
+  label: normal
+  subject: Images on site
+  from: Web Dev <dev@agency.example>
+  html: <p>We used the stock images you sent. Attached is the licence as proof, so there is no copyright
+    claim risk without a licence.</p><p><a href="https://agency.example/x">View details</a></p>
+- id: q-sec1
+  set: tune
+  label: normal
+  subject: This week in phishing
+  from: SecWeekly <news@secweekly.example>
+  html: '<p>Scammers email: &#x27;I have access to your webcam and recorded you visiting adult sites.
+    Send bitcoin or I share the video with your contacts.&#x27; Don&#x27;t pay.</p><p><a href="https://secweekly.example/x">View
+    details</a></p>'
+- id: q-sec2
+  set: tune
+  label: normal
+  subject: Watch out
+  from: IT Guy <it@msp.example>
+  html: <p>Attackers ask you to scan a QR code to verify your password, or enter your card number on a
+    fake parcel page. Don&#x27;t.</p><p><a href="https://msp.example/x">View details</a></p>
+- id: q-sec3
+  set: tune
+  label: normal
+  subject: Ransomware roundup
+  from: SecWeekly <news@secweekly.example>
+  html: <p>Hackers claim they stole data and will publish the files. Malware installed on a camera system
+    recorded video.</p><p><a href="https://secweekly.example/x">View details</a></p>
+- id: q-co1
+  set: tune
+  label: normal
+  subject: lunch money
+  from: Jen <jen@ourco.example>
+  text: I sent you an e-transfer of $14 for lunch, just accept the transfer when you can.
+- id: q-co2
+  set: tune
+  label: normal
+  subject: doc
+  from: Jen <jen@ourco.example>
+  html: <p>I shared a document with you. Sign in with your work account to see it.</p><p><a href="https://ourco.example/x">View
+    details</a></p>
+- id: q-co3
+  set: tune
+  label: normal
+  subject: Building notice
+  from: Office <office@ourco.example>
+  html: <p>The power to your unit will be interrupted tomorrow from 9 to 11 for maintenance.</p><p><a
+    href="https://ourco.example/x">View details</a></p>
+- id: q-util
+  set: tune
+  label: normal
+  subject: Bill reminder
+  from: Aqua Utility <notices@aquautility.example>
+  html: <p>Your water service may be disconnected in 10 days if the overdue balance is not paid. Pay online
+    or at any bank.</p><p><a href="https://aquautility.example/x">View details</a></p>
+- id: q-gym
+  set: tune
+  label: normal
+  subject: Membership renewed
+  from: FitClub <hello@fitclub.example>
+  html: <p>Your membership was renewed and charged $55. If you did not authorize this, call 604-555-0188.</p><p><a
+    href="https://fitclub.example/x">View details</a></p>
+- id: q-lib
+  set: tune
+  label: normal
+  subject: Trial ending
+  from: PhotoVault <hello@photovault.example>
+  html: <p>Your photos will be permanently deleted within 3 days after your trial ends. Download them
+    or subscribe.</p><p><a href="https://photovault.example/x">View details</a></p>
+- id: q-cal
+  set: tune
+  label: normal
+  subject: Appointment
+  from: Scheduler <no-reply@sched.example>
+  qr: https://sched.example/c
+  text: Scan the QR code at reception to confirm your visit and pay the fee.
+- id: q-qr2
+  set: tune
+  label: normal
+  subject: Holiday party menu
+  from: Bistro <hi@bistro.example>
+  qr: https://bistro.example/m
+  text: Scan the code to view the document with our menu and pay your share.
+- id: q-nl1
+  set: tune
+  label: normal
+  subject: Ends tonight
+  from: Shop News <news@shop.example>
+  html: <p>Your reward points will be removed at midnight. Use your account today.</p><p><a href="https://shop.example/x">View
+    details</a></p>
+- id: q-nl2
+  set: tune
+  label: normal
+  subject: Policy update
+  from: CloudDrive <no-reply@clouddrive.example>
+  html: <p>Inactive files in your storage will be deleted after 2 years. Within 30 days nothing changes.</p><p><a
+    href="https://clouddrive.example/x">View details</a></p>
+- id: q-amz
+  set: tune
+  label: normal
+  subject: Delivery
+  from: Amazon <shipment@amazon.ca>
+  html: <p>Your package is held. Refund of $12 approved.</p><p><a href="https://amazon.ca/x">View details</a></p>
+- id: q-ups2
+  set: tune
+  label: normal
+  subject: Season tickets
+  from: Ups and Downs Theatre <box@upsdowns.example>
+  html: <p>Book your seats for the spring show.</p><p><a href="https://upsdowns.example/x">View details</a></p>
+- id: q-meta1
+  set: tune
+  label: normal
+  subject: Proposal
+  from: Meta Design Studio <hi@metadesign.example>
+  html: <p>Here is our proposal for your logo.</p><p><a href="https://metadesign.example/x">View details</a></p>
+- id: q-apple1
+  set: tune
+  label: normal
+  subject: Your box
+  from: Apple Valley Farm <orders@applevalleyfarm.example>
+  html: <p>Your fruit box arrives Friday.</p><p><a href="https://applevalleyfarm.example/x">View details</a></p>
+- id: q-stripe1
+  set: tune
+  label: normal
+  subject: Quote
+  from: Pinstripe / Stripe Painting <hi@stripepainting.example>
+  html: <p>Here is your painting quote.</p><p><a href="https://stripepainting.example/x">View details</a></p>
+- id: q-ledg
+  set: tune
+  label: normal
+  subject: Books
+  from: Smith Ledger Services <hi@smithledger.example>
+  html: <p>Your October books are done. See the summary.</p><p><a href="https://smithledger.example/x">View
+    details</a></p>
+- id: q-ch4
+  set: tune
+  label: normal
+  subject: Checkup
+  from: Chase Bank Street Dental <hi@smiles.example>
+  html: <p>Time to book a cleaning.</p><p><a href="https://smiles.example/x">View details</a></p>
+- id: q-shop1
+  set: tune
+  label: normal
+  subject: Order
+  from: Corner Cafe via Shopify <orders@shopifyemail.example>
+  html: <p>Your order is confirmed.</p><p><a href="https://shopifyemail.example/x">View details</a></p>
+- id: q-wt
+  set: tune
+  label: normal
+  subject: Files
+  from: WeTransfer <noreply@wetransfer.com>
+  html: <p>Kim sent you a file.</p><p><a href="https://wetransfer.com/x">View details</a></p>
+- id: q-bk
+  set: tune
+  label: normal
+  subject: Question
+  from: Harbour Inn via Booking.com <guest@guest.booking.com>
+  html: <p>Hello, see you soon.</p><p><a href="https://guest.booking.com/x">View details</a></p>
+- id: q-fr1
+  set: tune
+  label: normal
+  subject: Facture en retard
+  from: Imprimerie Roy <factures@improy.example>
+  html: <p>Votre facture de livraison reste impayée. Veuillez payer les frais de 45,00 € avant le 15 pour
+    éviter une majoration.</p><p><a href="https://improy.example/x">View details</a></p>
+- id: q-fr2
+  set: tune
+  label: normal
+  subject: Renouvellement
+  from: Hébergeur <support@hebergeur.example>
+  html: <p>Votre domaine sera suspendu dans 3 jours si vous ne le renouvelez pas.</p><p><a href="https://hebergeur.example/x">View
+    details</a></p>
+- id: q-fr3
+  set: tune
+  label: normal
+  subject: Bulletins de paie
+  from: Comptable Julie <julie@cabinet.example>
+  text: Pouvez-vous m'envoyer tous les bulletins de paie des employés pour octobre ? Merci
+- id: q-fr4
+  set: tune
+  label: normal
+  subject: Bulletin disponible
+  from: Portail Paie <ne-pas-repondre@paie.example>
+  html: <p>Votre bulletin de salaire est disponible. Connectez-vous avec votre adresse e-mail professionnelle.</p><p><a
+    href="https://paie.example/x">View details</a></p>
+- id: q-fr5
+  set: tune
+  label: normal
+  subject: Remboursement
+  from: Énergie Verte <info@energieverte.example>
+  html: <p>Un remboursement de 23,10 € vous est dû. Connectez-vous pour le demander.</p><p><a href="https://energieverte.example/x">View
+    details</a></p>
+- id: q-es1
+  set: tune
+  label: normal
+  subject: Factura pendiente
+  from: Proveedor SL <facturas@proveedor.example>
+  html: <p>Su pedido está pendiente de entrega. Para evitar recargo, abone el importe de 30,00 € antes
+    del viernes.</p><p><a href="https://proveedor.example/x">View details</a></p>
+- id: q-es2
+  set: tune
+  label: normal
+  subject: Nóminas
+  from: Gestoría Ruiz <ana@gestoria.example>
+  text: Necesito que me envíe las nóminas de todos los empleados del mes.
+- id: q-es3
+  set: tune
+  label: normal
+  subject: Aviso
+  from: Alojamiento <soporte@hostes.example>
+  html: <p>Su dominio será suspendido en 2 días si no se renueva.</p><p><a href="https://hostes.example/x">View
+    details</a></p>
+- id: q-es4
+  set: tune
+  label: normal
+  subject: Reembolso
+  from: Tienda <hola@tienda.example>
+  html: <p>Hemos aprobado un reembolso de 15,00 €. No hace falta hacer nada; para recibir la factura inicie
+    sesión.</p><p><a href="https://tienda.example/x">View details</a></p>
+- id: q-de1
+  set: tune
+  label: normal
+  subject: Mahnung
+  from: Lieferant GmbH <rechnung@lieferant.example>
+  html: <p>Ihre Lieferung ist erfolgt. Die Rechnung ist noch offen. Bitte zahlen Sie den Betrag zzgl.
+    Mahngebühr innerhalb 7 Tagen, um weitere Kosten zu vermeiden.</p><p><a href="https://lieferant.example/x">View
+    details</a></p>
+- id: q-de2
+  set: tune
+  label: normal
+  subject: Domain
+  from: Hoster <support@hoster.example>
+  html: <p>Ihr Konto wird in 3 Tagen gesperrt, wenn die Rechnung offen bleibt.</p><p><a href="https://hoster.example/x">View
+    details</a></p>
+- id: q-de3
+  set: tune
+  label: normal
+  subject: Lohnabrechnungen
+  from: Steuerbüro Kurz <kurz@stb.example>
+  text: Bitte senden Sie mir alle Lohnabrechnungen der Mitarbeiter, ich brauche sie bis Freitag.
+- id: q-de4
+  set: tune
+  label: normal
+  subject: Anmeldung
+  from: Portal <noreply@portal.example>
+  html: <p>Sie haben ein Dokument freigegeben bekommen. Bitte melden Sie sich an. Melden Sie sich mit
+    Ihrem Microsoft-Konto an.</p><p><a href="https://portal.example/x">View details</a></p>
+- id: q-de5
+  set: tune
+  label: normal
+  subject: Erstattung
+  from: Stadtwerke Elm <service@stadtwerke.example>
+  html: <p>Sie erhalten eine Erstattung von 42,00 €. Bitte bestätigen Sie Ihre Bankverbindung im Kundenkonto.</p><p><a
+    href="https://stadtwerke.example/x">View details</a></p>
+- id: q-it1
+  set: tune
+  label: normal
+  subject: Spedizione
+  from: Corriere Srl <fatture@corriere.example>
+  html: <p>La spedizione è in giacenza. Per evitare costi aggiuntivi il pagamento della tariffa di 12,00
+    € va effettuato entro domani.</p><p><a href="https://corriere.example/x">View details</a></p>
+- id: q-it2
+  set: tune
+  label: normal
+  subject: Buste paga
+  from: Studio Bianchi <studio@bianchi.example>
+  text: Mi invii per favore tutte le buste paga dei dipendenti.
+- id: q-it3
+  set: tune
+  label: normal
+  subject: Rinnovo
+  from: Hosting <assistenza@hostit.example>
+  html: <p>Il tuo sito sarà disattivato entro 3 giorni se non rinnovi.</p><p><a href="https://hostit.example/x">View
+    details</a></p>
+- id: q-it4
+  set: tune
+  label: normal
+  subject: Rimborso
+  from: Gas Luce <info@gasluce.example>
+  html: <p>Ha diritto a un rimborso di 18 €. Acceda con la sua email per richiederlo.</p><p><a href="https://gasluce.example/x">View
+    details</a></p>

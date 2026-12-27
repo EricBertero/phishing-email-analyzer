@@ -102,6 +102,11 @@ def build(case: dict) -> bytes:
     msg = EmailMessage()
     # the domain after the @ is what SPF, DKIM and DMARC are checked against
     domain = parseaddr(case["from"])[1].rsplit("@", 1)[1]
+    # the line Gmail adds when it takes in an email from outside
+    msg["Received"] = (
+        f"from mail.{domain} (mail.{domain}. [52.10.20.30]) by mx.google.com with ESMTPS id abc; "
+        "Mon, 07 Dec 2026 01:00:00 -0800 (PST)"
+    )
     # most attacks today come from real accounts, so the default is that every check passes
     if case.get("auth", True):
         msg["Authentication-Results"] = (

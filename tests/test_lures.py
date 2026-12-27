@@ -10,7 +10,7 @@ import asyncio
 import time
 
 import pytest
-from conftest import make_email, run, signals
+from conftest import GOOD_RECEIVED, make_email, run, signals
 
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
 from phishanalyzer.analyzers.lures import LureAnalyzer
@@ -68,7 +68,7 @@ STORIES = [
     ),
     (
         "copyright_threat",
-        "You are using my photos without a license. Download the proof:" + LINK,
+        "You are using my photos. This is illegal. Download the proof:" + LINK,
         "Thanks for using our photos in the brochure! See the rest here:" + LINK,
     ),
     (
@@ -82,7 +82,7 @@ STORIES = [
         "Never reply with your password, even if the message looks real.",
     ),
     (
-        "fake_renewal",
+        "cancel_by_phone",
         "Your order for $399.99 was charged. To cancel, call 1-888-555-0123.",
         "Your plan renews for $399.99. To cancel, go to Settings, or call 1-888-555-0123.",
     ),
@@ -144,13 +144,73 @@ def test_a_story_about_scams_is_not_a_scam():
     assert not found(text)
 
 
+def from_real(address: str, text: str, dmarc: str = "pass") -> set[str]:
+    # an email that Gmail took in from outside, with its own check results
+    domain = address.rsplit("@", 1)[1]
+    headers = [
+        ("Received", GOOD_RECEIVED.replace("example.com", domain)),
+        ("Authentication-Results", f"mx.google.com; dmarc={dmarc} header.from={domain}"),
+    ]
+    return found(text, from_=f"Notice <{address}>", headers=headers, authenticated=False)
+
+
+FEE = "Your parcel is on hold. Pay the 1.99 customs fee to release it:" + LINK
+CARD = "Please confirm your card number and PIN to cancel the payment."
+
+
 def test_real_companies_and_governments_can_ask_for_fees_and_offer_refunds():
-    text = "Your parcel is on hold. Pay the 1.99 customs fee to release it:" + LINK
-    assert not found(text, from_="DHL <notice@dhl.com>")
-    text = "You are owed a tax refund of 412.00. Claim your refund here:" + LINK
-    assert not found(text, from_="Revenue <notice@tax.gov.uk>")
+    assert not from_real("notice@dhl.com", FEE)
+    refund = "You are owed a tax refund of 412.00. Claim your refund here:" + LINK
+    assert not from_real("notice@tax.gov.uk", refund)
     # looking a bit like an official domain is not enough
-    assert found(text, from_="Revenue <notice@tax-gov.example>")
+    assert from_real("notice@tax-gov.example", refund)
+    # and neither is an official address that did not pass the check
+    assert from_real("notice@dhl.com", FEE, dmarc="fail")
+
+
+def test_a_made_up_forward_does_not_make_the_sender_official():
+    block = (
+        "---------- Forwarded message ---------\nFrom: DHL <info@dhl.com>\n"
+        "Date: Mon, 7 Dec 2026\nSubject: Parcel\nTo: <me@example.com>\n\n"
+    )
+    assert "fraud.small_fee" in found(block + FEE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "As they ask, " + CARD,
+        "Phishing protected. " + CARD,
+        'He said "' + CARD,
+        "The only way to stop it: enter your card number here.",
+        "Do not delay and enter your card number here.",
+        "Never enter your PIN. " * 25 + "\n\n" + CARD,
+    ],
+)
+def test_a_few_extra_words_do_not_hide_a_request(text):
+    assert "fraud.asks_card_details" in found(text)
+
+
+def test_two_common_stories_count_once():
+    text = "Ana shared a document with you. Sign in with your work account to view it:" + LINK
+    assert sum(f.points for f in run(lures, make_email(from_=COMPANY, text=text))) == 20
+
+
+def test_a_domain_made_of_everyday_words():
+    text = "You have a new voicemail. Sign in to listen:" + LINK
+    assert "fraud.invented_domain" in found(text, from_="Voice <a@voicemail-portal.example>")
+    assert "fraud.invented_domain" not in found(text, from_="Voice <a@coastal-bank.example>")
+
+
+def test_only_a_few_words_and_no_long_numbers_are_saved():
+    text = (
+        "Enter my private diagnosis and the account and also your card number. "
+        "Your order was $300. To cancel it, my secret is here, call +1 (888) 555-0123 now."
+    )
+    saved = str([f.evidence for f in run(lures, make_email(from_=COMPANY, text=text))])
+    assert "diagnosis" not in saved
+    assert "secret" not in saved
+    assert "555" not in saved
 
 
 def test_stories_that_need_a_link_are_quiet_without_one():
@@ -166,11 +226,14 @@ def test_a_code_to_scan_for_a_payment():
 def test_a_story_in_the_quoted_part_counts_for_half():
     scam = "I need the W-2 forms of all employees. Send them to me as a PDF today."
     [finding] = run(lures, make_email(from_=COMPANY, text=f"Is this real?\n\n> {scam}"))
-    assert finding.points == 20
+    assert finding.points == 12
 
 
 def test_a_company_name_with_a_link_from_somewhere_else():
     assert "fraud.brand_link" in found("See your bill:" + LINK, from_="BBVA <a@example.net>")
+    assert "fraud.brand_link" in found("See it:" + LINK, from_="DocuSign Support <a@example.net>")
+    # a real company with a similar name
+    assert not found("See your bill:" + LINK, from_="Meta Design Studio <a@example.net>")
     assert not found("See your bill:" + LINK, from_="BBVA <a@bbva.com>")
     assert not found("Your bill is ready in the app.", from_="BBVA <a@example.net>")
 
@@ -195,7 +258,8 @@ def test_ordinary_domains_do_not_look_like_a_company(sender):
     "words",
     ["parcel fee on hold pay ", "refund of 1 ", "camera video bitcoin ", "cancel ", "call 1 ",
      "enter your ", "sign in with your ", "your domain will be deleted ", "all staff payslips ",
-     "changed account ", "nos coordonnees changement ", "million usd ", "$1,", "$300 per day ",
+     "changed account ", "nos coordonnees changement ", "million usd ", "$1,", "1.", "1,",
+     "never enter your pin ", "$300 per day ",
      "scan pay ", "voicemail sign in "],
 )  # fmt: skip
 def test_repeated_words_do_not_freeze_the_scanner(words):
