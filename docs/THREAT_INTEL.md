@@ -56,6 +56,34 @@ real malware.
 - `phish doctor` checks it with the EICAR test file.
 - Mac and Linux have no such service, so nothing is checked there.
 
+### Domains registered in the last week
+
+On by default (`intel.new_domains`, needs `intel.blocklists`). The app downloads the list of
+[newly registered domains by smet.cz](https://smet.cz/nrd/), one file per day, and looks up sender
+and link domains on the customer's computer. Nothing about the email is sent out. A match adds 40
+points, unless the domain is one of Chrome's most visited sites.
+
+- Terms: CC BY 4.0, "free for commercial and non-commercial use" with credit to smet.cz. The credit is in
+  the README and has to be visible in the installed app too before the first sale.
+- Size: about 3 million domains, 55 MB on disk and almost no memory. The first download took 8
+  seconds here. After that it's one new file a day, plus today's file every 6 hours.
+
+Measured on 2026-12-27:
+
+| Question | Result |
+|---|---|
+| Are new scam sites on it? | 412 of the 501 domains CERT Polska listed in the last two days (82%) |
+| Are normal sites on it? | 73 of the 759,515 domains among Chrome's most visited sites, and those are skipped |
+| Are the dates right? | 44 of 48 random `.com` and `.net` names were registered within a day of their date. The other 4 were 1 to 16 years old |
+
+What it can't do:
+
+- One person or a small group runs it, with no promise that it stays up. If a day is missing, the
+  verdict is partial.
+- It doesn't say how it collects the names, so ask before the first sale.
+- A real business that writes in its first week is marked Suspicious. So is an old small one that
+  the list has by mistake, because only popular sites are skipped.
+
 ### Domain age
 
 Built, but off by default (`intel.domain_age`). It asks the registry that runs `.com`, `.net` and
@@ -81,8 +109,8 @@ measured on real mail yet.
 
 ## Next
 
-1. Get domain age allowed by default (see above), because it's the strongest single sign measured
-   so far.
+1. Ask Verisign about domain age lookups (see above). They'd add the domains that are 8 to 30 days
+   old, which the list of the last week doesn't have.
 
 ## Possible later
 

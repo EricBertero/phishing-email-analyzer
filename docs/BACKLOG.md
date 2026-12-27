@@ -52,6 +52,7 @@ Made by Eric on 2026-12-27.
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory. The app uploads nothing. The EICAR test file is flagged. | Threat intel | done |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
 | 102 | Listed phishing sites on free hosting | A listed name on Weebly, GoDaddy, GitBook and similar hosts is flagged, and other names on them aren't. | Threat intel | done |
+| 101 | New domains without asking anyone | A list of domains registered in the last week is kept on the computer. A sender or link domain on it adds points, and a missing day makes the verdict partial. | Threat intel | done |
 | 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The first try caught 16 of 30 and flagged 2 of 50. 11 of the 14 misses came from a domain the scammer owns, so items 4 and 30 help most. | Detection | todo |
 | 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | done |
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |

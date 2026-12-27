@@ -715,7 +715,11 @@ def test_every_real_source_uses_https_and_states_its_terms():
 @respx.mock
 def test_doctor_reports_each_list(tmp_path):
     respx.route().respond(503)
-    settings = Settings(paths={"lists": tmp_path}, secrets=Secrets(_env_file=None))
+    settings = Settings(
+        paths={"lists": tmp_path},
+        intel={"new_domains": False},
+        secrets=Secrets(_env_file=None),
+    )
 
     async def go():
         intel = Intel(settings)

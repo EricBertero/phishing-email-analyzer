@@ -354,7 +354,7 @@ class Blocklists:
 
     def _parse(self, source: ListSource, body: bytes) -> Collection[Any]:
         if source.gzipped:
-            body = _unpack(body, source.max_unpacked_bytes)
+            body = unpack(body, source.max_unpacked_bytes)
         entries = source.parse(body.decode("utf-8", errors="replace"))
         if len(entries) < source.min_entries:
             raise IntelUnavailable(f"only {len(entries)} entries, so the file looks wrong")
@@ -425,7 +425,7 @@ class Blocklists:
         temp.replace(path)
 
 
-def _unpack(body: bytes, limit: int) -> bytes:
+def unpack(body: bytes, limit: int) -> bytes:
     """Unpack a .gz file, stopping at the limit so a small file can't fill the memory."""
     # 31 tells zlib to expect the gzip format
     unpacker = zlib.decompressobj(31)

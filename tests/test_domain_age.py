@@ -12,7 +12,6 @@ import pytest
 import respx
 from conftest import make_email, run, signals
 
-from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.config import Secrets, Settings
 from phishanalyzer.intel import Intel
@@ -314,12 +313,11 @@ def test_failed_lookup_makes_the_verdict_partial():
 
 def test_lookup_is_off_until_the_user_turns_it_on():
     # it tells the registry which domains are in your mail
-    def names(**intel):
-        settings = Settings(intel=intel, secrets=Secrets(_env_file=None))
-        return {a.name for a in build_analyzers(settings, Intel(settings))}
+    def lookup(**intel):
+        return Intel(Settings(intel=intel, secrets=Secrets(_env_file=None))).domain_age
 
-    assert "domain_age" not in names()
-    assert "domain_age" in names(domain_age=True)
+    assert lookup() is None
+    assert lookup(domain_age=True)
 
 
 @respx.mock
