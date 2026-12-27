@@ -143,9 +143,12 @@ def test_long_or_tricky_links_still_show_the_real_website():
 
 
 def test_a_harmless_first_link_does_not_hide_the_others():
-    urls = [f"http://site{n}.example/" for n in range(5)]
+    urls = [f"http://site{n}.example/" for n in range(8)]
     x = explain(row(Level.HIGH, finding("urls.ip_address", evidence={"urls": urls})))
-    assert x.evidence[0].mark == "site0.example, site1.example, site2.example and 2 more"
+    assert (
+        x.evidence[0].mark
+        == "site0.example, site1.example, site2.example, site3.example, site4.example and 3 more"
+    )
 
 
 def test_blank_looking_and_stacked_characters_are_removed():
@@ -241,3 +244,42 @@ def test_newer_checks_are_explained_in_plain_words(signal, evidence, title, show
     assert x.title.startswith(title)
     assert shown in x.evidence[0].value + x.evidence[0].mark
     assert "DMARC" not in " ".join(x.evidence[0].reasons)
+
+
+@pytest.mark.parametrize(
+    "signal",
+    [
+        "fraud.blackmail",
+        "fraud.fake_renewal",
+        "fraud.qr_login",
+        "urls.phishing_list",
+        "reputation.sender_phishing_list",
+    ],
+)
+def test_known_scams_never_say_to_check_with_the_sender(signal):
+    # the scammer would just say yes, so this advice would be unsafe
+    x = explain(row(Level.SUSPICIOUS, finding(signal, 40)))
+    everything = " ".join([x.title, x.text, *x.steps])
+    assert x.kind == "careful"
+    assert "checked with the sender" not in everything and "Go ahead" not in everything
+
+
+def test_code_warning_stays_when_there_is_also_a_link():
+    x = explain(row(Level.HIGH, finding("fraud.qr_login"), finding("urls.ip_address")))
+    assert x.title == "Don't scan the code or click anything"
+
+
+def test_listed_reply_address_does_not_blame_the_sender():
+    # only the reply address is on the list, so the row shows that website
+    listed = finding(
+        "reputation.sender_phishing_list", evidence={"domains": [{"domain": "evil.example.org"}]}
+    )
+    x = explain(row(Level.HIGH, listed))
+    assert x.evidence[0].mark == "evil.example.org" and x.evidence[0].value == ""
+
+
+def test_forwarder_is_not_accused_of_using_free_webmail():
+    forward = finding("headers.forwarded", 0, evidence={"original_from": "boss@gmail.com"})
+    role = finding("fraud.role_from_webmail")
+    x = explain(row(Level.HIGH, role, forward))
+    assert x.evidence[0].place == "First sender"
