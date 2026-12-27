@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from phishanalyzer import notify
 from phishanalyzer.config import MailboxKind, Settings
 from phishanalyzer.providers import AuthRequired, connect
 
@@ -63,6 +64,12 @@ def load_choices(settings: Settings) -> None:
 def is_half_done(settings: Settings) -> bool:
     """True if they signed in but closed the app before answering step 2."""
     return _read(settings).get("started") is False
+
+
+def was_set_up(settings: Settings) -> bool:
+    """True if a mailbox was connected before, so its owner expects it to be checked."""
+    paths = settings.paths
+    return bool(_read(settings)) or paths.gmail_token.exists() or paths.outlook_token.exists()
 
 
 def save_choices(settings: Settings, started: bool = True) -> None:
@@ -206,3 +213,4 @@ class MailboxSetup:
         self.error = "We lost access to your mailbox. Sign in again."
         # tell the dashboard, so it stops saying it's watching
         self.on_stopped()
+        notify.not_checking()

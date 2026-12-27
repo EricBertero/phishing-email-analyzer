@@ -24,6 +24,8 @@ from typing import Any
 
 import portalocker
 
+from phishanalyzer import notify
+
 APP_NAME = "Phishing Email Analyzer"
 # Start a new log file when the old one gets bigger than this
 MAX_LOG_BYTES = 2_000_000
@@ -35,6 +37,8 @@ DEMO_PORTS = range(8020, 8040)
 # How long to wait for the dashboard before giving up on opening it. It's this long because the
 # dashboard starts after the mailbox answers, and the internet can be slow right after startup.
 START_SECONDS = 600
+# Don't start again by itself if the last run was shorter than this
+RESTART_SECONDS = 30
 
 log = logging.getLogger("phishanalyzer")
 
@@ -65,10 +69,9 @@ class LogFile(io.TextIOBase):
         with self._lock:
             if self._file.tell() > MAX_LOG_BYTES:
                 self._file.close()
-                try:
+                # If it's open in another program, just keep writing to the same file
+                with contextlib.suppress(OSError):
                     self.path.replace(self.path.with_name("app.old.log"))
-                except OSError:  # it's open in another program, so start over in the same file
-                    self.path.write_text("", encoding="utf-8")
                 self._open()
             return self._file.write(words)
 
@@ -90,6 +93,10 @@ def free_port(ports: range = PORTS, host: str = "127.0.0.1") -> int:
             # Windows lets two programs share a port unless we ask for it to be ours alone
             if sys.platform == "win32":
                 test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                # Linux keeps a port busy for a minute after the app closes. Take it anyway, so
+                # the address stays the same.
+                test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             with contextlib.suppress(OSError):
                 test.bind((host, port))
                 return port
@@ -189,6 +196,28 @@ def run_cli(arguments: list[str]) -> int:
     return result if isinstance(result, int) else 0
 
 
+def ask_to_sign_in(url: str) -> None:
+    """Say that checking has stopped. Nobody would notice otherwise, and scams would get in."""
+    show_error(
+        "New emails aren't being checked, because your mailbox isn't connected. "
+        "Press OK to connect it."
+    )
+    open_when_ready(url)
+
+
+def run_until_done(command: list[str]) -> int:
+    """Run the app, and start it again when the user has to sign in again."""
+    from phishanalyzer.cli import SIGN_IN_AGAIN
+
+    while True:
+        start = time.monotonic()
+        code = run_cli(command)
+        # Stop if it only ran for a moment, or this could go on forever
+        if code != SIGN_IN_AGAIN or time.monotonic() - start < RESTART_SECONDS:
+            return code
+        # The new start notices that nobody is signed in, and shows the page to do it
+
+
 def self_check() -> None:
     """Use every part once, so a file missing from the installed app is noticed.
 
@@ -271,7 +300,11 @@ def _start(options: argparse.Namespace, folder: Path) -> int:
         if not options.background:
             threading.Thread(target=open_when_ready, args=(url,), daemon=True).start()
         command = ["serve", "--demo", "--port", str(port)] if options.demo else ["run"]
-        code = run_cli(command)
+        # In its own thread, because the message waits for the user to press OK
+        notify.listener = lambda: threading.Thread(
+            target=ask_to_sign_in, args=(url + "setup",), daemon=True
+        ).start()
+        code = run_until_done(command)
         if code:
             show_error(f"{APP_NAME} stopped. The reason is at the end of {folder / 'app.log'}")
         return code

@@ -127,7 +127,7 @@ class SandboxWorker:
             error=None,
         )
         result.submitted += 1
-        log.info("Submitted '%s' (job %s) to the sandbox", job.filename or job.sha256[:12], job.id)
+        log.info("Submitted job %s to the sandbox", job.id)
 
     # --- poll -----------------------------------------------------------------------------
     async def _poll_submitted(self, result: WorkerResult) -> None:
