@@ -242,7 +242,9 @@ def create_app(services: Services) -> FastAPI:
         # Nothing to set up if the app already started with a mailbox
         if services.setup is None:
             return RedirectResponse("/", status_code=303)
-        return page(request, "setup.html", nav="home", setup=services.setup)
+        # Only link to an approval message that exists
+        approvals = [kind for kind in MailboxKind if admin_message(services.settings, kind)]
+        return page(request, "setup.html", nav="home", setup=services.setup, approvals=approvals)
 
     @app.get("/setup/approval", response_class=HTMLResponse)
     def setup_approval(request: Request, mailbox: MailboxKind):

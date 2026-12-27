@@ -15,6 +15,8 @@ from pathlib import Path
 TARGET = Path(__file__).parent.parent / "src" / "phishanalyzer" / "data" / "app_ids.json"
 # What each ID looks like, to catch a value pasted in the wrong place
 GOOGLE_ID = re.compile(r"[\w-]+\.apps\.googleusercontent\.com", re.ASCII)
+# So a different, really private key never ends up in the installer
+GOOGLE_SECRET = re.compile(r"GOCSPX-[\w-]+", re.ASCII)
 MICROSOFT_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -28,8 +30,8 @@ def collect(env: dict[str, str]) -> dict[str, dict[str, str]]:
     if google or secret:
         if not GOOGLE_ID.fullmatch(google):
             sys.exit("GOOGLE_CLIENT_ID should end with .apps.googleusercontent.com")
-        if not secret:
-            sys.exit("GOOGLE_CLIENT_SECRET is missing")
+        if not GOOGLE_SECRET.fullmatch(secret):
+            sys.exit("GOOGLE_CLIENT_SECRET should start with GOCSPX-")
         ids["google"] = {"client_id": google, "client_secret": secret}
     if microsoft:
         if not MICROSOFT_ID.fullmatch(microsoft):

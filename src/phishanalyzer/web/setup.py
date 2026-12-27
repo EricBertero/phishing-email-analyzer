@@ -121,7 +121,7 @@ class MailboxSetup:
         return self._has_google_app() or paths.gmail_token.exists()
 
     def _has_google_app(self) -> bool:
-        # a broken credentials.json counts too, so that signing in says what's wrong with it
+        # a broken credentials.json counts too, and the log says what's wrong with it
         file = self.settings.paths.gmail_credentials
         return file.exists() or google_client_id(file) is not None
 

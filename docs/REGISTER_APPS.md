@@ -33,7 +33,9 @@ directory of your own, a free Azure account makes one. It asks for a card to che
 4. Under **API permissions**, add these delegated Microsoft Graph permissions: `Mail.ReadWrite`,
    `offline_access`, `openid` and `profile`. Remove `User.Read`, the app doesn't use it. The
    admin's approval covers exactly what's in this list.
-5. Copy the **Application (client) ID**. Don't create a secret, the app doesn't need one.
+5. Under **Authentication**, leave **Allow public client flows** on **No**. The app signs in
+   through the browser, and that setting would only help scammers.
+6. Copy the **Application (client) ID**. Don't create a secret, the app doesn't need one.
 
 ## Give them to the build
 
@@ -46,9 +48,12 @@ repository secrets:
 | `GOOGLE_CLIENT_SECRET` | The secret of the same client |
 | `MICROSOFT_CLIENT_ID` | The Application (client) ID |
 
-The next installer built from `main`, a preview branch or a release has them. Installers built
-for a pull request never do.
+The next installer built from `main` or for a release has them. Test builds don't.
+
+Then put the two IDs, but not the secret, in the table in [COMPANY_SETUP.md](COMPANY_SETUP.md).
+Admins compare them with the message they got, so a scammer can't slip in another app. Do this
+before the first company gets the message.
 
 They aren't passwords. Google says desktop apps can't keep secrets, and none of them opens a
-mailbox without the person signing in. We keep them out of the public repo so nobody casually
-copies our Google ID and uses up the 100 people.
+mailbox without the person signing in. The Google secret still stays out of the repo, so nobody
+can copy it into another app without taking our installer apart.

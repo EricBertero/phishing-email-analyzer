@@ -35,11 +35,9 @@
   </form>
   {# Google and Microsoft show this on their own page and don't always tell us, so the links are
      here all the time #}
-  {% if setup.available_name("gmail") or setup.available_name("outlook") %}
+  {% if approvals %}
   <p class="muted">Work email, and it says an admin has to approve the app? Get a message to send them for
-    {% if setup.available_name("gmail") %}<a href="/setup/approval?mailbox=gmail">Gmail</a>{% endif %}
-    {%- if setup.available_name("gmail") and setup.available_name("outlook") %} or {% endif %}
-    {%- if setup.available_name("outlook") %}<a href="/setup/approval?mailbox=outlook">Outlook</a>{% endif %}.</p>
+    {% for kind in approvals %}<a href="/setup/approval?mailbox={{ kind.value }}">{{ kind.value | capitalize }}</a>{% if not loop.last %} or {% endif %}{% endfor %}.</p>
   {% endif %}
   <p class="muted">Not ready? <a href="/upload">Check a saved email file</a> without connecting.</p>
 

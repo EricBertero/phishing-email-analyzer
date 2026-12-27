@@ -63,9 +63,9 @@ jobs:
           Start-Sleep 20
       # The normal tests also have to pass on Windows, where the app is used
       - run: pytest -q
-      # Put our app IDs in, so people only have to sign in. Never for a pull request, because its
-      # code could be anyone's.
-      - if: github.event_name == 'push'
+      # Put our app IDs in, so people only have to sign in. Only for main and releases, because
+      # test builds would use up the 100 people Google allows before it verifies the app.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}

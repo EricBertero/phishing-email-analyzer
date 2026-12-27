@@ -19,13 +19,14 @@ from phishanalyzer.web.app import Services, create_app
 from phishanalyzer.web.setup import MailboxSetup
 
 GOOGLE = "123-abc.apps.googleusercontent.com"
+SECRET = "GOCSPX-made-up"
 MICROSOFT = "00000000-1111-2222-3333-444444444444"
 
 
 def ship():
     # what the installer build would have written
     ids = {
-        "google": {"client_id": GOOGLE, "client_secret": "s"},
+        "google": {"client_id": GOOGLE, "client_secret": SECRET},
         "microsoft": {"client_id": MICROSOFT},
     }
     app_ids.SHIPPED.write_text(json.dumps(ids))
@@ -124,6 +125,27 @@ def test_no_message_without_an_id(client):
     assert "/setup/approval" not in web.get("/setup").text
 
 
+@pytest.mark.parametrize("own", ["{", "", '{"web": {"client_id": "x"}}'])
+def test_no_link_to_a_message_that_cannot_be_written(client, tmp_path, own):
+    web, _ = client()
+    (tmp_path / "credentials.json").write_text(own)
+    assert "/setup/approval" not in web.get("/setup").text
+
+
+def test_cancelled_sign_in_starts_over_with_the_shipped_id(client, settings):
+    ship()
+    settings.paths.gmail_token.write_text("old")
+
+    def connector(s, interactive):
+        # Google cancelled the saved sign-in
+        if s.paths.gmail_token.exists():
+            raise AuthRequired("revoked")
+        return type("Mailbox", (), {"account": lambda self: "me@example.com"})()
+
+    _, setup = client(connector)
+    assert setup._connect(MailboxKind.GMAIL)[1] == "me@example.com"
+
+
 def test_setup_says_when_the_company_has_to_approve(client, settings):
     ship()
 
@@ -149,7 +171,7 @@ spec.loader.exec_module(add_app_ids)
 def test_build_writes_ids_the_app_can_read(monkeypatch, settings, tmp_path):
     monkeypatch.setattr(add_app_ids, "TARGET", app_ids.SHIPPED)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", GOOGLE + "\n")
-    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "s")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", SECRET)
     monkeypatch.setenv("MICROSOFT_CLIENT_ID", MICROSOFT)
     add_app_ids.main()
     assert app_ids.google_client_id(tmp_path / "none") == GOOGLE
@@ -169,7 +191,8 @@ def test_build_without_ids_removes_old_ones(monkeypatch, capsys):
 @pytest.mark.parametrize(
     "env",
     [
-        {"GOOGLE_CLIENT_ID": "wrong-value", "GOOGLE_CLIENT_SECRET": "s"},
+        {"GOOGLE_CLIENT_ID": "wrong-value", "GOOGLE_CLIENT_SECRET": SECRET},
+        {"GOOGLE_CLIENT_ID": GOOGLE, "GOOGLE_CLIENT_SECRET": "wrong-value"},
         {"GOOGLE_CLIENT_ID": GOOGLE},
         {"GOOGLE_CLIENT_SECRET": "wrong-value"},
         {"MICROSOFT_CLIENT_ID": "wrong-value"},
