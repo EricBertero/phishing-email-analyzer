@@ -38,7 +38,7 @@ class Lists:
         ("paypal-com.example", "paypal"),
         # its name plus the words scammers add
         ("netflix-verification.example", "netflix"),
-        ("whatsapp-aibot.example", "whatsapp"),
+        ("whatsapp-verify.example", "whatsapp"),
         ("office-login.example", "microsoft"),
         ("usps-redelivery.example", "usps"),
         ("dhl-tracking-2026.example", "dhl"),
@@ -50,6 +50,13 @@ class Lists:
         ("paypa1-login.example", "paypal"),
         ("0ffice-login.example", "microsoft"),
         ("mlcrosoft.example", "microsoft"),
+        ("netfiix-payment.example", "netflix"),
+        ("xn--pypal-4ve.example", "paypal"),
+        ("appleid-verify.example", "apple"),
+        ("apple-id-locked.example", "apple"),
+        ("amazonprime-renewal.example", "amazon"),
+        ("poste-italiane-verifica.example", "poste italiane"),
+        ("ups-package-reschedule.example", "ups"),
         ("netfliix.azurewebsites.net", "netflix"),
         # the exact name with an unknown ending
         ("metamask.example", "metamask"),
@@ -75,6 +82,12 @@ def test_link_that_imitates_a_company(host, brand):
         "public-ledger.example",
         "e-office.example",
         "www-paypal-com.translate.goog",
+        "www.costo.example",
+        "goggle.example",
+        "bookings.example",
+        "pay.paypay.example",
+        "paypal.me",
+        "a..example",
         # a page about a company on somebody's own site
         "linkedin.example.org",
         "192.0.2.1",
@@ -118,6 +131,35 @@ def test_fake_sender_domain_is_not_counted_twice():
     assert link("https://paypal.com.login.example/", from_="help@login.example") != []
 
 
+def test_fake_page_on_the_senders_own_domain_counts():
+    # the scammer sends from the site that has the fake page
+    assert signals(link("https://paypal-login.bad.example/", from_="a@bad.example"))
+
+
+def test_decoy_link_doesnt_switch_the_check_off():
+    text = "https://a..example/ https://paypal.com.bad.example/"
+    assert signals(run(LinkBrandAnalyzer(), make_email(text=text))) == {"urls.imitates_brand"}
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "paypal-integration.azurewebsites.net",
+        "shopify-app.herokuapp.com",
+        "spotify-playlist-maker.netlify.app",
+        "whatsapp-business-api.github.io",
+        "linkedin-tips.example",
+        "dropbox-alternative.example",
+        "quickbooks-help.accounting.example",
+    ],
+)
+def test_app_or_guide_about_a_company_is_only_a_weak_sign(host):
+    email = make_email(text=f"https://{host}/")
+    found = [*run(LinkBrandAnalyzer(), email), *run(UrlAnalyzer(), email)]
+    # 20 points would be a Low, 40 a warning
+    assert sum(f.points for f in found) < 30
+
+
 def test_link_inside_a_redirect_counts_too():
     url = "https://www.google.com/url?q=https%3A%2F%2Fpaypal-login.example%2F"
     assert signals(link(url)) == {"urls.imitates_brand"}
@@ -137,10 +179,10 @@ def test_real_country_site_can_send_mail(name, domain):
     [
         "#me@company.example",
         "#ME%40company.example",
-        "#/signin/me%2540company.example",
         # me@company.example in base64
         "#bWVAY29tcGFueS5leGFtcGxl",
-        "#x=1&e=bWVAY29tcGFueS5leGFtcGxl",
+        "#/bWVAY29tcGFueS5leGFtcGxl",
+        "#/login/bWVAY29tcGFueS5leGFtcGxl",
     ],
 )
 def test_link_that_already_knows_the_reader(ending):
@@ -154,8 +196,11 @@ def test_link_that_already_knows_the_reader(ending):
         # newsletters do this all the time
         "https://news.example/unsubscribe?email=me@company.example",
         "https://news.example/a#section-2",
+        # invitations and password resets, also from another company
+        "https://app.tool.example/#/invite/me@company.example",
+        "https://app.tool.example/#/reset?email=me@company.example",
         # the sender's own site
-        "https://app.shop.example/#/invite/me@company.example",
+        "https://app.shop.example/#me@company.example",
     ],
 )
 def test_normal_link_with_an_address_is_fine(url):

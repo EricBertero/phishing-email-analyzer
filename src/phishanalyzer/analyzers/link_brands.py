@@ -30,6 +30,7 @@ from phishanalyzer.domains import (
     hostname_of_url,
     is_ip,
     levenshtein,
+    plain_letters,
     registrable_domain,
 )
 from phishanalyzer.intel.base import IntelUnavailable
@@ -47,11 +48,19 @@ _IGNORED = _PLAIN_LABELS | {
     "aeat", "aexp", "bell", "bofa", "citi", "db", "live", "me", "meta", "post", "td", "xbox",
     "zoom",
 }  # fmt: skip
-# Real words and companies that are one letter away from a brand
-_NO_TYPOS = {"consensys", "laposte", "tdbank", "usbank", "intuit", "office", "chase", "poste"}
+# Longer names that real words and other companies come close to. Short ones are left out anyway:
+# costo is Italian for cost.
+_NO_TYPOS = {"consensys", "laposte", "booking", "youtube", "outlook"}
+# PayPal's rival in Japan and a battery maker, one letter off
+_REAL_NAMES = {"paypay", "amaron"}
+# Sites of these companies under another name, which only links use
+_OWN_SITES = {"paypal.me", "spotify.link"}
+# One word for two, the way scammers write it
+_NICKNAMES = {"appleid": "apple", "amazonprime": "amazon"}
 
 # Words scammers put next to a company's name in a link, on top of the ones for senders
 _LINK_WORDS = _BAIT_WORDS | {
+    "express", "italiane", "locked", "prime", "reschedule", "verifica", "verificar",
     "ayuda", "bank", "banking", "business", "cancel", "claim", "client", "cliente", "clients",
     "com", "delivery", "desk", "doc", "docs", "document", "documents", "file", "files", "fee",
     "gift", "home", "invoice", "konto", "kunden", "limited", "live", "member", "membership", "net",
@@ -63,10 +72,22 @@ _LINK_WORDS = _BAIT_WORDS | {
 }  # fmt: skip
 
 
+# Honest apps and guides have these next to a company's name too, like shopify-app
+_SOFT_WORDS = {
+    "", "app", "business", "client", "clients", "com", "customer", "desk", "doc", "docs", "file",
+    "files", "help", "home", "id", "info", "mail", "net", "org", "page", "pay", "payment",
+    "portal", "service", "services", "share", "shared", "shipping", "support", "team", "tracking",
+    "user", "users", "web", "www",
+}  # fmt: skip
 # a word that is only a number counts too
 _KNOWN = _LINK_WORDS | {""}
 # digits that look like letters
 _DIGITS = str.maketrans("0135", "oles")
+
+
+# The company's whole address inside another one has no honest reason. A mention alone is too
+# little for a warning.
+POINTS = {"address": 30, "name": 25, "typo": 25, "ending": 25, "mention": 10}
 
 
 @cache
@@ -83,7 +104,7 @@ def _names() -> dict[str, str]:
             label = domain_label(domain)
             if label and label not in _IGNORED:
                 names.setdefault(label, brand)
-    return names
+    return names | _NICKNAMES
 
 
 @cache
@@ -120,13 +141,39 @@ def _next_to_bait(label: str, name: str) -> bool:
 
 def _look_like(label: str) -> str:
     """The label the way it looks at first sight: rnicrosoft is microsoft, paypa1 is paypal."""
+    if label.startswith("xn--"):
+        label = plain_letters(label)
     return label.replace("rn", "m").replace("vv", "w").translate(_DIGITS)
 
 
+def _is_typo(word: str, name: str) -> bool:
+    if (len(name) < 7 and name not in ("paypal", "amazon")) or name in _NO_TYPOS:
+        return False
+    # amazon3 is the name with a number, not a typo
+    if word.rstrip("0123456789") == name:
+        return False
+    # the first letter is what people do notice
+    if word in _REAL_NAMES or word[:1] != name[0] or abs(len(word) - len(name)) > 1:
+        return False
+    return levenshtein(word, name) == 1
+
+
+def _strength(words: list[str], name: str) -> str:
+    """name when a scammer's word is next to it, and mention when it can also be an honest site."""
+    rest = {w.rstrip("0123456789") for w in words if name not in w}
+    # paypallogin has the word stuck to the name
+    rest |= {w.replace(name, "").strip("0123456789") for w in words if name in w}
+    return "name" if rest & (_LINK_WORDS - _SOFT_WORDS) else "mention"
+
+
 def imitated(host: str) -> tuple[str, str] | None:
-    """The company a link pretends to belong to, and how: address, name, typo or ending."""
+    """The company a link pretends to belong to, and how.
+
+    That's address, name, typo, ending or mention, which is the weakest one.
+    """
+    host = ".".join(part for part in host.split(".") if part)
     org = registrable_domain(host)
-    if not org or is_ip(host) or org in _official():
+    if not org or is_ip(host) or org in _official() | _OWN_SITES:
         return None
     # Google Translate has the real site in its name, and that one is checked as its own link
     if host.endswith(".translate.goog"):
@@ -138,31 +185,38 @@ def imitated(host: str) -> tuple[str, str] | None:
         if piece in _addresses():
             return _addresses()[piece], "address"
     # check each part as it's written, and as it looks
+    mention = None
+    everything = _words(" ".join(parts))
     for part in dict.fromkeys(form for p in parts for form in (p, _look_like(p))):
         for name, brand in _names().items():
             if name not in part or part == name:
                 continue
             careful = name in _EVERYDAY or len(name) < 5
             if _next_to_bait(part, name) if careful else _embeds_brand(part, name):
-                return brand, "name"
+                how = _strength(_words(part), name)
+                # every dhl-shipping shop is not DHL, so short names need the stronger word
+                if how == "name":
+                    return brand, how
+                mention = mention or (brand, how)
     # paypal.login.example, where the words are in different parts
-    everything = _words(" ".join(parts))
     for name, brand in _names().items():
-        if name in parts[:-1] and name not in _EVERYDAY and _LINK_WORDS & set(everything) - {"www"}:
+        if name in parts[:-1] and name not in _EVERYDAY and _strength(everything, name) == "name":
             return brand, "name"
     last = parts[-1]
     # everyday words count here too, because nobody writes 0ffice by accident
     if (seen := _look_like(last)) != last and seen in _names() and len(seen) > 4:
         return _names()[seen], "typo"
     for name, brand in _names().items():
-        if len(name) > 5 and name not in _NO_TYPOS and last[0] == name[0]:
-            close = abs(len(last) - len(name)) <= 1 and levenshtein(last, name) == 1
-            if close:
+        if _is_typo(last, name):
+            return brand, "typo"
+        # netfiix-payment.example
+        for word in everything:
+            if _is_typo(word, name) and _LINK_WORDS & set(everything):
                 return brand, "typo"
     # paypal.example is the exact name with an ending the company isn't known to use
     if last in _names() and last not in _EVERYDAY and len(last) > 4:
         return _names()[last], "ending"
-    return None
+    return mention
 
 
 class LinkBrandAnalyzer:
@@ -182,8 +236,12 @@ class LinkBrandAnalyzer:
         fakes = []
         for host in hosts:
             found = imitated(host)
-            # a fake sender's domain already has its own check, so don't count it twice
-            if found and (found[1] == "address" or registrable_domain(host) not in senders):
+            if not found:
+                continue
+            # A fake sender's domain already has its own check, so don't count it twice. The
+            # sender's domain alone has to be the fake one, paypal-login.sender.example counts
+            org = registrable_domain(host)
+            if found[1] == "address" or org not in senders or not imitated(org or ""):
                 fakes.append((host, *found))
         if not fakes:
             return []
@@ -196,7 +254,8 @@ class LinkBrandAnalyzer:
             except IntelUnavailable as exc:
                 errors.append(exc)
         findings = []
-        for host, brand, how in fakes:
+        # the strongest one first, because only one gets shown
+        for host, brand, how in sorted(fakes, key=lambda fake: -POINTS[fake[2]]):
             if popular is None:
                 # amazon.co.jp is real, and only the list could tell
                 if how == "ending":
@@ -221,9 +280,8 @@ class LinkBrandAnalyzer:
         site = shown(host, "a site")
         return Finding(
             signal="urls.imitates_brand",
-            # the company's whole address inside another one has no honest reason
-            points=30 if how == "address" else 25,
-            severity=Severity.HIGH,
+            points=POINTS[how],
+            severity=Severity.LOW if how == "mention" else Severity.HIGH,
             message=f"A link goes to {site}, which imitates {brand.title()} but isn't one of its "
             "known sites.",
             evidence={"host": site, "brand": brand, "match": how},

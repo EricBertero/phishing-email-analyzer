@@ -62,18 +62,19 @@ def _has_user_part(url: str) -> bool:
     return "@" in split_url(url)[0]
 
 
-def _has_address(text: str, addresses: set[str]) -> bool:
-    """True if one of the addresses is in this part of a link, as it is or in base64."""
-    text = unquote(unquote(text))
-    if any(a in text.lower() for a in addresses):
-        return True
-    for packed in re.findall(r"[A-Za-z0-9+/_-]{8,}", text)[:20]:
-        packed = packed.replace("-", "+").replace("_", "/")
+def _address_after(url: str) -> set[str]:
+    """What stands after the # of a link when that's all there is, as it is and out of base64."""
+    # long enough for any address, and a giant link stays fast
+    after = unquote(unquote(url.partition("#")[2][:2_000])).strip("/")
+    found = {after.lower()}
+    # #/login/bWVAY29t and #bWVAY29t. An address that isn't packed only counts on its own,
+    # because invitations have it further back
+    for packed in {after, after.rpartition("/")[2]}:
+        packed = packed.replace("-", "+").replace("_", "/").rstrip("=")
         with contextlib.suppress(ValueError):
-            plain = base64.b64decode(packed + "=" * (-len(packed) % 4))
-            if any(a in plain.decode("utf-8", errors="replace").lower() for a in addresses):
-                return True
-    return False
+            plain = base64.b64decode(packed + "=" * (-len(packed) % 4), validate=True)
+            found.add(plain.decode("utf-8", errors="replace").strip().lower())
+    return found
 
 
 class UrlAnalyzer:
@@ -141,11 +142,9 @@ class UrlAnalyzer:
             readers.add(f"{name}@{delivered}")
         for link in links:
             host = hostname_of_url(link.url) or ""
-            # long enough for any address, and a giant link stays fast
-            after = link.url.partition("#")[2][:2_000]
-            if not after or registrable_domain(host) in sender_orgs:
+            if registrable_domain(host) in sender_orgs:
                 continue
-            if _has_address(after, readers):
+            if _address_after(link.url) & readers:
                 return [
                     Finding(
                         signal="urls.knows_reader",
