@@ -245,6 +245,21 @@ def test_nothing_can_be_approved_while_uploads_are_off(env):
     assert env.store.get_job(1).status is JobStatus.AWAITING_APPROVAL
 
 
+def test_installed_app_never_offers_to_send_a_file(env, monkeypatch):
+    # it has no scanner, even if someone turns uploads on in config.yaml
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    env.settings.sandbox_upload = SandboxUpload.ASK
+    env.store.enqueue_job("gmail", "m1", "sha1", "f1.pdf", 10, JobStatus.AWAITING_APPROVAL)
+    assert 'href="/sandbox"' not in env.client.get("/").text
+    assert "Upload all awaiting" not in env.client.get("/sandbox").text
+    post = env.client.post(
+        "/sandbox/decide",
+        data={"csrf": csrf_of(env), "action": "approve"},
+        follow_redirects=False,
+    )
+    assert post.headers["location"] == "/sandbox?notice=uploads-off"
+
+
 def test_sandbox_decisions(env):
     env.settings.sandbox_upload = SandboxUpload.ASK
     for n in (1, 2):
