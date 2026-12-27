@@ -29,7 +29,7 @@ from phishanalyzer.providers.gmail import GmailProvider
 from phishanalyzer.providers.outlook import OutlookProvider
 from phishanalyzer.scanner import MAX_FETCH_TRIES, Scanner
 from phishanalyzer.storage import ScannedEmail, Store
-from phishanalyzer.storage.db import utcnow
+from phishanalyzer.storage.db import AppState, utcnow
 from phishanalyzer.web import app as app_module
 
 NOT_CHECKED = "Phish/Not checked"
@@ -121,6 +121,37 @@ def test_email_that_never_downloads_does_not_hold_back_the_others(scanner, gmail
     poll(scanner)
     assert "Phish/Clean" in gmail.label_names_of("bad")
     assert NOT_CHECKED not in gmail.label_names_of("bad")
+
+
+def test_giving_up_also_works_when_every_check_is_a_new_start(settings, gmail, tmp_path):
+    # `phish run --once` starts, checks one time and stops
+    def run_once():
+        store = Store(tmp_path / "phish.db")
+        try:
+            return poll(Scanner(settings, GmailProvider(gmail), store))
+        finally:
+            store.engine.dispose()
+
+    run_once()
+    gmail.deliver("bad", MAIL)
+    gmail.broken.add("bad")
+    for _ in range(MAX_FETCH_TRIES - 1):
+        assert run_once().failed == 1
+    result = run_once()
+    assert result.gave_up == 1 and result.cursor_advanced
+
+    # the next broken email starts at zero
+    gmail.deliver("bad2", MAIL)
+    gmail.broken.add("bad2")
+    assert run_once().failed == 1
+
+
+def test_damaged_count_starts_again(scanner, gmail, store):
+    for damaged in ("{bad", "[1]", '{"bad": "x"}', '{"bad": null}'):
+        with Session(store.engine) as s:
+            s.merge(AppState(key=f"tries:{scanner.mailbox}", value=damaged))
+            s.commit()
+        assert store.failed_tries(scanner.mailbox) == {}
 
 
 def test_tries_are_spaced_out_and_stop(scanner, gmail, store):

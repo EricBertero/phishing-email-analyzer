@@ -472,6 +472,20 @@ class Store:
             state = s.get(AppState, "mailbox")
             return state.value if state else None
 
+    def failed_tries(self, mailbox: str) -> dict[str, int]:
+        """How often each new email could not be downloaded so far."""
+        with Session(self.engine) as s:
+            state = s.get(AppState, f"tries:{mailbox}")
+        try:
+            return {str(name): int(tries) for name, tries in json.loads(state.value).items()}
+        except (ValueError, TypeError, AttributeError):
+            return {}  # nothing saved, or damaged. Counting starts again
+
+    def save_failed_tries(self, mailbox: str, tries: dict[str, int]) -> None:
+        with Session(self.engine) as s:
+            s.merge(AppState(key=f"tries:{mailbox}", value=json.dumps(tries)))
+            s.commit()
+
     def get_cursor(self, provider: str) -> str | None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider)

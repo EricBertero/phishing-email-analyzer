@@ -66,7 +66,6 @@ class Scanner:
         store.set_current_mailbox(self.mailbox)
         self.analyzers = analyzers if analyzers is not None else offline_analyzers(settings)
         self.reporter = reporter
-        self._fetch_failures: dict[str, int] = {}  # message id -> failed tries so far
         self._last_cleanup: float | None = None
 
     async def _call(self, fn, *args):
@@ -100,6 +99,9 @@ class Scanner:
                 )
 
         result = PollResult()
+        # Saved, so `phish run --once` and a restart go on counting
+        tries_before = self.store.failed_tries(name)
+        tries_now: dict[str, int] = {}
         for message_id in ids:
             if self.store.is_scanned(name, message_id):
                 result.skipped += 1
@@ -107,25 +109,24 @@ class Scanner:
             try:
                 await self.scan_message(message_id)
                 result.scanned += 1
-                self._fetch_failures.pop(message_id, None)
             except MessageGone:
                 log.info("Message %s was deleted before it could be scanned", message_id)
-                self._fetch_failures.pop(message_id, None)
             except AuthRequired:
                 raise
             except ProviderError as exc:
-                tries = self._fetch_failures.get(message_id, 0) + 1
+                tries = tries_before.get(message_id, 0) + 1
                 log.warning("Could not fetch message %s (try %d): %s", message_id, tries, exc)
                 if tries < MAX_FETCH_TRIES:
-                    self._fetch_failures[message_id] = tries
+                    tries_now[message_id] = tries
                     result.failed += 1
                     continue
                 # One bad email must not hold back the rest. recheck_partial tries it again later.
-                self._fetch_failures.pop(message_id, None)
                 error = f"Could not download: {exc}"
                 await self._label(self.store.save_error(name, message_id, error))
                 result.gave_up += 1
 
+        if tries_now != tries_before:
+            self.store.save_failed_tries(name, tries_now)
         if result.failed == 0:
             self.store.set_cursor(name, new_cursor)
             result.cursor_advanced = True
