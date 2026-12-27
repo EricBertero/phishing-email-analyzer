@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from phishanalyzer.analyzers.antivirus import AntivirusAnalyzer
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
 from phishanalyzer.analyzers.blocklists import BlocklistAnalyzer, PsblAnalyzer
 from phishanalyzer.analyzers.content import ContentAnalyzer
+from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
+from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
     SpamhausAnalyzer,
@@ -46,16 +49,24 @@ def build_analyzers(
 ) -> list[Analyzer]:
     """Offline checks plus every threat-intel check whose service is configured.
 
-    `store` and `provider` enable sandbox queueing; without them the sandbox analyzer only
-    looks up existing Hybrid Analysis reports (as in `scan-eml`).
+    `store` and `provider` enable the first-time sender check and sandbox queueing; without
+    them the sandbox analyzer only looks up existing Hybrid Analysis reports (as in
+    `scan-eml`).
     """
     analyzers = offline_analyzers()
+    # a mailbox has history to compare with, a single uploaded email doesn't
+    if store and provider:
+        analyzers.append(FirstTimeSenderAnalyzer(store, provider))
     if intel is None:
         return analyzers
     if intel.blocklists:
         analyzers.append(BlocklistAnalyzer(intel.blocklists))
     if intel.psbl:
         analyzers.append(PsblAnalyzer(intel.psbl))
+    if intel.domain_age:
+        analyzers.append(DomainAgeAnalyzer(intel.domain_age))
+    if intel.antivirus:
+        analyzers.append(AntivirusAnalyzer(intel.antivirus, intel.cache))
     if intel.urlhaus:
         analyzers.append(UrlhausAnalyzer(intel.urlhaus, settings))
     if intel.spamhaus:
@@ -80,6 +91,7 @@ __all__ = [
     "AuthAnalyzer",
     "BlocklistAnalyzer",
     "ContentAnalyzer",
+    "FirstTimeSenderAnalyzer",
     "FraudAnalyzer",
     "HeaderAnalyzer",
     "PsblAnalyzer",

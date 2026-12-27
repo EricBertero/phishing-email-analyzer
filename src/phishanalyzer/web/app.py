@@ -1,4 +1,4 @@
-"""Local web dashboard: overview, scanned emails, sandbox approvals, reports, uploads."""
+"""Local web dashboard: home, scanned emails, sandbox approvals, reports, uploads."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from fastapi.templating import Jinja2Templates
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import Settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.models import Level
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
@@ -28,13 +29,13 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, Store
 from phishanalyzer.web.explain import clean, explain
+from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
     REPORT_CSP,
     LocalOnlyMiddleware,
     csrf_ok,
     new_csrf_token,
 )
-from phishanalyzer.web.stats import build_overview
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,8 @@ HERE = Path(__file__).parent
 # application/octet-stream. Register the proper type once.
 mimetypes.add_type("font/woff2", ".woff2")
 PAGE_SIZE = 50
+# The verdict filters on the All emails page
+SHOW_KINDS = ("danger", "careful", "unchecked", "fine")
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
@@ -52,6 +55,7 @@ NOTICES = {
     "approved": ("ok", "Approved. `phish run` uploads it within one poll interval."),
     "rejected": ("ok", "Upload declined."),
     "none": ("info", "Nothing was waiting for approval."),
+    "unchecked": ("error", "This email still couldn't be checked. Don't trust it yet."),
     "gone": ("error", "The message no longer exists in the mailbox."),
     "mailbox": ("error", "The mailbox could not be reached. Try again later."),
     "auth": ("error", "Mailbox access expired. Run `phish auth` and restart."),
@@ -166,28 +170,50 @@ def create_app(services: Services) -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     @app.get("/", response_class=HTMLResponse)
-    def overview(request: Request):
-        return page(request, "overview.html", nav="overview", o=build_overview(store))
+    def home(request: Request):
+        return page(
+            request,
+            "home.html",
+            nav="home",
+            h=build_home(store),
+            # Only ask about the scanner when scanning is turned on
+            scan_allowed=services.settings.sandbox_upload.value != "never",
+        )
 
     @app.get("/emails", response_class=HTMLResponse)
-    def emails(request: Request, level: str | None = None, q: str | None = None, p: int = 1):
-        selected = Level(level) if level in LEVEL_LABELS else None
-        p = max(1, p)
-        rows, total = store.search(selected, q, offset=(p - 1) * PAGE_SIZE, limit=PAGE_SIZE)
+    def emails(request: Request, show: str = "", q: str | None = None, p: int = 1):
+        # Anything that isn't a known verdict means "show all"
+        show = show if show in SHOW_KINDS else ""
+        # Keep huge numbers and very long searches from crashing the database
+        p = min(max(1, p), 100_000)
+        q = q[:200] if q else q
+        start = (p - 1) * PAGE_SIZE
+        if show:
+            # The verdict depends on the findings, so read every match and filter here
+            found, _ = store.search(None, q, offset=0, limit=None)
+            matches = [item for row in found if (item := make_item(row)).x.kind == show]
+            total, items = len(matches), matches[start : start + PAGE_SIZE]
+        else:
+            # No filter, so the database can do the paging
+            rows, total = store.search(None, q, offset=start, limit=PAGE_SIZE)
+            items = [make_item(row) for row in rows]
         pages = max(1, -(-total // PAGE_SIZE))
 
         def link(**changes) -> str:
-            params = {"level": selected.value if selected else None, "q": q or None, "p": p}
+            params = {"show": show, "q": q or None, "p": p}
             params.update(changes)
-            return "/emails?" + urlencode({k: v for k, v in params.items() if v not in (None, 1)})
+            # Leave out empty values and page 1, to keep the address short
+            return "/emails?" + urlencode(
+                {k: v for k, v in params.items() if v not in (None, "", 1)}
+            )
 
         return page(
             request,
             "emails.html",
             nav="emails",
-            rows=rows,
+            items=items,
             total=total,
-            level=selected.value if selected else None,
+            show=show,
             q=q or "",
             p=p,
             pages=pages,
@@ -231,12 +257,21 @@ def create_app(services: Services) -> FastAPI:
             if write_report and services.reporter:
                 # Same as `phish report`: re-analyse once, store, report whatever the level.
                 raw = await asyncio.to_thread(scanner.provider.get_raw, row.provider_id)
-                email = parse_message(raw, provider_id=row.provider_id)
-                verdict = await analyze_email(email, services.settings, scanner.analyzers)
-                store.save_result(row.provider, email, verdict, rechecks=row.rechecks)
+                try:
+                    email = parse_message(raw, provider_id=row.provider_id)
+                    verdict = await analyze_email(email, services.settings, scanner.analyzers)
+                    row = store.save_result(row.provider, email, verdict)
+                    verdict = row.verdict()  # can be the earlier one, if this check was incomplete
+                except Exception as exc:
+                    error = describe_error(exc)
+                    store.save_error(row.provider, row.provider_id, error, row.rechecks)
+                    return "unchecked"
                 await services.reporter.report(row.provider, email, verdict)
             else:
-                await scanner.scan_message(row.provider_id, rechecks=row.rechecks)
+                # Starts the count of automatic rechecks again, because the user asked for this one
+                scanned = await scanner.scan_message(row.provider_id)
+                if scanned.error:
+                    return "unchecked"
         except MessageGone:
             return "gone"
         except AuthRequired:
@@ -330,9 +365,10 @@ def create_app(services: Services) -> FastAPI:
             return fail("That doesn't look like an email (.eml) file.")
         analyzers = offline_analyzers() if offline else services.upload_analyzers
         verdict = await analyze_email(email, services.settings, analyzers)
-        row = store.save_result("upload", email, verdict)
+        # A local check leaves out the online ones, so it can't clear an earlier warning
+        row = store.save_result("upload", email, verdict, incomplete=offline)
         if report and services.reporter:
-            await services.reporter.report("upload", email, verdict)
+            await services.reporter.report("upload", email, row.verdict())
         return RedirectResponse(f"/emails/{row.id}", status_code=303)
 
     def _report_file(report_id: int, pdf: bool) -> Path:

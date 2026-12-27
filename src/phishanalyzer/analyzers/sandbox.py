@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from phishanalyzer.analyzers.attachments import sniff
 from phishanalyzer.config import SandboxUpload, Settings
 from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.hybrid_analysis import HybridAnalysisClient
 from phishanalyzer.intel.virustotal import VirusTotalClient
 from phishanalyzer.models import Attachment, Email, Finding, Severity
+from phishanalyzer.parsing.filetype import WEB_PAGES, risky_ending, sniff
 from phishanalyzer.storage import JobStatus, SandboxJob, Store
 
 MAX_ATTACHMENTS_PER_EMAIL = 5
@@ -37,10 +37,14 @@ class _Named(Protocol):
 def worth_sandboxing(att: Attachment) -> bool:
     if att.size <= 0:
         return False
-    extension = (
-        (att.filename or "").rsplit(".", 1)[-1].lower() if "." in (att.filename or "") else ""
-    )
-    return sniff(att.data) not in _SKIP_KINDS and extension not in _SKIP_EXTENSIONS
+    kind = sniff(att.data)
+    if not att.filename:
+        # a part with no name can be a piece of the message, so only send what is clearly a file
+        page = att.content_type in WEB_PAGES or att.content_type == "image/svg+xml"
+        risky = not page and risky_ending(att.content_type) is not None
+        return risky or (kind is not None and kind not in _SKIP_KINDS)
+    extension = att.filename.rsplit(".", 1)[-1].lower() if "." in att.filename else ""
+    return kind not in _SKIP_KINDS and extension not in _SKIP_EXTENSIONS
 
 
 def name_of(att: _Named, sha256: str) -> str:

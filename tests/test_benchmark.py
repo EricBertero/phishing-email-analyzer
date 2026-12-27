@@ -6,23 +6,28 @@
   or a normal email gets flagged.
 """
 
-from tests.benchmark.runner import load_known, run_benchmark, summary
+import pytest
+
+from tests.benchmark.runner import load_cases, load_known, run_benchmark, summary
 
 
-def test_detection_did_not_get_worse(capsys):
-    results = run_benchmark()
+# once without knowing who usually writes, and once where every sender is a stranger
+@pytest.mark.parametrize("strangers", [False, True])
+def test_detection_did_not_get_worse(capsys, strangers):
+    results = run_benchmark(strangers)
     # print the rates in the CI log, also when the test passes
     with capsys.disabled():
-        print("\n" + summary(results))
+        print("\nEvery sender is new:" if strangers else "\nSenders not compared:")
+        print(summary(results))
     # list the mistakes made this time
     missed = {r.case["id"] for r in results if not r.correct and r.case["label"] == "phishing"}
     alarms = {r.case["id"] for r in results if not r.correct and r.case["label"] == "normal"}
-    known = load_known()
+    known = load_known()["strangers" if strangers else "normal"]
     # the lists must match exactly, so a fixed mistake has to be taken off the list too
     assert missed == set(known["missed_attacks"])
     assert alarms == set(known["false_alarms"])
 
 
 def test_every_email_has_its_own_id():
-    ids = [r.case["id"] for r in run_benchmark()]
+    ids = [case["id"] for case in load_cases()]
     assert len(ids) == len(set(ids))

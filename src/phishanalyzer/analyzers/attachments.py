@@ -10,6 +10,7 @@ import zipfile
 from pathlib import PurePosixPath
 
 from phishanalyzer.models import Attachment, Email, Finding, Severity
+from phishanalyzer.parsing.filetype import PROGRAMS, risky_ending, sniff
 
 # Executable or script formats that run code when opened on Windows/macOS.
 DANGEROUS_EXTENSIONS = {
@@ -23,20 +24,6 @@ MACRO_EXTENSIONS = {"docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "pps
 DECOY_EXTENSIONS = {"pdf", "doc", "docx", "xls", "xlsx", "jpg", "jpeg", "png", "txt", "zip"}
 OTHER_ARCHIVES = {"rar", "7z", "gz", "tgz", "bz2", "xz", "cab", "arj", "ace", "lzh", "tar"}
 
-# Magic numbers -> file kind.
-_MAGIC = (
-    (b"MZ", "pe"),
-    (b"\x7fELF", "elf"),
-    (b"%PDF", "pdf"),
-    (b"PK\x03\x04", "zip"),
-    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "ole"),
-    (b"Rar!\x1a\x07", "rar"),
-    (b"7z\xbc\xaf\x27\x1c", "7z"),
-    (b"\x1f\x8b", "gzip"),
-    (b"\x89PNG", "png"),
-    (b"\xff\xd8\xff", "jpeg"),
-    (b"GIF8", "gif"),
-)
 # Kinds each extension may legitimately contain.
 _EXPECTED_KINDS = {
     "pdf": {"pdf"},
@@ -47,10 +34,6 @@ _EXPECTED_KINDS = {
 }  # fmt: skip
 
 _MAX_ZIP_ENTRIES = 1000
-
-
-def sniff(data: bytes) -> str | None:
-    return next((kind for magic, kind in _MAGIC if data.startswith(magic)), None)
 
 
 def _extensions(filename: str) -> list[str]:
@@ -83,7 +66,11 @@ class AttachmentAnalyzer:
     def _check(self, att: Attachment) -> list[Finding]:
         name = att.filename or "(unnamed)"
         exts = _extensions(att.filename or "")
-        final = exts[-1] if exts else ""
+        # without an ending in the name, the declared type decides how a computer opens it
+        # A number isn't an ending, like in "Invoice no.4471".
+        final = (
+            exts[-1] if exts and not exts[-1].isdigit() else risky_ending(att.content_type) or ""
+        )
         kind = sniff(att.data)
         evidence = {"filename": name, "sha256": att.sha256, "detected_type": kind}
         findings: list[Finding] = []
@@ -99,7 +86,7 @@ class AttachmentAnalyzer:
                 )
             )
 
-        if final in DANGEROUS_EXTENSIONS or kind in ("pe", "elf"):
+        if final in DANGEROUS_EXTENSIONS or kind in PROGRAMS:
             add(
                 "attachments.dangerous_type",
                 40,

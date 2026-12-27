@@ -132,7 +132,7 @@ def test_unparseable_message_is_recorded_not_blocking(scanner, gmail, store, mon
     result = poll(scanner)
     assert result.cursor_advanced
     [row] = store.recent()
-    assert row.error and "cannot parse" in row.error and row.level is None
+    assert row.error.startswith("ValueError") and row.level is None
 
 
 def test_run_forever_stops(scanner, gmail):

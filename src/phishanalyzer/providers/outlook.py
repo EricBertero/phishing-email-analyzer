@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -21,7 +20,6 @@ import requests
 from msal_extensions import (
     CrossPlatLock,
     FilePersistence,
-    FilePersistenceWithDataProtection,
     LockError,
     PersistedTokenCache,
 )
@@ -35,7 +33,9 @@ from phishanalyzer.providers.base import (
     MessageGone,
     ProviderError,
     mailbox_key,
+    verdict_label,
 )
+from phishanalyzer.providers.token_file import private_file
 
 log = logging.getLogger(__name__)
 
@@ -62,10 +62,7 @@ NO_CLIENT_ID = (
 
 def build_app(client_id: str, token_path: Path) -> msal.PublicClientApplication:
     """Microsoft's sign-in helper, with the saved sign-in loaded from disk."""
-    token_path.parent.mkdir(parents=True, exist_ok=True)
-    # On Windows the file is encrypted for the signed-in user. Elsewhere only the owner can read it.
-    kind = FilePersistenceWithDataProtection if sys.platform == "win32" else FilePersistence
-    store = kind(str(token_path))
+    store = private_file(token_path)
     if _is_damaged(store):
         # Maybe another `phish` was saving it just now. Wait for its lock, then look again.
         try:
@@ -307,16 +304,16 @@ class OutlookProvider:
         ).content
 
     # --- changing -------------------------------------------------------------------------
-    def label_name(self, level: Level) -> str:
-        return f"{self._label_prefix}/{level.value.title()}"
+    def label_name(self, level: Level | None) -> str:
+        return verdict_label(self._label_prefix, level)
 
-    def apply_level(self, message_id: str, level: Level, quarantine: bool = False) -> None:
+    def apply_level(self, message_id: str, level: Level | None, quarantine: bool = False) -> None:
         url = self._message_url(message_id)
         message = self._json(
             "GET", url, params={"$select": "categories,parentFolderId"}, gone=MessageGone
         )
         # Take off an older verdict but keep the user's own categories
-        ours = {self.label_name(lvl).lower() for lvl in Level}
+        ours = {self.label_name(lvl).lower() for lvl in (*Level, None)}
         old = message.get("categories") or []
         new = [c for c in old if c.lower() not in ours] + [self.label_name(level)]
         if new != old:

@@ -11,11 +11,24 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, Column, UniqueConstraint, event, func, inspect, or_, text, update
+from sqlalchemy import (
+    JSON,
+    Column,
+    UniqueConstraint,
+    and_,
+    delete,
+    event,
+    func,
+    inspect,
+    or_,
+    text,
+    update,
+)
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
-from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.domains import is_webmail, sender_domain
+from phishanalyzer.models import Email, Finding, Level, Verdict
 
 
 def utcnow() -> datetime:
@@ -27,7 +40,10 @@ def _to_utc(value: datetime | None) -> datetime | None:
         return None
     if value.tzinfo is None:  # e.g. "Date: ... -0000" means "UTC, origin unknown"
         return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # the sender wrote a date like the end of year 9999
+        return None
 
 
 class ScannedEmail(SQLModel, table=True):
@@ -52,6 +68,34 @@ class ScannedEmail(SQLModel, table=True):
     error: str | None = None
     # Times a partial verdict (some intel lookups unavailable) has been re-analysed.
     rechecks: int = 0
+
+    def verdict(self) -> Verdict:
+        """The saved verdict. Only for emails that could be checked."""
+        return Verdict(
+            score=self.score or 0,
+            level=Level(self.level),
+            findings=[Finding.model_validate(f) for f in self.findings],
+            partial=self.partial,
+        )
+
+
+class Sighting(SQLModel, table=True):
+    """Who sent an email and when it was first seen. Used to tell strangers from known senders.
+
+    `first_seen` never changes, so checking an email again later gives the same answer.
+    """
+
+    __tablename__ = "sender_sightings"
+
+    provider: str = Field(primary_key=True)
+    provider_id: str = Field(primary_key=True)
+    address: str = Field(index=True)
+    # The company domain, or empty when a match on the domain would prove nothing: free
+    # webmail, or mail that didn't pass DMARC and could be forged
+    domain: str = Field(default="", index=True)
+    first_seen: datetime = Field(index=True)
+    # False when the email looked bad, so a scammer doesn't become a known sender
+    fine: bool = False
 
 
 class PollState(SQLModel, table=True):
@@ -138,6 +182,10 @@ class IntelCacheEntry(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
 
 
+# How long to wait when another program is writing to the database
+BUSY_TIMEOUT_MS = 15_000
+
+
 class SqlIntelCache:
     """Persistent cache for threat-intel lookups, so restarts don't burn API quota."""
 
@@ -167,7 +215,8 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute("PRAGMA busy_timeout=15000")
+    cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    cursor.execute("PRAGMA secure_delete=ON")  # overwrite deleted rows with zeros
     cursor.close()
 
 
@@ -195,6 +244,24 @@ def _add_missing_columns(engine) -> None:
                 )
 
 
+def _sighting(row: ScannedEmail) -> Sighting | None:
+    """The sender history entry for one scanned email, or None without a usable address."""
+    domain = sender_domain(row.from_addr)
+    if not domain or row.level is None or not row.provider_id:
+        return None
+    signals = {f.get("signal") for f in row.findings}
+    proven = "auth.dmarc_pass" in signals and not is_webmail(row.from_addr)
+    return Sighting(
+        provider=row.provider,
+        provider_id=row.provider_id,
+        address=row.from_addr.lower(),
+        domain=domain if proven else "",
+        first_seen=row.scanned_at,
+        # a forged email must not make the real sender's name trusted
+        fine=Level(row.level).rank <= Level.LOW.rank and "auth.dmarc_fail" not in signals,
+    )
+
+
 class Store:
     def __init__(self, db_path: Path | str):
         if str(db_path) == ":memory:":
@@ -211,8 +278,11 @@ class Store:
                 f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
+        upgrade = not inspect(self.engine).has_table(Sighting.__tablename__)
         SQLModel.metadata.create_all(self.engine)
         _add_missing_columns(self.engine)
+        if upgrade:
+            self._fill_sightings()
 
     def claim_unowned(self, name: str, mailbox: str) -> None:
         """Give rows saved under a bare provider name ("gmail") to one mailbox.
@@ -220,7 +290,7 @@ class Store:
         Older versions stored them that way. A row the mailbox already has is left alone.
         """
         with self.engine.begin() as conn:
-            for table in (ScannedEmail, SandboxJob, Report, PollState):
+            for table in (ScannedEmail, SandboxJob, Report, PollState, Sighting):
                 rows = table.__table__
                 conn.execute(
                     update(rows)
@@ -228,6 +298,30 @@ class Store:
                     .where(rows.c.provider == name)
                     .values(provider=mailbox)
                 )
+
+    def delete_before(self, before: datetime) -> int:
+        """Delete what was saved before this time. Returns how many emails were deleted."""
+        with self.engine.begin() as conn:
+            # Lookup answers say which sites and servers showed up in the user's mail
+            conn.execute(delete(IntelCacheEntry).where(IntelCacheEntry.expires_at < utcnow()))
+            conn.execute(delete(SandboxJob).where(SandboxJob.created_at < before))
+            conn.execute(delete(Report).where(Report.updated_at < before))
+            return conn.execute(
+                delete(ScannedEmail).where(ScannedEmail.scanned_at < before)
+            ).rowcount
+
+    def delete_all(self) -> bool:
+        """Empty every table, and clean the file so nothing can be recovered from it.
+
+        False means another program was reading, so old text can still be in the -wal file.
+        """
+        with self.engine.begin() as conn:
+            for table in SQLModel.metadata.sorted_tables:
+                conn.execute(delete(table))
+        with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text("VACUUM"))
+            busy = conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)")).scalar()
+        return not busy
 
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)
@@ -251,8 +345,23 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first() is not None
 
     def save_result(
-        self, provider: str, email: Email, verdict: Verdict, rechecks: int = 0
+        self,
+        provider: str,
+        email: Email,
+        verdict: Verdict,
+        rechecks: int = 0,
+        incomplete: bool = False,
     ) -> ScannedEmail:
+        """Save a verdict and return what is stored now.
+
+        An incomplete check never makes an email look safer: when a service is down, a lower
+        score can just mean that the bad news is missing. Then the earlier verdict stays.
+        `incomplete` says that checks were left out on purpose.
+        """
+        if verdict.partial or incomplete:
+            kept = self._keep_worse(provider, email, verdict, rechecks)
+            if kept:
+                return kept
         row = ScannedEmail(
             provider=provider,
             provider_id=email.provider_id or "",
@@ -268,10 +377,51 @@ class Store:
             findings=[f.model_dump(mode="json") for f in verdict.findings],
             rechecks=rechecks,
         )
-        return self._upsert(row)
+        saved = self._upsert(row)
+        self._remember_sender(saved)
+        return saved
 
-    def save_error(self, provider: str, provider_id: str, error: str) -> ScannedEmail:
-        return self._upsert(ScannedEmail(provider=provider, provider_id=provider_id, error=error))
+    def _keep_worse(
+        self, provider: str, email: Email, new: Verdict, rechecks: int
+    ) -> ScannedEmail | None:
+        """Keep the saved verdict if it's worse than the new one. None if it isn't."""
+        with Session(self.engine) as s:
+            row = s.exec(self._by_id(provider, email.provider_id or "")).first()
+            if row is None or row.level is None:
+                return None
+            if (Level(row.level).rank, row.score or 0) <= (new.level.rank, new.score):
+                return None
+            # Marked partial, so the missing checks are tried again later
+            row.partial = row.partial or new.partial
+            row.rechecks, row.scanned_at, row.error = rechecks, utcnow(), None
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return row
+
+    def save_error(
+        self,
+        provider: str,
+        provider_id: str,
+        error: str,
+        rechecks: int = 0,
+        email: Email | None = None,
+    ) -> ScannedEmail:
+        """Record that a message couldn't be checked. An earlier verdict is kept, as partial."""
+        with Session(self.engine) as s:
+            row = s.exec(self._by_id(provider, provider_id)).first()
+            if row is None:
+                row = ScannedEmail(provider=provider, provider_id=provider_id)
+                if email:  # it was readable, so show which email this is
+                    row.subject, row.message_id = email.subject, email.message_id
+                    row.from_addr, row.from_display = email.from_addr, email.from_display
+                    row.sent_at = _to_utc(email.date)
+            row.error, row.rechecks, row.scanned_at = error, rechecks, utcnow()
+            row.partial = row.level is not None
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return row
 
     def mark_labeled(self, row_id: int) -> None:
         with Session(self.engine) as s:
@@ -282,10 +432,16 @@ class Store:
                 s.commit()
 
     def stop_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 1_000)
+
+    def reset_rechecks(self, row_id: int | None) -> None:
+        self._set_rechecks(row_id, 0)
+
+    def _set_rechecks(self, row_id: int | None, count: int) -> None:
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.rechecks = 1_000
+                row.rechecks = count
                 s.add(row)
                 s.commit()
 
@@ -295,7 +451,8 @@ class Store:
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
                 .where(ScannedEmail.labeled == False)  # noqa: E712 (SQL expression)
-                .where(ScannedEmail.level != None)  # noqa: E711
+                # Emails that couldn't be checked get a label too
+                .where(or_(ScannedEmail.level != None, ScannedEmail.error != None))  # noqa: E711
                 .order_by(ScannedEmail.id)
                 .limit(limit)
             )
@@ -305,19 +462,33 @@ class Store:
         self,
         provider: str,
         max_rechecks: int = 3,
+        max_error_retries: int = 6,
         min_age: timedelta = timedelta(minutes=10),
         max_age: timedelta = timedelta(days=2),
         limit: int = 20,
     ) -> list[ScannedEmail]:
-        """Partial verdicts old enough to retry the lookups that were unavailable."""
+        """Partial verdicts, and emails that couldn't be checked, old enough to try again."""
         now = utcnow()
+        partial = and_(
+            ScannedEmail.partial == True,  # noqa: E712 (SQL expression)
+            ScannedEmail.rechecks < max_rechecks,
+            ScannedEmail.scanned_at <= now - min_age,
+        )
+        # Wait twice as long after every try: 10 minutes, 20, 40 and so on, about 10 hours in all
+        failed = [
+            and_(
+                ScannedEmail.level == None,  # noqa: E711
+                ScannedEmail.error != None,  # noqa: E711
+                ScannedEmail.rechecks == n,
+                ScannedEmail.scanned_at <= now - min_age * 2**n,
+            )
+            for n in range(max_error_retries)
+        ]
         with Session(self.engine) as s:
             query = (
                 select(ScannedEmail)
                 .where(ScannedEmail.provider == provider)
-                .where(ScannedEmail.partial == True)  # noqa: E712 (SQL expression)
-                .where(ScannedEmail.rechecks < max_rechecks)
-                .where(ScannedEmail.scanned_at <= now - min_age)
+                .where(or_(partial, *failed))
                 .where(ScannedEmail.scanned_at >= now - max_age)
                 .order_by(ScannedEmail.id)
                 .limit(limit)
@@ -327,6 +498,64 @@ class Store:
     def get_row(self, provider: str, provider_id: str) -> ScannedEmail | None:
         with Session(self.engine) as s:
             return s.exec(self._by_id(provider, provider_id)).first()
+
+    # --- sender history ------------------------------------------------------------------
+    def _fill_sightings(self) -> None:
+        """Fill the sender history once from emails scanned before it existed."""
+        with Session(self.engine) as s:
+            for row in s.exec(select(ScannedEmail).where(ScannedEmail.level != None)):  # noqa: E711
+                if sighting := _sighting(row):
+                    s.add(sighting)
+            s.commit()
+
+    def _remember_sender(self, row: ScannedEmail) -> None:
+        """Note who sent this email. A second check updates the verdict but not the date."""
+        new = _sighting(row)
+        if new is None:
+            return
+        with Session(self.engine) as s:
+            old = s.get(Sighting, (row.provider, row.provider_id))
+            if old:
+                old.domain, old.fine = new.domain, new.fine
+            s.add(old or new)
+            s.commit()
+
+    def has_history(self, provider: str, min_emails: int, min_days: int) -> bool:
+        """True when this mailbox was watched long enough to know who normally writes."""
+        old = utcnow() - timedelta(days=min_days)
+        dates = (
+            select(Sighting.first_seen)
+            .where(Sighting.provider == provider)
+            .order_by(Sighting.first_seen)
+        )
+        with Session(self.engine) as s:
+            first = s.exec(dates.limit(1)).first()
+            enough = s.exec(dates.offset(min_emails - 1).limit(1)).first()
+        return first is not None and enough is not None and _to_utc(first) <= old
+
+    def knows_sender(self, provider: str, address: str, provider_id: str | None = None) -> bool:
+        """True when this address or its company sent an earlier email that looked fine.
+
+        Only emails from at least a day before this one count, because a scammer can send a
+        harmless email first and the real one right after.
+        """
+        address = address.lower()
+        same = Sighting.address == address
+        if not is_webmail(address):
+            same = or_(same, Sighting.domain == sender_domain(address))
+        with Session(self.engine) as s:
+            # when this email is checked again, compare with the day it first came in
+            this = s.get(Sighting, (provider, provider_id or ""))
+            arrived = _to_utc(this.first_seen) if this else utcnow()
+            query = (
+                select(Sighting.provider_id)
+                .where(Sighting.provider == provider)
+                .where(Sighting.fine == True)  # noqa: E712 (SQL expression)
+                .where(Sighting.first_seen <= arrived - timedelta(days=1))
+                .where(same)
+                .limit(1)
+            )
+            return s.exec(query).first() is not None
 
     # --- sandbox jobs --------------------------------------------------------------------
     def enqueue_job(
@@ -467,7 +696,7 @@ class Store:
         level: Level | None = None,
         query: str | None = None,
         offset: int = 0,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> tuple[list[ScannedEmail], int]:
         """Newest first, filtered by level and a substring of subject/sender. (rows, total)"""
         conditions = []
