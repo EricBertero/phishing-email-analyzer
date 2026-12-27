@@ -608,7 +608,7 @@ def test_listed_site_on_dynamic_names_and_app_hosts_is_flagged(host):
 
 
 def test_app_links_of_real_companies_are_still_skipped():
-    # the list has ChowNow and HSN on app.link by mistake, so that host stays out
+    # listed names on app.link such as chownow and hsn look like real companies, so it stays out
     lists = {"second": "shop.app.link", "popular": "https://food.app.link,1000\n"}
     assert second("https://shop.app.link/x", **lists) == []
 

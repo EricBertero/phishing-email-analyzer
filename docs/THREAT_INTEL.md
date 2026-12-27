@@ -27,7 +27,7 @@ Measured on 2026-12-27 against 100,000 popular sites: 40 matched before the filt
 such as `getpocket.com` and `angelfire.com`. Those 26 get 25 points, which is Low by itself.
 The filter drops about 2,500 of the 393,281 domains. Listed names on 62 free hosts, such as
 `paypal-login.weebly.com`, are kept because each one belongs to a single customer.
-`app.link` stays out, because the list has real companies on it by mistake.
+`app.link` stays out, because some listed names on it look like real companies.
 The three new files add about 170 MB of memory while the app runs.
 
 Senders aren't compared with this list. Many entries are small companies whose website was hacked,
