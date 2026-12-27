@@ -150,6 +150,10 @@ def scan_eml(
         console.print(table)
 
 
+# `phish run` ends with this code when the mailbox stops accepting the saved sign-in
+SIGN_IN_AGAIN = 3
+
+
 def _setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
@@ -333,7 +337,7 @@ def run(
         asyncio.run(main())
     except AuthRequired as exc:
         typer.secho(str(exc), fg="red", err=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(SIGN_IN_AGAIN) from exc
     except KeyboardInterrupt:
         log.info("Stopped")
 

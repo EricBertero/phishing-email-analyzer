@@ -13,7 +13,9 @@ import portalocker
 import pytest
 
 from phishanalyzer import desktop
+from phishanalyzer.cli import SIGN_IN_AGAIN
 from phishanalyzer.config import Secrets, load_settings
+from phishanalyzer.providers import AuthRequired
 
 
 @pytest.fixture
@@ -33,6 +35,13 @@ def opened(monkeypatch):
     monkeypatch.setattr(desktop.webbrowser, "open", pages.append)
     monkeypatch.setattr(desktop, "is_up", lambda url: True)
     return pages
+
+
+class RunNow:
+    """Stands in for a thread, but does the work when it's started."""
+
+    def __init__(self, target, args=(), daemon=None):
+        self.start = lambda: target(*args)
 
 
 def test_every_windows_user_has_their_own_folder(monkeypatch, tmp_path):
@@ -145,3 +154,42 @@ def test_all_parts_are_there(tmp_path):
     folder = os.getcwd()
     assert desktop.main(["--check"]) == 0
     assert os.getcwd() == folder
+
+
+def test_expired_sign_in_is_announced_and_can_be_renewed(home, opened, monkeypatch):
+    """Google and Microsoft end a sign-in now and then. The app must not just stop."""
+    codes, shown = [SIGN_IN_AGAIN, 0], []
+    monkeypatch.setattr(desktop, "RESTART_SECONDS", 0)
+    monkeypatch.setattr(desktop, "run_cli", lambda arguments: codes.pop(0))
+    monkeypatch.setattr(desktop, "show_error", shown.append)
+    # run the message right away instead of next to the app
+    monkeypatch.setattr(desktop.threading, "Thread", RunNow)
+    assert desktop.main(["--background"]) == 0
+    assert codes == [] and "aren't being checked" in shown[0]
+    assert opened[0].endswith("/setup")
+
+
+def test_no_endless_restarts(home, monkeypatch):
+    codes, shown = [SIGN_IN_AGAIN, 0], []
+    monkeypatch.setattr(desktop, "run_cli", lambda arguments: codes.pop(0))
+    monkeypatch.setattr(desktop, "show_error", shown.append)
+    assert desktop.main(["--background"]) == SIGN_IN_AGAIN
+    assert codes == [0] and len(shown) == 1
+
+
+def test_run_says_when_the_sign_in_ended(home, monkeypatch):
+    class Mailbox:
+        name = "gmail"
+
+        def __getattr__(self, name):
+            def answer(*args):
+                if name == "mailbox":
+                    return "gmail:me@example.com"
+                raise AuthRequired("signed out")
+
+            return answer
+
+    home.mkdir()
+    monkeypatch.chdir(home)
+    monkeypatch.setattr("phishanalyzer.cli.connect", lambda settings, **kwargs: Mailbox())
+    assert desktop.run_cli(["run", "--no-dashboard"]) == SIGN_IN_AGAIN

@@ -35,6 +35,8 @@ DEMO_PORTS = range(8020, 8040)
 # How long to wait for the dashboard before giving up on opening it. It's this long because the
 # dashboard starts after the mailbox answers, and the internet can be slow right after startup.
 START_SECONDS = 600
+# Don't start again by itself if the last run was shorter than this
+RESTART_SECONDS = 30
 
 log = logging.getLogger("phishanalyzer")
 
@@ -193,6 +195,29 @@ def run_cli(arguments: list[str]) -> int:
     return result if isinstance(result, int) else 0
 
 
+def ask_to_sign_in(url: str) -> None:
+    """Say that checking has stopped. Nobody would notice otherwise, and scams would get in."""
+    show_error(
+        f"{APP_NAME} can't open your mailbox any more, so new emails aren't being checked. "
+        "Press OK to sign in again."
+    )
+    open_when_ready(url)
+
+
+def run_until_done(command: list[str], url: str) -> int:
+    """Run the app, and start it again when the user has to sign in again."""
+    from phishanalyzer.cli import SIGN_IN_AGAIN
+
+    while True:
+        start = time.monotonic()
+        code = run_cli(command)
+        # Stop if it only ran for a moment, or this could go on forever
+        if code != SIGN_IN_AGAIN or time.monotonic() - start < RESTART_SECONDS:
+            return code
+        # The new start shows the page to connect the mailbox
+        threading.Thread(target=ask_to_sign_in, args=(url + "setup",), daemon=True).start()
+
+
 def self_check() -> None:
     """Use every part once, so a file missing from the installed app is noticed.
 
@@ -275,7 +300,7 @@ def _start(options: argparse.Namespace, folder: Path) -> int:
         if not options.background:
             threading.Thread(target=open_when_ready, args=(url,), daemon=True).start()
         command = ["serve", "--demo", "--port", str(port)] if options.demo else ["run"]
-        code = run_cli(command)
+        code = run_until_done(command, url)
         if code:
             show_error(f"{APP_NAME} stopped. The reason is at the end of {folder / 'app.log'}")
         return code
