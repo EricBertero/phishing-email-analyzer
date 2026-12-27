@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import re
+from urllib.parse import unquote
 
-from phishanalyzer.analyzers.headers import tricky_letters
+from phishanalyzer.analyzers.headers import SUSPICIOUS_TLDS, tricky_letters
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
@@ -21,13 +24,24 @@ SHORTENERS = {
 }  # fmt: skip
 
 # Free hosting that phishers use to put a landing page on a reputable domain.
-# Matched against the full hostname (suffix match).
+# Matched against the full hostname (suffix match). The ones with the most names in the lists of
+# CERT Polska and Phishing.Database on 2026-12-27.
 ABUSED_HOSTING = (
-    "storage.googleapis.com", "firebasestorage.googleapis.com", "web.app", "firebaseapp.com",
-    "blob.core.windows.net", "r2.dev", "pages.dev", "workers.dev", "webflow.io", "weebly.com",
-    "wixsite.com", "glitch.me", "netlify.app", "vercel.app", "github.io", "ipfs.io",
-    "dweb.link", "ipfs.dweb.link", "sites.google.com", "forms.gle", "000webhostapp.com",
-    "square.site", "godaddysites.com", "blogspot.com", "herokuapp.com", "repl.co",
+    "000webhostapp.com", "22web.org", "42web.io", "appspot.com", "atwebpages.com",
+    "azurewebsites.net", "beget.tech", "blob.core.windows.net", "blogspot.com", "brizy.site",
+    "cf-ipfs.com", "codeanyapp.com", "cprapid.com", "crabdance.com", "csb.app", "ddns.net",
+    "duckdns.org", "dweb.link", "eu.cc", "filesusr.com", "firebaseapp.com",
+    "firebasestorage.googleapis.com", "fleek.co", "forms.gle", "framer.app", "gitbook.io",
+    "github.io", "glitch.me", "godaddysites.com", "graph.org", "herokuapp.com", "hopto.org",
+    "ic0.app", "infura-ipfs.io", "ipfs.dweb.link", "ipfs.io", "lovable.app", "mooo.com",
+    "mystrikingly.com", "myvnc.com", "netlify.app", "nftstorage.link", "ngrok-free.app",
+    "ngrok.io", "ocry.com", "ondigitalocean.app", "pages.dev", "pantheonsite.io", "r2.dev",
+    "repl.co", "replit.app", "replit.dev", "run.place", "selcdn.ru", "servehttp.com",
+    "serveirc.com", "sites.google.com", "square.site", "storage.googleapis.com", "surge.sh",
+    "swtest.ru", "sytes.net", "telegra.ph", "temporary.link", "trycloudflare.com",
+    "typedream.app", "ubpages.com", "umbler.net", "usrfiles.com", "vercel.app", "w3s.link",
+    "web.app", "webcindario.com", "webflow.io", "webwave.dev", "weebly.com", "weeblysite.com",
+    "wixsite.com", "workers.dev", "xsph.ru", "yolasite.com", "zya.me",
 )  # fmt: skip
 
 # Anchor text that itself looks like a link or domain, e.g. "www.paypal.com".
@@ -37,12 +51,30 @@ _URLISH_TEXT = re.compile(
 
 
 def on_abused_hosting(host: str) -> bool:
+    # Google's blogs exist with the ending of many countries, like blogspot.hr
+    if re.search(r"\.blogspot(?:\.[a-z]{2,3}){1,2}$", host):
+        return True
     return any(host == h or host.endswith("." + h) for h in ABUSED_HOSTING)
 
 
 def _has_user_part(url: str) -> bool:
     # https://paypal.com@evil.example opens evil.example
     return "@" in split_url(url)[0]
+
+
+def _address_after(url: str) -> set[str]:
+    """What stands after the # of a link when that's all there is, as it is and out of base64."""
+    # long enough for any address, and a giant link stays fast
+    after = unquote(unquote(url.partition("#")[2][:2_000])).strip("/")
+    found = {after.lower()}
+    # #/login/bWVAY29t and #bWVAY29t. An address that isn't packed only counts on its own,
+    # because invitations have it further back
+    for packed in {after, after.rpartition("/")[2]}:
+        packed = packed.replace("-", "+").replace("_", "/").rstrip("=")
+        with contextlib.suppress(ValueError):
+            plain = base64.b64decode(packed + "=" * (-len(packed) % 4), validate=True)
+            found.add(plain.decode("utf-8", errors="replace").strip().lower())
+    return found
 
 
 class UrlAnalyzer:
@@ -58,6 +90,7 @@ class UrlAnalyzer:
         findings: list[Finding] = []
         findings += self._mismatched_text(links, sender_orgs)
         findings += self._host_checks(links)
+        findings += self._knows_reader(email, links, sender_orgs)
         if email.links_skipped:
             # the one that matters could be among the rest, so don't call the email fine
             findings.append(
@@ -97,8 +130,36 @@ class UrlAnalyzer:
             )
         ]
 
+    @staticmethod
+    def _knows_reader(email: Email, links: list[Url], sender_orgs: set) -> list[Finding]:
+        """A link that ends in #you@company.example, so a fake login page can fill in your name.
+
+        Only the part after the #. Newsletters often put the address after the ?.
+        """
+        readers = {a for a in email.to if "@" in a}
+        if delivered := domain_of_address(email.header("Delivered-To")):
+            name = str(email.header("Delivered-To")).rpartition("@")[0].strip(" <").lower()
+            readers.add(f"{name}@{delivered}")
+        for link in links:
+            host = hostname_of_url(link.url) or ""
+            if registrable_domain(host) in sender_orgs:
+                continue
+            if _address_after(link.url) & readers:
+                return [
+                    Finding(
+                        signal="urls.knows_reader",
+                        points=20,
+                        severity=Severity.MEDIUM,
+                        message="A link already has your email address at the end. Fake login "
+                        "pages use that to look real.",
+                        evidence={"host": host},
+                    )
+                ]
+        return []
+
     def _host_checks(self, links: list[Url]) -> list[Finding]:
         ip_links, short, hosted, puny, userinfo = [], set(), set(), set(), []
+        endings = set()
         for link in links:
             host = hostname_of_url(link.url) or ""
             if is_ip(host):
@@ -107,6 +168,8 @@ class UrlAnalyzer:
                 short.add(host)
             if on_abused_hosting(host):
                 hosted.add(host)
+            if host.rpartition(".")[2] in SUSPICIOUS_TLDS:
+                endings.add(host)
             if tricky_letters(host):
                 puny.add(host)
             if _has_user_part(link.url):
@@ -143,6 +206,17 @@ class UrlAnalyzer:
                     severity=Severity.LOW,
                     message=f"Links are hidden behind URL shorteners ({', '.join(sorted(short))}).",
                     evidence={"hosts": sorted(short)},
+                )
+            )
+        if endings:
+            findings.append(
+                Finding(
+                    signal="urls.suspicious_tld",
+                    points=5,
+                    severity=Severity.LOW,
+                    message="A link goes to a site with an ending that scammers often use "
+                    f"({', '.join(sorted(endings)[:3])}).",
+                    evidence={"hosts": sorted(endings)[:5]},
                 )
             )
         if puny:
