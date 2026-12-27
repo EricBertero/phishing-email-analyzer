@@ -1,0 +1,216 @@
+"""Code Created by: Eric Bertero
+
+[2026-12-27]
+* test_explain.py
+* Checks the plain words on the email page: right verdict, right advice, no unsafe text.
+"""
+
+import asyncio
+
+import pytest
+from conftest import build_eml
+
+from phishanalyzer.models import Level
+from phishanalyzer.parsing import parse_message
+from phishanalyzer.pipeline import analyze_email
+from phishanalyzer.storage import ScannedEmail, Store
+from phishanalyzer.web.explain import MAX_VALUE, clean, explain
+
+
+def finding(signal, points=20, message="Raw text", **extra):
+    # One finding the way the database stores it
+    return {"signal": signal, "points": points, "message": message, "evidence": {}, **extra}
+
+
+def row(level, *findings, **fields):
+    # One scanned email that was never saved
+    defaults = {"from_addr": "billing@shop.example", "from_display": "Accounts"}
+    return ScannedEmail(
+        provider="t",
+        provider_id="1",
+        level=level,
+        score=50,
+        findings=list(findings),
+        **{**defaults, **fields},
+    )
+
+
+@pytest.mark.parametrize(
+    ("level", "kind"),
+    [
+        (Level.CLEAN, "fine"),
+        (Level.LOW, "fine"),
+        (Level.SUSPICIOUS, "careful"),
+        (Level.HIGH, "danger"),
+        (Level.CRITICAL, "danger"),
+    ],
+)
+def test_five_levels_become_three_verdicts(level, kind):
+    assert explain(row(level, finding("headers.dynamic_ip", 10))).kind == kind
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_low_score_with_a_serious_finding_is_not_fine(partial):
+    # A program in a zip scores low if the rest of the email is normal
+    hidden = finding("attachments.archive_dangerous", 35, evidence={"filename": "Invoice.zip"})
+    x = explain(row(Level.LOW, hidden, partial=partial))
+    assert x.kind == "careful" and x.evidence[0].value == "Invoice.zip"
+    # Never tell someone to open a program, even after asking the sender
+    assert x.title == "Don't open the attachment"
+    assert "Don't open the program" in x.steps[2]
+
+
+def test_unfinished_or_failed_checks_never_look_fine():
+    assert explain(row(Level.CLEAN, partial=True)).kind == "unchecked"
+    assert explain(row(Level.LOW, partial=True)).kind == "unchecked"
+    assert explain(row(None, error="boom")).kind == "unchecked"
+    # A bad verdict stays bad, even if some checks didn't finish
+    assert explain(row(Level.HIGH, finding("auth.dmarc_fail"), partial=True)).kind == "danger"
+
+
+@pytest.mark.parametrize(
+    ("signals", "title"),
+    [
+        (["attachments.macro"], "Don't open the attachment"),
+        (["urls.ip_address"], "Don't click the links"),
+        (["attachments.macro", "urls.ip_address"], "Don't open or click anything"),
+        (["content.payment_lure"], "Don't pay anything"),
+        (["auth.dmarc_fail"], "Don't reply or do what it asks"),
+        (["attachments.some_new_check"], "Don't open the attachment"),
+    ],
+)
+def test_title_says_what_not_to_do(signals, title):
+    assert explain(row(Level.CRITICAL, *map(finding, signals))).title == title
+
+
+def test_program_ending_is_highlighted():
+    file = finding("attachments.dangerous_type", evidence={"filename": "Invoice.pdf.exe"})
+    disguise = finding("attachments.double_extension", evidence={"filename": "Invoice.pdf.exe"})
+    x = explain(row(Level.CRITICAL, file, disguise))
+    # Both findings are about the same file, so they share one row
+    assert [(e.value, e.mark) for e in x.evidence] == [("Invoice.pdf", ".exe")]
+    assert len(x.evidence[0].reasons) == 2 and x.has_file
+
+
+def test_hidden_direction_characters_are_removed():
+    # Shown as is, this name would look like "invoiceexe.pdf"
+    assert clean("invoice\u202efdp.exe") == "invoicefdp.exe"
+    assert clean("a\r\nb\x00") == "a  b"
+
+
+def test_long_text_is_cut_but_the_file_type_stays():
+    assert len(clean("a" * 5000)) == MAX_VALUE + 1
+    assert clean("a" * 5000 + ".exe", keep_end=True).endswith(".exe")
+
+
+def test_same_meaning_is_said_once_and_weak_signs_are_left_out():
+    x = explain(
+        row(
+            Level.HIGH,
+            finding("auth.dmarc_fail", 30),
+            finding("auth.dkim_fail", 15),
+            finding("content.urgency", 8),
+        )
+    )
+    assert len(x.evidence) == 1 and len(x.evidence[0].reasons) == 1
+
+
+def test_unknown_signal_falls_back_to_its_own_message():
+    x = explain(row(Level.HIGH, finding("future.check", message="Something new.")))
+    assert x.evidence[0].reasons == ["Something new."]
+
+
+def test_odd_evidence_does_not_break_the_page():
+    # Rows from an older version can have evidence in another shape
+    bad = [None, "text", {"urls": [5]}, {"links": ["x"]}, {"phrases": 7}, {"filename": 3}]
+    for evidence in bad:
+        for signal in ("urls.ip_address", "content.payment_lure", "attachments.macro"):
+            explain(row(Level.HIGH, finding(signal, evidence=evidence)))
+
+
+def test_link_row_shows_where_the_link_really_goes():
+    links = [{"shown": "https://bank.example", "actual": "http://evil.example/login"}]
+    x = explain(row(Level.HIGH, finding("urls.text_mismatch", evidence={"links": links})))
+    assert x.evidence[0].mark == "evil.example"
+
+
+def test_long_or_tricky_links_still_show_the_real_website():
+    long = "http://www.bank.example." + "a" * 150 + ".evil.example/x"
+    slash = "http://evil.example\\@www.bank.example/x"
+    for url in (long, slash):
+        x = explain(row(Level.HIGH, finding("urls.ip_address", evidence={"urls": [url]})))
+        assert x.evidence[0].mark.endswith("evil.example")
+
+
+def test_a_harmless_first_link_does_not_hide_the_others():
+    urls = [f"http://site{n}.example/" for n in range(5)]
+    x = explain(row(Level.HIGH, finding("urls.ip_address", evidence={"urls": urls})))
+    assert x.evidence[0].mark == "site0.example, site1.example, site2.example and 2 more"
+
+
+def test_blank_looking_and_stacked_characters_are_removed():
+    assert clean("\u3164\u2800\u115f\u2028") == ""
+    assert len(clean("a" + "\u0301" * 200)) == 5
+
+
+def test_many_attachments_do_not_bury_the_advice():
+    files = [finding("attachments.html", evidence={"filename": f"{n}.html"}) for n in range(500)]
+    x = explain(row(Level.CRITICAL, *files))
+    assert len(x.evidence) == 11 and x.evidence[-1].place == "More"
+
+
+FORWARDED = {
+    "signal": "headers.forwarded",
+    "points": 0,
+    "message": "Forwarded message",
+    "evidence": {"original_from": "bill@evil.example"},
+}
+
+
+def test_forwarded_email_points_at_the_person_who_wrote_it():
+    x = explain(row(Level.SUSPICIOUS, FORWARDED, finding("attachments.macro", 30)))
+    assert x.first_sender == "bill@evil.example" and "wrote it first" in x.steps[0]
+    # Don't tell people to report their colleague
+    x = explain(row(Level.CRITICAL, FORWARDED, finding("attachments.macro", 30)))
+    assert "Report" not in " ".join(x.steps) and "warn the person who forwarded" in x.steps[2]
+
+
+def test_sender_can_not_pretend_the_email_was_forwarded():
+    message = "The sender calls itself 'PayPal original sender' but sends from evil.example."
+    for extra in ([], [FORWARDED]):
+        x = explain(
+            row(Level.HIGH, *extra, finding("headers.brand_impersonation", message=message))
+        )
+        assert x.evidence[0].place == "Sender"
+
+
+def test_forwarder_is_not_blamed_for_the_first_sender():
+    x = explain(
+        row(
+            Level.HIGH,
+            FORWARDED,
+            finding(
+                "headers.brand_impersonation",
+                message="The original sender calls itself 'PayPal'.",
+                evidence={"display": "PayPal", "domain": "evil.example"},
+            ),
+            from_addr="colleague@shop.example",
+        )
+    )
+    assert (x.evidence[0].place, x.evidence[0].mark) == ("First sender", "evil.example")
+
+
+def test_real_analyzer_output_is_explained(settings):
+    # Run the real checks, so a change in how they store evidence shows up here
+    raw = build_eml(
+        from_="PayPal Security <alert@paypal-secure-login.com>",
+        subject="Your account has been suspended",
+        html='<a href="http://185.12.4.9/login">https://www.paypal.com/signin</a>',
+    )
+    email = parse_message(raw, provider_id="1")
+    verdict = asyncio.run(analyze_email(email, settings))
+    x = explain(Store(":memory:").save_result("gmail", email, verdict))
+    assert x.kind in ("danger", "careful")
+    assert "185.12.4.9" in [e.mark for e in x.evidence]
+    text = " ".join([x.title, x.text, *x.steps, *(r for e in x.evidence for r in e.reasons)])
+    assert not any(word in text for word in ("DMARC", "SPF", "DKIM", "HTML", " IP "))
