@@ -28,7 +28,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from phishanalyzer.domains import is_webmail, sender_domain
-from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.models import Email, Finding, Level, Verdict
 
 
 def utcnow() -> datetime:
@@ -68,6 +68,15 @@ class ScannedEmail(SQLModel, table=True):
     error: str | None = None
     # Times a partial verdict (some intel lookups unavailable) has been re-analysed.
     rechecks: int = 0
+
+    def verdict(self) -> Verdict:
+        """The saved verdict. Only for emails that could be checked."""
+        return Verdict(
+            score=self.score or 0,
+            level=Level(self.level),
+            findings=[Finding.model_validate(f) for f in self.findings],
+            partial=self.partial,
+        )
 
 
 class Sighting(SQLModel, table=True):
@@ -281,7 +290,7 @@ class Store:
         Older versions stored them that way. A row the mailbox already has is left alone.
         """
         with self.engine.begin() as conn:
-            for table in (ScannedEmail, SandboxJob, Report, PollState):
+            for table in (ScannedEmail, SandboxJob, Report, PollState, Sighting):
                 rows = table.__table__
                 conn.execute(
                     update(rows)
@@ -336,8 +345,23 @@ class Store:
             return s.exec(self._by_id(provider, provider_id)).first() is not None
 
     def save_result(
-        self, provider: str, email: Email, verdict: Verdict, rechecks: int = 0
+        self,
+        provider: str,
+        email: Email,
+        verdict: Verdict,
+        rechecks: int = 0,
+        incomplete: bool = False,
     ) -> ScannedEmail:
+        """Save a verdict and return what is stored now.
+
+        An incomplete check never makes an email look safer: when a service is down, a lower
+        score can just mean that the bad news is missing. Then the earlier verdict stays.
+        `incomplete` says that checks were left out on purpose.
+        """
+        if verdict.partial or incomplete:
+            kept = self._keep_worse(provider, email, verdict, rechecks)
+            if kept:
+                return kept
         row = ScannedEmail(
             provider=provider,
             provider_id=email.provider_id or "",
@@ -356,6 +380,24 @@ class Store:
         saved = self._upsert(row)
         self._remember_sender(saved)
         return saved
+
+    def _keep_worse(
+        self, provider: str, email: Email, new: Verdict, rechecks: int
+    ) -> ScannedEmail | None:
+        """Keep the saved verdict if it's worse than the new one. None if it isn't."""
+        with Session(self.engine) as s:
+            row = s.exec(self._by_id(provider, email.provider_id or "")).first()
+            if row is None or row.level is None:
+                return None
+            if (Level(row.level).rank, row.score or 0) <= (new.level.rank, new.score):
+                return None
+            # Marked partial, so the missing checks are tried again later
+            row.partial = row.partial or new.partial
+            row.rechecks, row.scanned_at, row.error = rechecks, utcnow(), None
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return row
 
     def save_error(
         self,
