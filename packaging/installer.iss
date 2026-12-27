@@ -43,6 +43,8 @@ Source: "..\dist\{#Name}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversi
 [InstallDelete]
 ; Remove the old program files first, so nothing from an older version stays behind
 Type: filesandordirs; Name: "{app}\_internal"
+; Setup puts this one back if the start-up box is ticked
+Type: files; Name: "{userstartup}\{#Name}.lnk"
 
 [Icons]
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Name}.exe"

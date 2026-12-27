@@ -26,22 +26,31 @@ Write-Output "The installed app is complete"
 $startup = [Environment]::GetFolderPath("Startup")
 if (-not (Test-Path "$startup\$name.lnk")) { throw "It won't start with Windows" }
 
-# Start it with example emails and wait for the page
-Start-Process "$app\$name.exe" -ArgumentList "--demo --background"
-$page = $null
-foreach ($try in 1..60) {
-    Start-Sleep 1
-    if (-not (Test-Path "$data\address.txt")) { continue }
-    try {
-        $page = Invoke-WebRequest (Get-Content "$data\address.txt") -UseBasicParsing -TimeoutSec 5
-        break
-    } catch { continue }
-}
-if (-not $page -or $page.StatusCode -ne 200) {
-    Get-Content "$data\app.log" -ErrorAction SilentlyContinue
+# Wait until the page of a running app answers
+function Wait-Page($folder) {
+    foreach ($try in 1..60) {
+        Start-Sleep 1
+        if (-not (Test-Path "$folder\address.txt")) { continue }
+        try {
+            $page = Invoke-WebRequest (Get-Content "$folder\address.txt") -UseBasicParsing -TimeoutSec 5
+            if ($page.StatusCode -eq 200) { return }
+        } catch { continue }
+    }
+    Get-Content "$folder\app.log" -ErrorAction SilentlyContinue
     throw "The dashboard did not start"
 }
-Write-Output "The dashboard answers"
+
+# Start it with example emails
+$demo = Start-Process "$app\$name.exe" -ArgumentList "--demo --background" -PassThru
+Wait-Page "$data\demo"
+Write-Output "The example data shows up"
+Stop-Process $demo.Id
+Wait-Process $demo.Id -ErrorAction SilentlyContinue
+
+# Start it like a new user, who isn't signed in to any mailbox yet
+Start-Process "$app\$name.exe" -ArgumentList "--background"
+Wait-Page $data
+Write-Output "The first start shows the setup page"
 
 # A second start must not open a second copy
 Start-Process "$app\$name.exe" -ArgumentList "--background" -Wait
@@ -51,6 +60,7 @@ if ($running -ne 1) { throw "$running copies are running" }
 # Installing again while it runs is what an update does
 Invoke-Checked $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 Invoke-Checked "$app\$name.exe" "--check"
+if (-not (Test-Path "$startup\$name.lnk")) { throw "An update turned off starting with Windows" }
 Write-Output "Installing over a running copy works"
 
 Invoke-Checked "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"

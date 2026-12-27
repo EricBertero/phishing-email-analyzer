@@ -21,9 +21,8 @@ Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
 
 ## Install on Windows
 
-1. Open the newest green run of the
-   [Windows app](https://github.com/EricBertero/phishing-email-analyzer/actions/workflows/windows-app.yml)
-   build, download `windows-installer` at the bottom of the page and unzip it.
+1. Open the newest run in
+   [this list](https://github.com/EricBertero/phishing-email-analyzer/actions/workflows/windows-app.yml?query=branch%3Amain+event%3Apush+is%3Asuccess), download `windows-installer` at the bottom of the page and unzip it.
 2. Run `PhishingEmailAnalyzer-Setup`. The installer isn't signed yet, so Windows may warn about
    it. Choose **More info**, then **Run anyway**.
 3. The app opens in your browser. Its icon is next to the clock, with **Open**, **Open data

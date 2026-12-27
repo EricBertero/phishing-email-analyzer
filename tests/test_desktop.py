@@ -4,6 +4,7 @@
 # * test_desktop.py
 # * Tests starting the app as a normal program, without a command line.
 
+import logging
 import os
 import socket
 import sys
@@ -76,6 +77,15 @@ def test_second_start_shows_the_running_app(home, opened, monkeypatch):
     assert len(opened) == 1
 
 
+def test_second_start_says_why_nothing_opens(home, monkeypatch):
+    shown = []
+    monkeypatch.setattr(desktop, "show_error", shown.append)
+    home.mkdir()
+    with portalocker.Lock(home / "app.lock", "a"):
+        assert desktop.main([]) == 0
+    assert "internet" in shown[0]
+
+
 @pytest.mark.parametrize("crash", [True, False])
 def test_problems_are_shown_and_written_down(home, monkeypatch, crash):
     def run_cli(arguments):
@@ -92,10 +102,35 @@ def test_problems_are_shown_and_written_down(home, monkeypatch, crash):
     assert len(shown) == 1 and (home / "app.log").exists()
 
 
+def test_unusable_data_folder_is_shown(tmp_path, monkeypatch):
+    shown = []
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("PHISH_HOME", str(tmp_path / "file" / "app"))
+    monkeypatch.setattr(desktop, "show_error", shown.append)
+    assert desktop.main(["--background"]) == 1
+    assert "could not start" in shown[0]
+
+
+def test_example_data_runs_next_to_the_real_app(home, monkeypatch):
+    started = []
+    monkeypatch.setattr(desktop, "run_cli", lambda arguments: started.append(arguments) or 0)
+    home.mkdir()
+    with portalocker.Lock(home / "app.lock", "a"):
+        assert desktop.main(["--demo", "--background"]) == 0
+    assert started[0][:2] == ["serve", "--demo"]
+
+
+def test_private_links_stay_out_of_the_log(home, monkeypatch):
+    monkeypatch.setattr(desktop, "run_cli", lambda arguments: 0)
+    assert desktop.main(["--background"]) == 0
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+
+
+
 def test_full_log_file_is_replaced(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "MAX_LOG_BYTES", 10)
-    (tmp_path / "app.log").write_text("a long old log")
-    with desktop.open_log(tmp_path) as file:
+    with desktop.LogFile(tmp_path) as file:
+        file.write("a long old log")
         file.write("new")
     assert (tmp_path / "app.log").read_text() == "new"
     assert (tmp_path / "app.old.log").read_text() == "a long old log"

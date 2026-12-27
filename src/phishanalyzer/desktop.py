@@ -9,6 +9,7 @@ from __future__ import annotations
 import _thread
 import argparse
 import contextlib
+import io
 import logging
 import os
 import socket
@@ -19,7 +20,7 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import portalocker
 
@@ -28,8 +29,9 @@ APP_NAME = "Phishing Email Analyzer"
 MAX_LOG_BYTES = 2_000_000
 # Ports to try, in case another program already uses the first one
 PORTS = range(8000, 8020)
-# How long to wait for the dashboard before giving up on opening it
-START_SECONDS = 60
+# How long to wait for the dashboard before giving up on opening it. It's this long because the
+# dashboard starts after the mailbox answers, and the internet can be slow right after startup.
+START_SECONDS = 600
 
 log = logging.getLogger("phishanalyzer")
 
@@ -45,12 +47,37 @@ def data_folder() -> Path:
     return base / APP_NAME
 
 
-def open_log(folder: Path) -> TextIO:
-    """The log file. The last full one is kept as app.old.log."""
-    path = folder / "app.log"
-    if path.exists() and path.stat().st_size > MAX_LOG_BYTES:
-        path.replace(folder / "app.old.log")
-    return path.open("a", encoding="utf-8", errors="replace", buffering=1)
+class LogFile(io.TextIOBase):
+    """Takes everything the app prints. A full file is kept once, as app.old.log."""
+
+    def __init__(self, folder: Path):
+        self.path = folder / "app.log"
+        self._lock = threading.Lock()  # the scanner and the dashboard can write together
+        self._open()
+
+    def _open(self) -> None:
+        self._file = self.path.open("a", encoding="utf-8", errors="replace", buffering=1)
+
+    def write(self, words: str) -> int:
+        with self._lock:
+            if self._file.tell() > MAX_LOG_BYTES:
+                self._file.close()
+                try:
+                    self.path.replace(self.path.with_name("app.old.log"))
+                except OSError:  # it's open in another program, so start over in the same file
+                    self.path.write_text("", encoding="utf-8")
+                self._open()
+            return self._file.write(words)
+
+    def flush(self) -> None:
+        with self._lock:
+            if not self._file.closed:
+                self._file.flush()
+
+    def close(self) -> None:
+        with self._lock:
+            self._file.close()
+        super().close()
 
 
 def free_port(host: str = "127.0.0.1") -> int:
@@ -165,7 +192,6 @@ def self_check() -> None:
     The build runs this. It makes up an email and never goes online.
     """
     import asyncio
-    import io
 
     import zxingcpp
     from googleapiclient.discovery import build_from_document
@@ -217,10 +243,23 @@ def _start(options: argparse.Namespace, folder: Path) -> int:
         lock.acquire()
     except portalocker.LockException:
         # It's already running, so just show it
-        if not options.background and address.exists():
-            open_when_ready(address.read_text(encoding="utf-8").strip(), seconds=10)
+        if not options.background and not (
+            address.exists()
+            and open_when_ready(address.read_text(encoding="utf-8").strip(), seconds=10)
+        ):
+            show_error(
+                f"{APP_NAME} is running, but can't reach your mailbox yet. "
+                "Check your internet connection. It keeps trying by itself."
+            )
         return 0
+    old_output = sys.stdout, sys.stderr
     try:
+        if sys.stdout is None or sys.stderr is None:
+            # A Windows program without a console has nowhere to print, so write to the log file
+            sys.stdout = sys.stderr = LogFile(folder)
+        # These write down full web addresses, and a link from an email can be private
+        for name in ("httpx", "httpcore"):
+            logging.getLogger(name).setLevel(logging.WARNING)
         port = free_port()
         url = f"http://127.0.0.1:{port}/"
         address.write_text(url, encoding="utf-8")
@@ -233,7 +272,11 @@ def _start(options: argparse.Namespace, folder: Path) -> int:
         if code:
             show_error(f"{APP_NAME} stopped. The reason is at the end of {folder / 'app.log'}")
         return code
+    except Exception:
+        log.exception("The app stopped")
+        raise
     finally:
+        sys.stdout, sys.stderr = old_output
         address.unlink(missing_ok=True)
         lock.release()
 
@@ -250,17 +293,14 @@ def main(arguments: list[str] | None = None) -> int:
             self_check()
         return 0
 
-    folder = data_folder()
-    folder.mkdir(parents=True, exist_ok=True)
-    # Settings use short names like "data/phishanalyzer.db", so work inside this folder
-    os.chdir(folder)
-    if sys.stdout is None or sys.stderr is None:
-        # A Windows program without a console has nowhere to print, so write to the log file
-        sys.stdout = sys.stderr = open_log(folder)
     try:
+        # The example data gets its own folder, so it can run next to the real app
+        folder = data_folder() / "demo" if options.demo else data_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        # Settings use short names like "data/phishanalyzer.db", so work inside this folder
+        os.chdir(folder)
         return _start(options, folder)
     except Exception as exc:
-        logging.getLogger("phishanalyzer").exception("The app stopped")
         show_error(f"{APP_NAME} could not start: {exc}")
         return 1
 
