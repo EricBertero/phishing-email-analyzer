@@ -283,3 +283,26 @@ def test_repeated_words_do_not_freeze_the_scanner(words):
     start = time.monotonic()
     asyncio.run(analyze_email(email, Settings(secrets=Secrets(_env_file=None))))
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\u60a8\u7684\u8d26\u6237\u5df2\u88ab\u6682\u505c\u3002\u8bf7\u7acb\u5373\u9a8c\u8bc1\u60a8\u7684\u5bc6\u7801",
+        "Ihr Konto wurde vorübergehend gesperrt.",
+        "Sua conta foi bloqueada. Confirme seus dados.",
+        "Uw account is geblokkeerd. Bevestig uw gegevens.",
+    ],
+)
+def test_account_threats_in_other_languages(text):
+    email = make_email(text=text + " http://198.51.100.7/login")
+    verdict = asyncio.run(analyze_email(email, Settings(secrets=Secrets(_env_file=None))))
+    assert "content.credential_request" in signals(verdict.findings)
+    # a stranger who sends this gets flagged, and it never looks fine
+    assert verdict.score >= 35
+
+
+def test_a_link_to_a_bare_number_never_looks_fine():
+    email = make_email(text="See http://198.51.100.7/a")
+    verdict = asyncio.run(analyze_email(email, Settings(secrets=Secrets(_env_file=None))))
+    assert verdict.score >= 20

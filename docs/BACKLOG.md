@@ -59,6 +59,7 @@ Made by Eric on 2026-12-27.
 | 201 | Check attachments that have no file name | A program, script or web page sent without a file name gets the same checks as a named one. Pictures and meeting invites inside a message stay out. | Detection | done |
 | 202 | Show the real reason for a scam warning | The saved evidence keeps the site the reader would sign in to, however many decoy links there are, and shows the whole amount asked for. | Detection | todo |
 | 203 | Bank detail scams in German | An email in German asking to pay to a new account gets flagged. | Detection | done |
+| 204 | Scams in more languages | The scam story checks also work in Portuguese, Dutch, Chinese and other common languages. Today only account threats are known in those. | Detection | todo |
 
 ## Phase 2: safe to use every day
 

@@ -589,7 +589,7 @@ class LureAnalyzer:
         findings = self._stories(email, own)
         # like in fraud.py, a story that is only in the quoted part counts for half
         found = {f.signal for f in findings}
-        for finding in self._stories(email, everything):
+        for finding in self._stories(email, everything) if everything != own else []:
             if finding.signal not in found:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."

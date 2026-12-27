@@ -1,4 +1,5 @@
-"""Social-engineering language in the subject and body (English, Italian, French, Spanish).
+"""Social-engineering language in the subject and body (English, Italian, French, Spanish,
+and the most common account threats in German, Portuguese, Dutch and Chinese).
 
 Patterns are written without accents, because the text is cleaned up first.
 """
@@ -58,6 +59,23 @@ CATEGORIES = (
             r"(?:verifi(?:que|ca|car)|confirm(?:e|a|ar)) (?:su|tu|sus|tus) "
             r"(?:cuenta|identidad|datos|contrasena)",
             r"actividad (?:inusual|sospechosa)",
+            # German
+            r"(?:ihr|dein) (?:konto|postfach|zugang) (?:wurde|wird|ist) (?:\w+ )?"
+            r"(?:gesperrt|eingeschrankt|deaktiviert|geschlossen)",
+            r"(?:bestatigen|verifizieren|aktualisieren) sie (?:ihr|ihre|ihren) "
+            r"(?:konto|identitat|daten|passwort|kennwort|zugangsdaten|kontodaten)",
+            # Portuguese
+            r"(?:sua|a sua) conta (?:foi |esta |sera )(?:temporariamente )?"
+            r"(?:suspensa|bloqueada|desativada|limitada|encerrada)",
+            r"(?:verifique|confirme|atualize) (?:a sua|sua|os seus|seus) "
+            r"(?:conta|identidade|dados|senha)",
+            # Dutch
+            r"uw (?:account|rekening|mailbox) (?:is|wordt|werd) (?:tijdelijk )?"
+            r"(?:geblokkeerd|opgeschort|beperkt|gedeactiveerd|gesloten)",
+            r"(?:bevestig|verifieer|controleer) uw (?:account|identiteit|gegevens|wachtwoord)",
+            # Chinese, in the simple and the traditional letters
+            "(?:账户|账号|帐户|帳戶|帳號|邮箱|郵箱)[^。\n]{0,8}(?:暂停|暫停|冻结|凍結|停用|锁定|鎖定|限制|关闭|關閉)",
+            "(?:验证|驗證|确认|確認|更新)(?:您|你)的(?:账户|账号|帐户|帳戶|帳號|密码|密碼|身份|信息|資料|资料)",
         ),
     ),
     Category(
