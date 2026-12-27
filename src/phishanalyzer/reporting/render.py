@@ -166,15 +166,37 @@ def without_screen_fonts(html: str) -> str:
 
 
 MISSING_LETTERS = (
-    '<p class="muted small">This computer has no font for some of the characters in this '
-    "email. They show as a question mark here. The HTML report shows them.</p>"
+    '<p class="muted small">Some letters in this email don\'t look right in this PDF, or show '
+    "as a question mark. The HTML report shows them correctly.</p>"
 )
+
+# How much of one piece of text fits in the PDF. A sender can write a name as long as a book,
+# and that would take minutes to draw or not fit on a page.
+MAX_PDF_CHARS = 500
+MAX_PDF_PARAGRAPH = 2000
+CUT = " ... (shortened, the HTML report has all of it)"
+
+
+def shorten_long_text(html: str) -> str:
+    """Cut very long text between two tags. Paragraphs and list items may be longer."""
+
+    def cut(match: re.Match) -> str:
+        tag, name, text = match.groups()
+        limit = MAX_PDF_PARAGRAPH if name in ("p", "li") else MAX_PDF_CHARS
+        if len(text) <= limit:
+            return match.group()
+        # Don't leave half of something like &amp; at the end
+        return tag + re.sub(r"&[^;\s]*$", "", text[:limit]) + CUT
+
+    head, body, rest = html.partition("<body>")
+    return head + body + re.sub(r"(<(/?\w+)[^>]*>)([^<]+)", cut, rest)
 
 
 def with_extra_fonts(html: str) -> tuple[str, list[Path]]:
     """Add the fonts this report needs for letters that Helvetica doesn't have."""
-    html, extra_fonts, some_missing = fonts.prepare(html)
-    if some_missing:
+    html, extra_fonts, some_wrong = fonts.prepare(html)
+    html = shorten_long_text(html)
+    if some_wrong:
         # Email text is escaped, so the first real <h1> is the one from our template
         html = html.replace("<h1>", MISSING_LETTERS + "<h1>", 1)
     paths = []
@@ -212,7 +234,12 @@ def render_pdf(html: str) -> bytes:
     html, paths = with_extra_fonts(without_screen_fonts(html))
     # The report holds text from an attacker, so it may only read our fonts and never go online
     policy = ResourceAccessPolicy(
-        allow_remote=False, base_dir=None, extra_roots=tuple(path.resolve() for path in paths)
+        allow_remote=False,
+        base_dir=None,
+        extra_roots=tuple(path.resolve() for path in paths),
+        # Give up on a PDF that takes too long. The HTML report is still there.
+        max_render_seconds=20,
+        max_document_bytes=5_000_000,
     )
     result = pisa.CreatePDF(html, dest=buffer, encoding="utf-8", resource_policy=policy)
     if result.err:

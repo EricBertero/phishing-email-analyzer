@@ -6,14 +6,18 @@
 """
 
 import io
+import time
 
 import pytest
 from conftest import make_email
 from pypdf import PdfReader
 
 from phishanalyzer.models import Level, Verdict
-from phishanalyzer.reporting import fonts
+from phishanalyzer.reporting import fonts, render
 from phishanalyzer.reporting.render import build_context, render_html, render_pdf
+
+# Start of the line that says some letters look wrong
+NOTE = "don't look right"
 
 
 def report(subject, sender="Ann"):
@@ -50,14 +54,14 @@ def test_pdf_shows_other_alphabets(subject):
     text, names = read(render_pdf(report(subject)))
     # the PDF may break the line, so compare without the spaces
     assert subject.replace(" ", "") in "".join(text.split())
-    assert "no font for some" not in text
+    assert NOTE not in text
     assert any("+" in name for name in names)  # a "+" means the font is inside the PDF
 
 
 def test_arabic_and_hebrew_have_a_font():
     needs_font_for("حساب שלום")
     text, names = read(render_pdf(report("تم تعليق حسابك", "שלום")))
-    assert "no font for some" not in text
+    assert NOTE not in text
     assert any("+" in name for name in names)
 
 
@@ -67,10 +71,10 @@ def test_plain_reports_carry_no_extra_font():
 
 
 def test_letters_without_a_font_are_marked(monkeypatch):
-    monkeypatch.setattr(fonts, "candidates", list)
+    monkeypatch.setattr(fonts, "candidates", tuple)
     text, _ = read(render_pdf(report("Pay 您的 now")))
     assert "Pay ?? now" in text
-    assert "no font for some" in text
+    assert NOTE in text
 
 
 def test_broken_font_does_not_stop_the_report(monkeypatch, tmp_path):
@@ -81,9 +85,43 @@ def test_broken_font_does_not_stop_the_report(monkeypatch, tmp_path):
     assert "???" in text
 
 
-def test_reversed_file_name_shows_its_real_order():
-    text, _ = read(render_pdf(report("invoice\u202efdp.exe")))
-    assert "invoicefdp.exe" in text
+def test_hidden_characters_are_shown():
+    text, _ = read(render_pdf(report("invoice\u202efdp.exe", "exam\u200bple.com")))
+    assert "invoice[U+202E]fdp.exe" in text
+    assert "exam[U+200B]ple.com" in text
+
+
+def test_joiners_stay_in_words_that_need_them():
+    persian = "\u0645\u06cc\u200c\u0631\u0648\u0645"
+    assert fonts.show_hidden(persian) == persian
+    assert fonts.show_hidden("pay\u200cpal") == "pay[U+200C]pal"
+
+
+def test_letters_that_need_shaping_get_the_note():
+    assert NOTE in read(render_pdf(report("हिन्दी")))[0]
+
+
+def test_very_long_text_is_cut_and_stays_fast():
+    # Changing alphabet at every letter is the slowest text to draw
+    needs_font_for("账Ж")
+    start = time.monotonic()
+    text, _ = read(render_pdf(report("x", "账aЖ&" * 15000)))
+    assert time.monotonic() - start < 10
+    assert "shortened" in text
+
+
+def test_cutting_does_not_split_an_escaped_character():
+    html = "<body><td>" + "a" * 498 + "&amp;b</td><p>" + "c" * 1000 + "</p>"
+    cut = render.shorten_long_text(html)
+    assert "a" * 498 + render.CUT in cut
+    assert "c" * 1000 + "</p>" in cut
+
+
+@pytest.mark.parametrize("piece", ["账", "a", "verify account "])
+def test_every_length_of_subject_fits(piece):
+    for size in (300, 460, 499, 1180, 2000, 2380):
+        subject = (piece * size)[:size]
+        assert render_pdf(report(subject, subject)).startswith(b"%PDF")
 
 
 def test_long_text_without_spaces_stays_on_the_page():
