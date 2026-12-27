@@ -86,8 +86,17 @@ jobs:
           name: dist
           path: dist/
 
-  publish:
+  # Build and try the Windows installer, but only for a real release
+  installer:
     needs: build
+    if: needs.build.outputs.changed == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-app.yml
+
+  publish:
+    # Without a working installer there is no release
+    needs: [build, installer]
     # Skip if the file changed but the version number didn't
     if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -100,6 +109,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
+          path: dist
+      # And the installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
           path: dist
       # Create the tag and the release, with notes made from the merged pull requests
       - env:

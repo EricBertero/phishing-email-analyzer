@@ -29,6 +29,8 @@ from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
+from phishanalyzer.storage import JobStatus, Store
+from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
@@ -154,6 +156,10 @@ def create_app(services: Services) -> FastAPI:
         levels=[lv.value for lv in Level],
     )
     store = services.store
+    # from the source code, git does the updating
+    updates = UpdateCheck() if is_installed_app() and services.settings.check_updates else None
+    if updates:
+        updates.newest()  # ask now, so the answer is there when Home opens
     if services.setup is not None:
         # if watching stops, forget the scanner so the pages stop saying "Watching"
         def stopped() -> None:
@@ -219,6 +225,8 @@ def create_app(services: Services) -> FastAPI:
             "home.html",
             nav="home",
             h=build_home(store, mailbox=shown_mailbox()),
+            new_version=updates.newest() if updates else None,
+            download_page=DOWNLOAD_PAGE,
             # Show a way back to setup if the mailbox isn't connected
             needs_setup=first_run,
             watching=services.watching,

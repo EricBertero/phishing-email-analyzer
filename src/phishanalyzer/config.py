@@ -214,6 +214,8 @@ class Settings(BaseModel):
     people: list[Person] = Field(default_factory=list, max_length=200)
     # Delete results and reports after this many days. 0 keeps them forever.
     keep_days: int = Field(default=90, ge=0, le=3650, strict=True)
+    # Ask GitHub once a day if there is a newer version. Only the installed app does this.
+    check_updates: bool = True
     sandbox_upload: SandboxUpload = SandboxUpload.NEVER
     thresholds: Thresholds = Field(default_factory=Thresholds)
     vt_malicious_threshold: int = Field(default=3, ge=1)
