@@ -1,0 +1,60 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * security.yml
+# * Looks for unsafe code and for libraries with known vulnerabilities.
+
+name: Security
+
+# Run on pull requests, after merges, and every Monday to catch newly published problems
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+
+# Read only by default
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install Python
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Install the app and the two scanners
+      - run: pip install -e . pip-audit bandit
+      # Check our own code for unsafe patterns, medium severity and up
+      - run: bandit -r src -ll
+      # Check every installed library against the vulnerability database.
+      # CVE-2026-137940 is a crash in Pillow's ImageMath with no fixed version yet.
+      # Our code and the PDF libraries never use ImageMath. Remove this once Pillow has a fix.
+      - run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
+
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # CodeQL needs this to save its results in the Security tab
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Set up the scan for the Python code, the dashboard script and these workflows
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: python, javascript-typescript, actions
+      # Run the scan and upload the results
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

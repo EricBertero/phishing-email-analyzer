@@ -1,23 +1,75 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * ci.yml
+# * Checks every pull request: code style, tests, coverage, and that the package installs.
+
 name: CI
 
+# Run on every pull request, and again on main after a merge
 on:
   push:
     branches: [main]
   pull_request:
 
+# The jobs only need to read the code
+permissions:
+  contents: read
+
+# If I push again to the same pull request, cancel the older run
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Stop a stuck run after 15 minutes
+    timeout-minutes: 15
     strategy:
+      # Let the other Python versions finish even if one fails
+      fail-fast: false
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install Python and keep the pip downloads for the next run
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: pyproject.toml
+      # Install the app with the dev tools
       - run: pip install -e ".[dev]"
+      # Check for code mistakes
       - run: ruff check .
+      # Check the formatting
       - run: ruff format --check .
-      - run: pytest
+      # Run the tests, and fail if coverage drops under the limit in pyproject.toml
+      - run: pytest --cov=phishanalyzer --cov-report=term-missing:skip-covered
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Download the code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install Python
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # Install the build tool
+      - run: pip install build
+      # Build the package the same way a release does
+      - run: python -m build
+      # Install the built package in a clean environment, like a real user would
+      - run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+      # Scan a test email from another folder, so missing data files show up here
+      - run: cd /tmp && /tmp/clean/bin/phish scan-eml "$GITHUB_WORKSPACE/tests/fixtures/eml/test1.eml" --offline

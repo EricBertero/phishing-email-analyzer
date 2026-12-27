@@ -4,7 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "phishanalyzer"
-version = "0.1.0"
+# The version is read from src/phishanalyzer/__init__.py, so it is only written once
+dynamic = ["version"]
 description = "Scores, labels and reports on incoming phishing email"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -33,6 +34,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3",
+    "pytest-cov>=6.0",
     "respx>=0.21",
     "ruff>=0.7",
 ]
@@ -45,12 +47,19 @@ demo = [
 [project.scripts]
 phish = "phishanalyzer.cli:app"
 
+[tool.hatch.version]
+path = "src/phishanalyzer/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/phishanalyzer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+[tool.coverage.report]
+# Coverage was 90% when this was added. A pull request that drops it under 88 fails.
+fail_under = 88
 
 [tool.ruff]
 line-length = 100

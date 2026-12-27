@@ -1,0 +1,24 @@
+# Code Created by: Eric Bertero
+#
+# [2026-12-27]
+# * dependabot.yml
+# * Opens weekly pull requests that update our libraries and GitHub Actions.
+
+version: 2
+updates:
+  # Python libraries, all in one pull request so there's less to review
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+  # The actions used by the workflow files
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
