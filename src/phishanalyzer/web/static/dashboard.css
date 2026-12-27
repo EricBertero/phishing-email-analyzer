@@ -57,6 +57,10 @@
   --brand-text: #2ea39b;
   --on-brand: #ffffff;
   --danger: #f87171;
+  /* Text and background of the big verdict box on the email page */
+  --danger-bg: #2c1517;
+  --careful: #fbbf24;
+  --careful-bg: #2b2110;
 
   /* Verdict scale. On the dark page, brighter reads as more severe. Every step is at least
      3:1 against the page, the minimum for chart marks. */
@@ -86,6 +90,9 @@
     --brand-text: #14746f;
     --on-brand: #ffffff;
     --danger: #b91c1c;
+    --danger-bg: #fbe9e9;
+    --careful: #92400e;
+    --careful-bg: #fbf0dc;
     /* On the light page the scale runs the other way: darker is more severe. */
     --verdict-suspicious: color-mix(in srgb, var(--palette-red-400) 80%, var(--palette-red-700));
     --verdict-high: color-mix(in srgb, var(--palette-red-400) 50%, var(--palette-red-700));
@@ -225,6 +232,42 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .list li:last-child { border-bottom: none; }
 .empty { color: var(--muted); padding: 12px 0; }
 
+/* --- email page: one column, the verdict first ---------------------------------------- */
+.reading { max-width: 832px; margin: 0 auto; font-size: 16px; }
+.reading h2 { font-size: 20px; }
+/* Same gap between every part of the page */
+.block, .reading > .card, .tech { margin-top: 36px; }
+.mail-id { margin: 8px 0 20px; overflow-wrap: anywhere; }
+.mail-subject { font-size: 18px; font-weight: 600; }
+.verdict { border-radius: 20px; padding: 32px; background: var(--surface-2); }
+.verdict h1 { font-size: 40px; margin: 14px 0; }
+.verdict p { margin: 0; font-size: 18px; max-width: 62ch; }
+.verdict-word { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
+.verdict-word .icon { width: 28px; height: 28px; }
+/* The color always comes with an icon and a word, so it works without color too */
+.verdict.danger { background: var(--danger-bg); }
+.verdict.danger .verdict-word { color: var(--danger); }
+.verdict.careful { background: var(--careful-bg); }
+.verdict.careful .verdict-word { color: var(--careful); }
+.verdict.fine .verdict-word { color: var(--brand-text); }
+.steps { margin: 0; padding: 20px 24px 20px 48px; }
+.steps li + li, .aftermath li + li { margin-top: 10px; }
+.steps li::marker { color: var(--brand-text); font-weight: 600; }
+.evidence { margin: 0; padding: 0; }
+.evidence > div { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 20px 24px; }
+.evidence > div + div, .aftermath details + details { border-top: 1px solid var(--line); }
+.evidence dt { flex: 0 0 104px; color: var(--muted); }
+.evidence dd { flex: 1 1 320px; min-width: 0; margin: 0; }
+.evidence .found { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.evidence mark { padding: 2px 3px; border-radius: 4px; background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+.verdict.careful ~ .block mark { background: var(--careful-bg); color: var(--careful); }
+.aftermath { padding: 0; }
+.aftermath summary { padding: 16px 24px; cursor: pointer; font-weight: 500; }
+.aftermath ol { margin: 0; padding: 0 24px 20px 48px; }
+.tech { border-top: 1px solid var(--line); font-size: 14px; }
+.tech > summary { padding: 16px 0; cursor: pointer; font-weight: 500; font-size: 16px; }
+.tech > .stack > * { margin-top: 16px; }
+
 /* --- controls ----------------------------------------------------------------------------- */
 .filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -263,6 +306,8 @@ label.check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0;
 @media (max-width: 640px) {
   main { padding-top: 28px; }
   h1 { font-size: 28px; }
+  .verdict { padding: 24px; }
+  .verdict h1 { font-size: 30px; }
   .conn { margin-left: 0; }
   input[type="search"] { min-width: 0; width: 100%; }
   .filters form { width: 100%; }

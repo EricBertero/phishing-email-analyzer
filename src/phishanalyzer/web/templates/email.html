@@ -1,87 +1,71 @@
 {% extends "base.html" %}
-{% from "_macros.html" import level_badge, icon %}
-{% block title %}{{ row.subject or "Email" }} · Phishing Email Analyzer{% endblock %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ subject or "Email" }} · Phishing Email Analyzer{% endblock %}
 {% block content %}
+<div class="reading">
 <a class="back" href="/emails">{{ icon("arrow-left") }}All emails</a>
-<div class="page-head">
-  <div>
-    <h1>{{ row.subject or row.error or "(no subject)" }}</h1>
-    <div class="muted">{% if row.from_display %}{{ row.from_display }} &middot; {% endif %}<span class="mono">{{ row.from_addr or "" }}</span></div>
-  </div>
-  <div class="actions">
-    {% if can_rescan %}
-    <form class="inline" method="post" action="/emails/{{ row.id }}/rescan">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn" type="submit">Analyse again</button>
-    </form>
-    <form class="inline" method="post" action="/emails/{{ row.id }}/report">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn" type="submit">{{ "Rewrite report" if report else "Write report" }}</button>
-    </form>
-    {% endif %}
-  </div>
+
+{# Which email this is. The big heading below says what to do about it. #}
+<div class="mail-id">
+  <div class="mail-subject">{{ subject or "(no subject)" }}</div>
+  <div class="muted">{% if sender %}<bdi>{{ sender }}</bdi> &middot; {% endif %}{{ address }}</div>
 </div>
 
-{% if row.error %}
-<div class="notice error">This email could not be analysed: <span class="mono">{{ row.error }}</span></div>
+<section class="verdict {{ x.kind }}">
+  <div class="verdict-word">{{ icon(x.kind) }}{{ x.word }}</div>
+  <h1>{{ x.title }}</h1>
+  <p>{{ x.text }}</p>
+</section>
+
+{% if x.steps %}
+<section class="block">
+  <h2>What to do</h2>
+  <ol class="card steps">{% for step in x.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+</section>
 {% endif %}
 
-<div class="grid-2">
-  <div class="stack">
-    <section class="card">
-      <div class="chart-head">
-        <div>
-          {{ level_badge(row.level.value if row.level else None, big=True) }}
-          {% if row.score is not none %}
-          <div class="score-bar {{ row.level.value if row.level else '' }}" aria-hidden="true"><span class="bar-{{ (row.score // 10) * 10 }}"></span></div>
-          <div class="small muted">Score {{ row.score }} / 100{% if row.partial %} &middot; partial: some lookups were unavailable and will be retried{% endif %}</div>
-          {% endif %}
-        </div>
-      </div>
-    </section>
+{% if x.evidence %}
+<section class="block">
+  <h2>{{ "What gave it away" if x.kind == "danger" else "What made us stop" }}</h2>
+  <dl class="card evidence">
+    {% for e in x.evidence %}
+    <div>
+      <dt>{{ e.place }}</dt>
+      <dd>
+        {% if e.value or e.mark %}<div class="found"><bdi>{{ e.value }}</bdi>{% if e.mark %}{% if e.value and e.place != "Attachment" %} {% endif %}<mark>{{ e.mark }}</mark>{% endif %}</div>{% endif %}
+        {% for reason in e.reasons %}<div>{{ reason }}</div>{% endfor %}
+      </dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
 
-    <section class="card">
-      <h2>Why</h2>
-      {% if scored %}
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th class="num">Points</th><th>Finding</th></tr></thead>
-          <tbody>
-          {% for f in scored %}
-            <tr>
-              <td class="num">{% if f.force_critical %}<span class="force">CRITICAL</span>{% else %}<span class="points">{{ f.points }}</span>{% endif %}</td>
-              <td>{{ f.message }}<div class="mono muted">{{ f.signal }}</div></td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}<p class="empty">No warning signs were found.</p>{% endif %}
-      {% if other %}
-      <details class="table-view">
-        <summary>{{ other | length }} other checks</summary>
-        <ul class="list">{% for f in other %}<li><span>{{ f.message }}</span>{% if f.unavailable %}<span class="tag">unavailable</span>{% endif %}</li>{% endfor %}</ul>
-      </details>
-      {% endif %}
-    </section>
+<section class="block">
+  <h2>Did you already do something with it?</h2>
+  <div class="card aftermath">
+    {% if x.has_file %}
+    <details name="aftermath"><summary>I opened the file</summary>
+      <ol><li>Disconnect this computer from Wi-Fi and unplug its network cable.</li>
+      <li>Run a full antivirus scan.</li>
+      <li>From a different device, change your email and bank passwords.</li>
+      <li>If this is a work computer, tell the person in charge right away.</li></ol></details>
+    {% endif %}
+    <details name="aftermath"><summary>I clicked a link or typed a password</summary>
+      <ol><li>Change that password now, on the company's real website.</li>
+      <li>Change it everywhere else you used the same one.</li>
+      <li>Turn on two-step sign-in for that account.</li>
+      <li>If you typed card or bank details, call your bank.</li></ol></details>
+    <details name="aftermath"><summary>I replied or paid</summary>
+      <ol><li>If you paid, call your bank on the number printed on your card and ask them to stop the payment.</li>
+      <li>Stop replying to this email.</li>
+      <li>Contact the real person or company on a number you already had, so they know.</li></ol></details>
   </div>
-
-  <div class="stack">
-    <section class="card">
-      <h2>Report</h2>
-      {% if report %}
-      <p class="actions"><a class="btn primary" href="/reports/{{ report.id }}" target="_blank" rel="noopener">Open report{{ icon("external") }}<span class="visually-hidden"> (opens in a new tab)</span></a>
-         {% if report.pdf_path %}<a class="btn" href="/reports/{{ report.id }}/pdf" target="_blank" rel="noopener">{{ icon("download") }}PDF</a>{% endif %}</p>
-      <p class="small muted">Updated {{ report.updated_at | ago }}.
-        {% if report.ai_status == "ok" %}Includes an AI summary ({{ report.ai_model }}).{% else %}No AI summary ({{ report.ai_status }}).{% endif %}</p>
-      {% else %}
-      <p class="empty">No report yet.{% if not can_rescan and (not row.level or row.level.value != "critical") %} Reports are written automatically for Critical emails.{% endif %}</p>
-      {% endif %}
-    </section>
+</section>
+{% endif %}
 
     {% if jobs %}
     <section class="card">
-      <h2>Sandbox</h2>
+      <h2>Attachment scan</h2>
       <ul class="list">
       {% for job in jobs %}
         <li>
@@ -106,8 +90,46 @@
     </section>
     {% endif %}
 
+{% if report %}
+<section class="card">
+  <h2>Full report</h2>
+  <p class="actions"><a class="btn" href="/reports/{{ report.id }}" target="_blank" rel="noopener">Open report{{ icon("external") }}<span class="visually-hidden"> (opens in a new tab)</span></a>
+    {% if report.pdf_path %}<a class="btn" href="/reports/{{ report.id }}/pdf" target="_blank" rel="noopener">{{ icon("download") }}PDF</a>{% endif %}</p>
+  <p class="small muted">Updated {{ report.updated_at | ago }}.{% if report.ai_status == "ok" %} Includes a summary written by AI ({{ report.ai_model }}).{% endif %}</p>
+</section>
+{% endif %}
+
+<details class="tech">
+  <summary>Technical details{% if row.level %} (score {{ row.score }} of 100, {{ level_labels[row.level.value] }}){% endif %}</summary>
+  <div class="stack">
+    {% if row.error %}<div class="notice error">This email could not be analysed: <span class="mono">{{ row.error }}</span></div>{% endif %}
+    {% if row.partial %}<p class="small muted">Partial result: some lookups were unavailable.</p>{% endif %}
     <section class="card">
-      <h2>Details</h2>
+      <h2>Findings</h2>
+      {% if scored %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th class="num">Points</th><th>Finding</th></tr></thead>
+          <tbody>
+          {% for f in scored %}
+            <tr>
+              <td class="num">{% if f.force_critical %}<span class="force">CRITICAL</span>{% else %}<span class="points">{{ f.points }}</span>{% endif %}</td>
+              <td>{{ f.message }}<div class="mono muted">{{ f.signal }}</div></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p class="empty">No warning signs were found.</p>{% endif %}
+      {% if other %}
+      <details class="table-view">
+        <summary>{{ other | length }} other checks</summary>
+        <ul class="list">{% for f in other %}<li><span>{{ f.message }}</span>{% if f.unavailable %}<span class="tag">unavailable</span>{% endif %}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>Message</h2>
       <table class="data kv"><tbody>
         <tr><td>Scanned</td><td>{{ row.scanned_at | stamp }}</td></tr>
         {% if row.sent_at %}<tr><td>Sent</td><td>{{ row.sent_at | stamp }}</td></tr>{% endif %}
@@ -119,6 +141,17 @@
         <tr><td>Id</td><td class="mono">{{ row.provider_id }}</td></tr>
       </tbody></table>
     </section>
+    {% if can_rescan %}<div class="actions">
+    <form class="inline" method="post" action="/emails/{{ row.id }}/rescan">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Analyse again</button>
+    </form>
+    <form class="inline" method="post" action="/emails/{{ row.id }}/report">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">{{ "Rewrite report" if report else "Write report" }}</button>
+    </form>
+    </div>{% endif %}
   </div>
+</details>
 </div>
 {% endblock %}

@@ -63,6 +63,8 @@ Made by Eric on 2026-12-27.
 | 15 | Versioned database updates | Upgrading an older database is tested. Today only adding columns is supported. | Engineering | todo |
 | 16 | Fixed library versions | A lock file makes every install and release use the same versions. | Engineering | todo |
 | 17 | Trial on real mailboxes | Five volunteers run it for a month in dry-run mode and report wrong verdicts. Needs items 1, 6, 10 and 14. | Product information | needs Eric |
+| 39 | Email page in plain words | Opening an email shows one of three verdicts, what to do and what gave it away, with no technical words outside the details. | Design | done |
+| 40 | Home and email list in plain words | Home lists only the emails that need a decision, and the list uses the same three verdicts as the email page. | Design | todo |
 
 ## Phase 3: ready to sell
 

@@ -114,6 +114,22 @@ def test_attacker_content_is_escaped(env):
         assert "&lt;script&gt;" in html
 
 
+def test_email_page_leads_with_what_to_do(env):
+    row = deliver_and_scan(env, "bad", PHISH)
+    page = env.client.get(f"/emails/{row.id}").text
+    # The advice comes first, the score and signal names are only in the details
+    assert "Dangerous" in page and "Don&#39;t click the links" in page
+    main, details = page.split('<details class="tech">')
+    assert "headers.brand_impersonation" not in main and "of 100" not in main
+    assert "headers.brand_impersonation" in details
+
+
+def test_failed_email_does_not_look_safe(env):
+    row = env.store.save_error("gmail", "broken", "ValueError: bad")
+    page = env.client.get(f"/emails/{row.id}").text
+    assert "We couldn&#39;t check this email" in page and "Looks fine" not in page
+
+
 # --- actions ------------------------------------------------------------------------
 
 

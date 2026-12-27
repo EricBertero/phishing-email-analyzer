@@ -27,6 +27,7 @@ from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, Store
+from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.security import (
     REPORT_CSP,
     LocalOnlyMiddleware,
@@ -203,6 +204,10 @@ def create_app(services: Services) -> FastAPI:
             "email.html",
             nav="emails",
             row=row,
+            subject=clean(row.subject),
+            sender=clean(row.from_display),
+            address=clean(row.from_addr, keep_end=True),
+            x=explain(row),
             scored=scored,
             other=other,
             report=store.get_report(row.provider, row.provider_id),
