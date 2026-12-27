@@ -127,6 +127,26 @@ def test_worth_sandboxing(name, data, expected):
 
 
 @pytest.mark.parametrize(
+    ("kind", "data", "expected"),
+    [
+        # these hold the words of the message or an invite, so they never leave the computer
+        ("application/pkcs7-mime", b"0\x80 my secret", False),
+        ("application/ics", b"BEGIN:VCALENDAR", False),
+        ("application/ms-tnef", b"\x78\x9f\x3e\x22", False),
+        ("text/html", b"<script>", False),
+        ("application/xhtml+xml", b"my secret", False),
+        ("image/svg+xml", b"<svg/>", False),
+        # these are clearly files
+        ("application/octet-stream", b"MZ\x90\x00", True),
+        ("application/hta", b"<script>", True),
+    ],
+)
+def test_only_clear_files_are_uploaded_without_a_name(kind, data, expected):
+    att = Attachment(filename=None, content_type=kind, size=len(data), sha256="s", data=data)
+    assert worth_sandboxing(att) is expected
+
+
+@pytest.mark.parametrize(
     ("verdict", "signal", "points", "force"),
     [
         ("malicious", "attachments.sandbox_malicious", 60, True),

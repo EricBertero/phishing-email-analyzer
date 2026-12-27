@@ -57,6 +57,9 @@ Made by Eric on 2026-12-27.
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | todo |
 | 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
 | 47 | Brand names that are also normal words | A newsletter called "The Weekly Ledger" isn't treated as the company Ledger. | Detection | done |
+| 201 | Check attachments that have no file name | A program, script or web page sent without a file name gets the same checks as a named one. Pictures and meeting invites inside a message stay out. | Detection | done |
+| 202 | Show the real reason for a scam warning | The saved evidence keeps the site the reader would sign in to, however many decoy links there are, and shows the whole amount asked for. | Detection | todo |
+| 203 | Bank detail scams in German | An email in German asking to pay to a new account gets flagged. | Detection | todo |
 
 ## Phase 2: safe to use every day
 
@@ -93,6 +96,7 @@ Made by Eric on 2026-12-27.
 | 502 | Microsoft publisher verification | Microsoft shows the app as coming from a verified publisher. A company admin still approves it once. | Engineering | needs Eric |
 | 503 | Start without internet | `phish run` waits for the connection when the computer starts offline. Today it stops with an error. | Engineering | done |
 | 504 | One email that never downloads | After a few failed tries the email is recorded as an error and shown, and scanning goes on at normal speed. Today it holds back the position and slows checks to every 15 minutes. | Engineering | done |
+| 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
 | 506 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. Today it only counts tries while the program keeps running. | Engineering | todo |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails. A scan request for another mailbox says it's waiting for that mailbox. The upload page explains Outlook too. | Engineering | todo |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
