@@ -6,12 +6,15 @@
 
 from __future__ import annotations
 
+import logging
 import stat
 import sys
 from pathlib import Path
 
 from msal_extensions import FilePersistence, FilePersistenceWithDataProtection
 from msal_extensions.persistence import PersistenceDecryptionError, PersistenceNotFound
+
+log = logging.getLogger(__name__)
 
 
 def private_file(path: Path) -> FilePersistence:
@@ -21,7 +24,10 @@ def private_file(path: Path) -> FilePersistence:
         return FilePersistenceWithDataProtection(str(path))
     # New files are made private already. Fix one that an older version left open to others.
     if path.exists() and stat.S_IMODE(path.stat().st_mode) & 0o077:
-        path.chmod(0o600)
+        try:
+            path.chmod(0o600)
+        except OSError as exc:  # it still works, but tell the user it isn't private
+            log.warning("Other users of this computer can read %s: %s", path, exc.strerror)
     return FilePersistence(str(path))
 
 

@@ -158,7 +158,7 @@ class Settings(BaseModel):
     label_prefix: str = "Phish"
     quarantine_critical: bool = False
     # Delete results and reports after this many days. 0 keeps them forever.
-    keep_days: int = Field(default=90, ge=0, le=3650)
+    keep_days: int = Field(default=90, ge=0, le=3650, strict=True)
     sandbox_upload: SandboxUpload = SandboxUpload.NEVER
     thresholds: Thresholds = Field(default_factory=Thresholds)
     vt_malicious_threshold: int = Field(default=3, ge=1)

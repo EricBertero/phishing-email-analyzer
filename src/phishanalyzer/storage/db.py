@@ -153,6 +153,10 @@ class IntelCacheEntry(SQLModel, table=True):
     expires_at: datetime = Field(index=True)
 
 
+# How long to wait when another program is writing to the database
+BUSY_TIMEOUT_MS = 15_000
+
+
 class SqlIntelCache:
     """Persistent cache for threat-intel lookups, so restarts don't burn API quota."""
 
@@ -182,7 +186,7 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute("PRAGMA busy_timeout=15000")
+    cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     cursor.execute("PRAGMA secure_delete=ON")  # overwrite deleted rows with zeros
     cursor.close()
 
@@ -256,14 +260,18 @@ class Store:
                 delete(ScannedEmail).where(ScannedEmail.scanned_at < before)
             ).rowcount
 
-    def delete_all(self) -> None:
-        """Empty every table, and clean the file so nothing can be recovered from it."""
+    def delete_all(self) -> bool:
+        """Empty every table, and clean the file so nothing can be recovered from it.
+
+        False means another program was reading, so old text can still be in the -wal file.
+        """
         with self.engine.begin() as conn:
             for table in SQLModel.metadata.sorted_tables:
                 conn.execute(delete(table))
         with self.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text("VACUUM"))
-            conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
+            busy = conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)")).scalar()
+        return not busy
 
     def intel_cache(self) -> SqlIntelCache:
         return SqlIntelCache(self.engine)

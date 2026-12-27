@@ -7,6 +7,7 @@
 import asyncio
 import json
 import os
+import sqlite3
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -25,6 +26,7 @@ from phishanalyzer.providers import token_file
 from phishanalyzer.providers.gmail import SCOPES, GmailProvider, load_credentials
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import Report, ScannedEmail, Store
+from phishanalyzer.storage import db as db_module
 
 NOW = datetime.now(UTC)
 REPORT = "<html><title>Phishing report: Critical (90/100)</title></html>"
@@ -158,7 +160,7 @@ def test_other_files_in_the_reports_folder_are_left_alone(settings, store):
     mine = [settings.paths.reports / n for n in ("notes.html", "gmail-notes.html", "gmail-x.pdf")]
     for file in mine:
         file.write_text("<title>My own notes</title>")
-    delete_everything(settings, store)
+    delete_everything(settings)
     assert all(file.exists() for file in mine)
 
 
@@ -168,7 +170,7 @@ def test_delete_everything_leaves_nothing_behind(settings, store):
     store.intel_cache().set("ip:192.0.2.1", 1, 1000)
     for token in (settings.paths.gmail_token, settings.paths.outlook_token):
         token.write_text("secret")
-    assert delete_everything(settings, store) == 1
+    assert delete_everything(settings) == (1, [])
     with store.engine.connect() as conn:
         for table in SQLModel.metadata.sorted_tables:
             assert conn.execute(text(f"SELECT count(*) FROM {table.name}")).scalar() == 0
@@ -177,6 +179,57 @@ def test_delete_everything_leaves_nothing_behind(settings, store):
     # Deleted text can stay inside a database file, so look at the raw bytes too
     for file in settings.paths.db.parent.iterdir():
         assert b"secret-subject" not in file.read_bytes()
+
+
+def stuck_report(settings):
+    """A report that can't be deleted, because its PDF is a folder."""
+    html = settings.paths.reports / "gmail-1a2b3c4d-aaa.html"
+    html.write_text(REPORT)
+    os.utime(html, (0, 0))
+    html.with_suffix(".pdf").mkdir()
+
+
+def test_one_stuck_report_does_not_keep_the_rest(settings, store):
+    stuck_report(settings)
+    add(settings, store, "old", 100)
+    delete_old(settings, store)
+    assert not (settings.paths.reports / "gmail-1a2b3c4d-old.html").exists()
+
+    add(settings, store, "new", 1)
+    settings.paths.gmail_token.write_text("secret")
+    reports, problems = delete_everything(settings)
+    assert reports == 1 and len(problems) == 1 and "aaa.pdf" in problems[0]
+    assert store.recent() == [] and not settings.paths.gmail_token.exists()
+
+
+def test_busy_database_is_reported_and_the_sign_in_still_goes(settings, store, monkeypatch):
+    add(settings, store, "m1", 1)
+    settings.paths.gmail_token.write_text("secret")
+    monkeypatch.setattr(cli, "load_settings", lambda path: settings)
+    with sqlite3.connect(settings.paths.db) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM scanned_emails").fetchone()
+        # Don't wait the full 15 seconds for the other program
+        monkeypatch.setattr(db_module, "BUSY_TIMEOUT_MS", 100)
+        result = CliRunner().invoke(cli.app, ["delete-data", "--yes"])
+    assert result.exit_code == 1 and "another program" in result.output
+    assert not settings.paths.gmail_token.exists()
+
+
+def test_damaged_database_is_removed(settings, tmp_path):
+    settings.paths.db = tmp_path / "phish.db"
+    settings.paths.reports = tmp_path / "reports"
+    settings.paths.gmail_token = settings.paths.outlook_token = tmp_path / "token.json"
+    settings.paths.db.write_bytes(b"not a database" * 100)
+    assert delete_everything(settings) == (0, [])
+    assert not settings.paths.db.exists()
+
+
+def test_wrong_folder_does_not_claim_success(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(cli.app, ["delete-data", "--yes"])
+    assert result.exit_code == 1 and "no saved data" in result.output
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_scanner_cleans_up_once_a_day_and_survives_a_problem(settings, store, monkeypatch):
