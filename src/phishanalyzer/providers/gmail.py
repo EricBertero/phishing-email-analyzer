@@ -194,6 +194,15 @@ class GmailProvider:
             not_found=MessageGone,
         )
 
+    def restore(self, message_id: str) -> None:
+        # Gmail's inbox is just a label, so adding it back is all it takes
+        self._execute(
+            self._users.messages().modify(
+                userId="me", id=message_id, body={"addLabelIds": ["INBOX"], "removeLabelIds": []}
+            ),
+            not_found=MessageGone,
+        )
+
     def label_name(self, level: Level | None) -> str:
         return verdict_label(self._label_prefix, level)
 

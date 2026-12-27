@@ -19,7 +19,21 @@ Hybrid Analysis sandboxing). Each email gets a Gmail label (`Phish/Clean` …
 - [x] **6. Reports**: HTML/PDF plus a Claude-written summary for Critical emails
 - [x] **7. Dashboard**: FastAPI web UI
 
-## Setup
+## Install on Windows
+
+1. Open the newest run in
+   [this list](https://github.com/EricBertero/phishing-email-analyzer/actions/workflows/windows-app.yml?query=branch%3Amain+event%3Apush+is%3Asuccess), download `windows-installer` at the bottom of the page and unzip it.
+2. Run `PhishingEmailAnalyzer-Setup`. The installer isn't signed yet, so Windows may warn about
+   it. Choose **More info**, then **Run anyway**.
+3. The app opens in your browser. Its icon is next to the clock, with **Open**, **Open data
+   folder** and **Quit**. To look around first, start **Phishing Email Analyzer (example data)**
+   from the Start menu.
+
+Settings, results and sign-ins are in `%LOCALAPPDATA%\Phishing Email Analyzer`. Put
+`credentials.json`, `config.yaml` and `.env` there if you use them. If something goes wrong, the
+reason is in `app.log` in the same folder.
+
+## Setup from the source code
 
 Requires Python 3.12+.
 
@@ -51,6 +65,9 @@ One-time setup:
 
 The app asks only for the `gmail.modify` scope, which lets it read mail and change
 labels. It never sends or deletes mail.
+
+Answers given on the setup screen are saved in `data/choices.json` and win over `config.yaml`.
+Delete that file to go back to what the config says.
 
 ```bash
 phish run --dry-run --once   # scan the latest emails once, change nothing in Gmail

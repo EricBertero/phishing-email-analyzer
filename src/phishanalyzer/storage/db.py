@@ -74,6 +74,10 @@ class ScannedEmail(SQLModel, table=True):
     error: str | None = None
     # Times a partial verdict (some intel lookups unavailable) has been re-analysed.
     rechecks: int = 0
+    # True once the person moved it back to the inbox, so we never move it out again
+    restored: bool = False
+    # True once we really asked the mailbox to move it out of the inbox
+    quarantined: bool = False
 
     def verdict(self) -> Verdict:
         """The saved verdict. Only for emails that could be checked."""
@@ -348,13 +352,16 @@ class Store:
             # empty database (the dashboard serves requests from worker threads).
             self.engine = create_engine(
                 "sqlite://",
+                hide_parameters=True,
                 connect_args={"check_same_thread": False},
                 poolclass=StaticPool,
             )
         else:
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
             self.engine = create_engine(
-                f"sqlite:///{db_path}", connect_args={"check_same_thread": False, "timeout": 15}
+                f"sqlite:///{db_path}",
+                connect_args={"check_same_thread": False, "timeout": 15},
+                hide_parameters=True,  # errors get logged, and subjects don't belong in there
             )
             event.listen(self.engine, "connect", _sqlite_pragmas)
         try:
@@ -507,6 +514,24 @@ class Store:
             row = s.get(ScannedEmail, row_id)
             if row:
                 row.labeled = True
+                s.add(row)
+                s.commit()
+
+    def mark_quarantined(self, row_id: int) -> None:
+        """Remember that we moved this email out of the inbox."""
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row:
+                row.quarantined = True
+                s.add(row)
+                s.commit()
+
+    def mark_restored(self, row_id: int) -> None:
+        """Remember that the person moved this email back to their inbox."""
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row:
+                row.restored = True
                 s.add(row)
                 s.commit()
 
@@ -829,7 +854,10 @@ class Store:
         with Session(self.engine) as s:
             existing = s.exec(self._by_id(row.provider, row.provider_id)).first()
             if existing:
-                for field, value in row.model_dump(exclude={"id"}).items():
+                # a new check must not forget that the person moved it back
+                for field, value in row.model_dump(
+                    exclude={"id", "restored", "quarantined"}
+                ).items():
                     setattr(existing, field, value)
                 row = existing
             s.add(row)
