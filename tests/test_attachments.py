@@ -182,6 +182,25 @@ def test_type_counts_when_the_name_has_no_ending():
         (b"<svg><a.b:script>x</a.b:script></svg>", True),
         (b'<svg onload="x()"/>', True),
         (b'<svg id=">" onload="x()"/>', True),
+        # the browser drops the odd bytes in the middle of the tag
+        (
+            b'<?xml version="1.0"'
+            + b" " * 200
+            + b'encoding="iso-2022-jp"?><svg><scr\x1b(Bipt/></svg>',
+            True,
+        ),
+        (b"<svg><scr\x1b(Bipt/></svg>", True),
+        # a whole web page that only says it's a drawing
+        (b'<html xmlns="http://www.w3.org/1999/xhtml"><form action="x"/></html>', True),
+        (b"<title/><svg/>", True),
+        (b"<svg><unknown/></svg>", True),
+        (b'<svg><image href="data:image/png;base64,iV+onAB="/></svg>', False),
+        (
+            b'<svg xmlns:sodipodi="x"><sodipodi:namedview/><metadata><rdf:RDF><cc:Work><dc:format>'
+            b"image/svg+xml</dc:format></cc:Work></rdf:RDF></metadata><linearGradient><stop/>"
+            b"</linearGradient><feGaussianBlur/></svg>",
+            False,
+        ),
         (b'<!DOCTYPE svg [<!ATTLIST svg fill CDATA "red">]><svg/>', True),
         (b'<?xml-stylesheet type="text/xsl" href="#s"?><svg/>', True),
         (b'<?xml version="1.0" encoding="iso-8859-1"?><svg/>', False),

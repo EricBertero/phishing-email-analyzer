@@ -42,14 +42,21 @@ _ACTIVE_PAGE = re.compile(rb"<script|http-equiv\s*=\s*[\"']?refresh|" + _HANDLER
 
 # The name of each tag in a drawing
 _TAG = re.compile(rb"<([^\s<>/!?]+)")
-# These run code, open a page or change a link later. Animations start with "animate".
-_ACTIVE_TAGS = {
-    b"a", b"script", b"foreignobject", b"handler", b"listener", b"set", b"iframe", b"embed",
-    b"object", b"audio", b"video", b"link", b"meta", b"discard",
-}  # fmt: skip
+# The tags that only draw. Everything else, like script, a or form, makes it more than a picture.
+_DRAWING_TAGS = set(
+    b"svg g defs symbol use switch image path rect circle ellipse line polyline polygon text tspan "
+    b"textpath tref title desc style lineargradient radialgradient meshgradient meshrow meshpatch "
+    b"stop pattern clippath mask marker filter view solidcolor "
+    # notes that drawing programs leave for themselves
+    b"metadata rdf work format type creator agent rights license permits requires prohibits date "
+    b"source language subject bag li description namedview grid guide page path-effect perspective "
+    b"xmpmeta".split()
+)
 _LINK = re.compile(rb"href[\s\"'=]*([^\s\"'>]{0,20})", re.I)
 # Also a list of default attributes and a style sheet, which can both add code later
-_CODE_IN_DRAWING = re.compile(rb"\bon\w+\s*=|<!attlist|<\?xml-stylesheet", re.I)
+_CODE_IN_DRAWING = re.compile(rb"[\s\"']on\w+\s*=|<!attlist|<\?xml-stylesheet", re.I)
+# Bytes that don't belong in a text file and can split a tag's name
+_ODD_BYTES = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 # These write every tag the normal way
 _CLEAR_ENCODINGS = {b"utf-8", b"us-ascii", b"iso-8859-1", b"windows-1252"}
 _ENCODING = re.compile(rb"encoding[\s\"'=]*([\w-]+)", re.I)
@@ -115,15 +122,19 @@ def runs_something(page: bytes) -> bool:
 
 def _is_plain_drawing(svg: bytes) -> bool:
     """True if an SVG only draws. Anything unclear counts as not plain."""
-    encoding = _ENCODING.search(svg[:200])
+    encoding = _ENCODING.search(svg.partition(b"?>")[0]) if svg.lstrip()[:5] == b"<?xml" else None
     # other encodings can hide a tag from the checks below
-    if b"\x00" in svg or (encoding and encoding.group(1).lower() not in _CLEAR_ENCODINGS):
+    if (encoding and encoding.group(1).lower() not in _CLEAR_ENCODINGS) or _ODD_BYTES.search(svg):
         return False
     if svg.lower().count(b"<!entity") != len(_ADDRESS_NAME.findall(svg)):
         return False
-    # svg:script is the same tag as script
-    tags = {tag.lower().rsplit(b":", 1)[-1] for tag in _TAG.findall(svg)}
-    if tags & _ACTIVE_TAGS or any(tag.startswith(b"animate") for tag in tags):
+    # svg:path is the same tag as path
+    tags = [tag.lower().rsplit(b":", 1)[-1] for tag in _TAG.findall(svg)]
+    # the first tag decides if a browser opens it as a drawing or as a web page
+    if not tags or tags[0] != b"svg":
+        return False
+    # tags for effects, like feGaussianBlur, start with "fe"
+    if any(tag not in _DRAWING_TAGS and not tag.startswith(b"fe") for tag in tags):
         return False
     # links to a part of the drawing itself or to a picture inside it are fine
     for link in _LINK.findall(svg):
