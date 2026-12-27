@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -168,7 +167,9 @@ class Person(BaseModel):
         # one first name would match far too many people
         if len(self.name.split()) < 2:
             raise ValueError("people: give the first and last name")
-        if any(not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e) for e in self.emails):
+        # something before the @, a dot after it, and no spaces
+        parts = [e.split("@") for e in self.emails]
+        if any(len(p) != 2 or not p[0] or "." not in p[1] or " " in "".join(p) for p in parts):
             raise ValueError("people: this is not an email address")
         return self
 
