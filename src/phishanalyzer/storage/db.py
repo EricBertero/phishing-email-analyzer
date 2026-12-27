@@ -70,6 +70,8 @@ class ScannedEmail(SQLModel, table=True):
     rechecks: int = 0
     # True once the person moved it back to the inbox, so we never move it out again
     restored: bool = False
+    # True once we really asked the mailbox to move it out of the inbox
+    quarantined: bool = False
 
     def verdict(self) -> Verdict:
         """The saved verdict. Only for emails that could be checked."""
@@ -433,12 +435,21 @@ class Store:
                 s.add(row)
                 s.commit()
 
-    def mark_restored(self, row_id: int) -> None:
+    def mark_quarantined(self, row_id: int) -> None:
+        """Remember that we moved this email out of the inbox."""
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row:
+                row.quarantined = True
+                s.add(row)
+                s.commit()
+
+    def mark_restored(self, row_id: int, restored: bool = True) -> None:
         """Remember that the person moved this email back to their inbox."""
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.restored = True
+                row.restored = restored
                 s.add(row)
                 s.commit()
 
@@ -770,7 +781,9 @@ class Store:
             existing = s.exec(self._by_id(row.provider, row.provider_id)).first()
             if existing:
                 # a new check must not forget that the person moved it back
-                for field, value in row.model_dump(exclude={"id", "restored"}).items():
+                for field, value in row.model_dump(
+                    exclude={"id", "restored", "quarantined"}
+                ).items():
                     setattr(existing, field, value)
                 row = existing
             s.add(row)

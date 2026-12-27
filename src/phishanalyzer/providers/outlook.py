@@ -328,7 +328,8 @@ class OutlookProvider:
         message = self._json("GET", url, params={"$select": "parentFolderId"}, gone=MessageGone)
         # "inbox" is a name Microsoft understands. Skip the move if it's already there
         if message.get("parentFolderId") != self._inbox():
-            self._request("POST", f"{url}/move", json={"destinationId": "inbox"})
+            move = {"destinationId": "inbox"}
+            self._request("POST", f"{url}/move", json=move, gone=MessageGone)
 
     def _inbox(self) -> str:
         if self._inbox_id is None:

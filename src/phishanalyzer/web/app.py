@@ -336,14 +336,13 @@ def create_app(services: Services) -> FastAPI:
         return "reported" if write_report else "rescanned"
 
     def can_restore(row) -> bool:
-        # only emails we could have moved: the worst level, in the mailbox we're connected to
+        # only emails we really moved, in the mailbox we're connected to now
         scanner = services.scanner
         return bool(
             scanner
             and row.provider == scanner.mailbox
-            and row.level == Level.CRITICAL
+            and row.quarantined
             and not row.restored
-            and services.settings.quarantine_critical
             and not services.settings.dry_run
         )
 
@@ -354,17 +353,25 @@ def create_app(services: Services) -> FastAPI:
         row = store.get_row_by_id(row_id)
         if row is None:
             raise HTTPException(404, "No such email")
+        # a second click after it worked is not an error
+        if row.restored:
+            return back(f"/emails/{row_id}", "restored")
         if not can_restore(row):
             return back(f"/emails/{row_id}", "no-mailbox")
-        try:
-            await asyncio.to_thread(services.scanner.provider.restore, row.provider_id)
-        except MessageGone:
-            return back(f"/emails/{row_id}", "gone")
-        except AuthRequired:
-            return back(f"/emails/{row_id}", "auth")
-        except ProviderError:
-            return back(f"/emails/{row_id}", "mailbox")
-        store.mark_restored(row_id)
+        scanner = services.scanner
+        async with scanner.moving:
+            # mark it first, so it can't be moved out again even if the app closes now
+            store.mark_restored(row_id)
+            try:
+                await asyncio.to_thread(scanner.provider.restore, row.provider_id)
+            except ProviderError as exc:
+                # it didn't move, so take the mark off again
+                store.mark_restored(row_id, False)
+                if isinstance(exc, MessageGone):
+                    return back(f"/emails/{row_id}", "gone")
+                return back(
+                    f"/emails/{row_id}", "auth" if isinstance(exc, AuthRequired) else "mailbox"
+                )
         return back(f"/emails/{row_id}", "restored")
 
     @app.post("/emails/{row_id}/rescan")

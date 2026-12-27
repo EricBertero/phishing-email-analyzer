@@ -4,12 +4,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import FIXTURES, build_eml
 from fake_gmail import FakeGmail
+from fake_graph import FakeGraph, FakeSession
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from phishanalyzer.analyzers import offline_analyzers
 from phishanalyzer.models import Finding, Level, Severity, Verdict
+from phishanalyzer.providers import ProviderError
 from phishanalyzer.providers.gmail import GmailProvider
+from phishanalyzer.providers.outlook import OutlookProvider
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
@@ -502,3 +505,42 @@ def test_restore_needs_the_form_token(env):
     row = deliver_and_scan(env, "bad", PHISH)
     env.client.post(f"/emails/{row.id}/restore", data={"csrf": "wrong"})
     assert "INBOX" not in env.gmail.messages_by_id["bad"]["labelIds"]
+
+
+def test_button_stays_after_the_level_drops_or_quarantine_is_turned_off(env):
+    env.settings.quarantine_critical = True
+    row = deliver_and_scan(env, "bad", PHISH)
+    env.settings.quarantine_critical = False
+    with Session(env.store.engine) as session:
+        saved = session.get(ScannedEmail, row.id)
+        saved.level = Level.CLEAN
+        session.add(saved)
+        session.commit()
+    # it is still out of the inbox, so the way back has to stay
+    assert "Move it back to my inbox" in env.client.get(f"/emails/{row.id}").text
+    token = {"csrf": csrf_of(env)}
+    env.client.post(f"/emails/{row.id}/restore", data=token)
+    again = env.client.post(f"/emails/{row.id}/restore", data=token)
+    assert "back in your inbox" in again.text
+
+
+def test_a_move_that_fails_keeps_the_button(env, monkeypatch):
+    env.settings.quarantine_critical = True
+    row = deliver_and_scan(env, "bad", PHISH)
+
+    def offline(message_id):
+        raise ProviderError("offline")
+
+    monkeypatch.setattr(env.scanner.provider, "restore", offline)
+    env.client.post(f"/emails/{row.id}/restore", data={"csrf": csrf_of(env)})
+    assert env.store.get_row_by_id(row.id).restored is False
+
+
+def test_outlook_email_can_be_moved_back():
+    graph = FakeGraph()
+    provider = OutlookProvider(FakeSession(), graph.client())
+    graph.deliver("a")
+    provider.apply_level("a", Level.CRITICAL, quarantine=True)
+    assert graph.folder_of("a") != "Inbox"
+    provider.restore("a")
+    assert graph.folder_of("a") == "Inbox"
