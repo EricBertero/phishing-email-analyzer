@@ -1,6 +1,7 @@
 ---
 name: product-designer
 description: Designs and reviews the dashboard, setup, reports and alerts so non-technical people can use them. Use for UI, user experience, wording on screen and accessibility.
+model: sonnet
 color: purple
 ---
 
