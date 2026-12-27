@@ -87,7 +87,8 @@ def delete_everything(settings: Settings) -> tuple[int, list[str]]:
         except OperationalError:
             problems.append(f"{db}: another program is using it")
         except (DatabaseError, NewerDatabase):
-            # Damaged or from a newer version, so it can't be emptied. Remove it with the two files SQLite keeps next to it.
+            # Damaged or from a newer version, so it can't be emptied. Remove it with the two
+            # files SQLite keeps next to it.
             for name in (db.name, f"{db.name}-wal", f"{db.name}-shm"):
                 problems += _delete_file(db.with_name(name))
     return reports, problems
