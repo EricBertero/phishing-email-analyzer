@@ -26,22 +26,23 @@ blocking you and stop. Don't invent work.
 ## Stacks
 
 Work goes on overnight and Eric merges in the morning, so a lead can build on their own
-finished work before it's merged. That's a stack: each pull request targets the branch of the
-one below it.
+finished work before it's merged.
 
-- At most three open pull requests per lead. Only stack on a finished one with green checks.
-- Write "Stacked on #12, merge that first" at the top of the description.
+- At most three open pull requests per lead. Only build on a finished one with green checks.
+- Every pull request targets `main`, never another branch. Merged into another branch, the
+  work wouldn't reach `main`.
+- Write "Depends on #12" at the top of the description. Until #12 is merged, the page also
+  shows its changes, so link to the comparison with only yours:
+  `https://github.com/EricBertero/phishing-email-analyzer/compare/<branch below>...<your branch>`.
 - To correct an earlier pull request, fix it on its own branch. Then merge that branch into
-  the next one, and so on up the stack. Don't copy the fix, rebase or force-push.
-- After the one below is merged, check that the next one targets `main`. If it still targets
-  the old branch, change its base to `main`, because merging it into an old branch wouldn't
-  reach `main`. Then merge `main` into it so the checks run again.
-- If an earlier pull request is closed without merging, stop and ask Eric what to do with the
-  ones above it.
+  the next one, and so on up. Don't copy the fix, rebase or force-push.
+- After one is merged, merge `main` into the next one so its checks run again.
+- If one is closed without merging, stop and ask Eric what to do with the ones built on it.
+- Before you finish, test-merge your branch with the other leads' open branches. Whoever has
+  the higher number fixes the conflict, by merging the lower one into their branch.
 
-Merge from the bottom up with "Create a merge commit". Squashing makes the next pull request
-conflict with changes it already has. Delete each branch after merging, and GitHub moves the
-next pull request to `main` by itself.
+Eric merges in number order unless a description says otherwise, always with "Create a merge
+commit". Squashing makes the next pull request conflict with changes it already has.
 
 ## Checks on every pull request
 
