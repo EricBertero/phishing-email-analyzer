@@ -90,6 +90,7 @@ Made by Eric on 2026-12-27.
 | ID | Item | Done when | Owner | Status |
 |---|---|---|---|---|
 | 33 | No non-commercial services in the paid version | VirusTotal, AbuseIPDB, URLhaus, Spamhaus DQS and Hybrid Analysis can't be turned on in the version we sell. Needs items 29 to 31. | Threat intel | done |
+| 511 | Releases with the installer | Every release has the tested Windows installer, and the installed app says on Home when a newer version is out. | Engineering | done |
 | 26 | Signed installer with updates | The installer is signed, so Windows doesn't warn about it, and the app updates itself. macOS follows. Signing needs a certificate from Eric. | Engineering | needs Eric |
 | 508 | Windows installer | An installer that needs no Python or admin password. The app starts with Windows, has an icon next to the clock, and keeps its data in the user's own folder. Every build is installed and tried on a real Windows machine. | Engineering | done |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |

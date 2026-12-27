@@ -59,8 +59,9 @@ comment that says why it can't be reached.
 ## Releases
 
 Change `__version__` in `src/phishanalyzer/__init__.py` in a pull request. When Eric merges
-it, `release.yml` tests, builds, tags and publishes a GitHub release. No version change means
-no release.
+it, `release.yml` tests, builds, tags and publishes a GitHub release with the Windows installer.
+No version change means no release. The installed app looks for a new release once a day and
+links to it on Home.
 
 The Windows installer comes from `windows-app.yml`. Its libraries have fixed versions, so after
 changing the ones in `pyproject.toml`, make the list again:
