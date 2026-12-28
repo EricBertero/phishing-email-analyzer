@@ -1,6 +1,6 @@
 # Product description
 
-Phishing Email Analyzer watches a Gmail inbox and scores every incoming email for phishing
+Phishing Email Analyzer watches a Gmail or Outlook inbox and scores every incoming email for phishing
 risk. It's an app installed on the user's own computer, for small and medium businesses and
 private users who don't have a security team.
 
@@ -11,8 +11,10 @@ there does IT full time, and one fake payment request can cost them real money.
 
 What this customer needs before we can sell to them:
 
-- Outlook as well as Gmail (backlog items 12 and 18). Only Gmail works today.
-- Fake boss and changed bank details emails get caught (items 1 and 2). They're missed today.
+- Outlook as well as Gmail (backlog items 12 and 18). Built, but never run on a real Outlook
+  mailbox.
+- Fake boss and changed bank details emails get caught (items 1 and 2). The common kinds are
+  flagged now, but it hasn't been measured on real mail.
 - Each employee can install and connect it without help (items 19, 26 and 34).
 
 We're assuming each employee installs the app on their own computer, so the owner doesn't get
@@ -26,7 +28,8 @@ sources. Each email gets a label from Clean to Critical. Critical ones also get 
 an optional AI-written summary, and can be moved out of the inbox automatically.
 
 Full email bodies and attachments are never stored, and attachments are checked on the
-computer. The text for the product page is in [WEBSITE.md](WEBSITE.md).
+computer. The text for the product page is in [WEBSITE.md](WEBSITE.md). Drafts of the
+[privacy policy](PRIVACY.md) and [terms](TERMS.md) are waiting for a lawyer's review.
 
 ## Goal
 
