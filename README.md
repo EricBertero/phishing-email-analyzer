@@ -338,6 +338,8 @@ people:
   maker. Turn the check off with `intel.antivirus: false`.
 - The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
   `never`). It never gets message text. See [Sandbox](#sandbox).
+- Links found inside attached PDFs and Office files are treated like links in the message. If you
+  turned on an online link check such as VirusTotal, they go there too. The files don't.
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,
   never attachments or full links. See [AI summary](#ai-summary).
 
