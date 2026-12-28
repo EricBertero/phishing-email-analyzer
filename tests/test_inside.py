@@ -11,12 +11,19 @@ import io
 import struct
 import time
 import zipfile
+import zlib
 
 import pytest
 from conftest import make_email, run, signals
 from pypdf import PdfWriter
 from pypdf.annotations import Link
-from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    NameObject,
+    StreamObject,
+    TextStringObject,
+)
 
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.parsing import inside
@@ -163,7 +170,8 @@ def test_a_link_to_write_an_email_is_not_a_web_link():
         ({"action": "/Launch", "opens": r"\\203.0.113.9\a.pdf"}, "attachments.pdf_starts_program"),
         ({"packed": "invoice.pdf.exe"}, "attachments.hidden_program"),
         ({"packed": "macro.docm"}, "attachments.hidden_program"),
-        ({"password": "secret"}, "attachments.unread"),
+        ({"password": "secret"}, "attachments.locked"),
+        ({"script": "event.value=1;app.launchURL('x')"}, "attachments.pdf_script"),
     ],
 )
 def test_bad_things_in_a_pdf(made, signal):
@@ -176,7 +184,10 @@ def test_bad_things_in_a_pdf(made, signal):
         {"link": LINK},
         # a form that adds up its boxes, an electronic invoice, and a PDF locked against changes
         {"script": 'AFSimple_Calculate("SUM", new Array("a", "b"));'},
+        {"script": "this.print(true);"},
+        {"script": "if (event.value < 1) app.alert('Too low');"},
         {"action": "/Launch", "opens": "annex 2.pdf"},
+        {"action": "/Launch", "opens": "annexes/price-list.xlsx"},
         {"packed": "factur-x.xml"},
         {"password": ""},
     ],
@@ -207,6 +218,11 @@ def test_macros_that_start_by_themselves():
         'Sub Workbook_Open()\r\nSet d = CreateObject("Scripting.Dictionary")\r\nEnd Sub\r\n',
         # starts a program, but only when somebody asks for it
         'Sub MakeReport()\r\nShell "notepad.exe"\r\nEnd Sub\r\n',
+        # opens a folder from a button, and the part that starts by itself doesn't use it
+        "Sub Workbook_Open()\r\nSheets(1).Activate\r\nEnd Sub\r\n"
+        'Sub OpenFolder()\r\nShell "explorer.exe"\r\nEnd Sub\r\n',
+        # gets the exchange rates
+        'Sub Workbook_Open()\r\nSet x = CreateObject("MSXML2.XMLHTTP")\r\nEnd Sub\r\n',
         # only in a comment
         'Sub Workbook_Open()\r\n\' Shell "x"\r\nEnd Sub\r\n',
     ],
@@ -228,6 +244,25 @@ def test_code_with_copies_and_split_lines_is_read():
     assert "attachments.macro_attack" in scan("a.doc", macro_file(split))
 
 
+def test_macros_that_call_the_bad_part():
+    code = "Sub AutoOpen()\r\nStepOne\r\nEnd Sub\r\nSub StepOne()\r\nStepTwo\r\nEnd Sub\r\n"
+    code += 'Private Function StepTwo()\r\nShell "x.exe"\r\nEnd Function\r\n'
+    assert "attachments.macro_attack" in scan("a.doc", macro_file(code))
+
+
+def test_macros_that_call_windows_directly():
+    code = 'Private Declare PtrSafe Function Go Lib "kernel32" Alias "WinExec" (x)\r\n'
+    assert "attachments.macro_attack" not in scan("a.doc", macro_file(code))
+    code += 'Sub AutoOpen()\r\nGo "x"\r\nEnd Sub\r\n'
+    assert "attachments.macro_attack" in scan("a.doc", macro_file(code))
+
+
+def test_macros_under_another_name():
+    link = b'<R><Relationship Type="http://x/vbaProject" Target="notes.bin"/></R>'
+    data = office(**{"word/notes.bin": macro_file(ATTACK), "word/_rels/a.rels": link})
+    assert "attachments.macro_attack" in scan("a.docm", data)
+
+
 def test_old_macros_in_a_hidden_sheet():
     assert scan("a.xlsx", office(**{"xl/macrosheets/sheet1.xml": b"<x/>"})) == {"attachments.macro"}
 
@@ -239,6 +274,10 @@ def test_old_macros_in_a_hidden_sheet():
         ("attachedTemplate", "&#104;ttps://other.example/t.dotm", True),
         ("oleObject", "mhtml:https://other.example/x.html", True),
         ("attachedTemplate", r"\\203.0.113.9\share\t.dotm", True),
+        # valid in XML, and easy to miss
+        ("attachedTemplate", "https://other.example/t.dotm?a>b", True),
+        ("attachedTemplate", r"file:///\\OFFICE-SERVER\Templates\letter.dotx", False),
+        ("oleObject", r"file:///\\192.168.1.5\Finance\figures.xlsx!Sheet1", False),
         ("attachedTemplate", "file:///C:/Users/lena/Templates/letter.dotx", False),
         ("image", "https://greenacre.example/logo.png", False),
     ],
@@ -246,6 +285,21 @@ def test_old_macros_in_a_hidden_sheet():
 def test_parts_loaded_from_somewhere_else(kind, target, bad):
     data = office(**{"word/_rels/settings.xml.rels": relation(kind, target)})
     assert scan("letter.docx", data) == ({"attachments.loads_from_outside"} if bad else set())
+
+
+def test_a_template_of_the_senders_own_company():
+    # make_email writes from example.com
+    hosts = {"docs.example.com": False, "example.sharepoint.com": False}
+    for host, bad in (hosts | {"other.sharepoint.com": True}).items():
+        data = office(**{"a.rels": relation("attachedTemplate", f"https://{host}/t.dotx")})
+        assert ("attachments.loads_from_outside" in scan("a.docx", data)) is bad
+
+
+def test_padding_in_front_of_a_link_makes_the_result_partial():
+    data = office(**{"a.rels": b" " * 1_100_000 + relation("attachedTemplate", LINK)})
+    email = make_email(attachments=[("a.docx", data)])
+    findings = run(AttachmentAnalyzer(), email)
+    assert [(f.signal, f.unavailable) for f in findings] == [("attachments.unread", True)]
 
 
 def test_a_link_in_a_word_file_is_checked():
@@ -298,6 +352,73 @@ def test_a_folder_that_holds_itself_ends():
     data[place + 2 : place + 6] = struct.pack("<I", 18)
     data[place + 25] = 2
     assert FileReader().read(bytes(data)).files == []
+
+
+def test_macro_code_of_empty_lines_is_quick():
+    start = time.perf_counter()
+    assert not inside._is_attack("\n" * 2_000_000)
+    assert not inside._is_attack("sub a\n" * 300_000)
+    assert not inside._is_attack(" _\n" * 500_000)
+    assert time.perf_counter() - start < 6
+
+
+def test_a_script_that_unpacks_to_gigabytes_is_cut():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    code = StreamObject()
+    code._data = zlib.compress(b"a" * 50_000_000)
+    code[NameObject("/Filter")] = NameObject("/FlateDecode")
+    assert len(inside._script(code)) == inside.MAX_LIST
+    # packed twice is only useful for hiding or for wasting time
+    code[NameObject("/Filter")] = ArrayObject([NameObject("/FlateDecode")] * 2)
+    assert inside._script(code) is None
+
+
+def test_an_action_written_down_somewhere_else_is_found():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    kind = writer._add_object(NameObject("/Launch"))
+    writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+        {NameObject("/S"): kind, NameObject("/F"): TextStringObject("cmd.exe")}
+    )
+    file = io.BytesIO()
+    writer.write(file)
+    assert "attachments.pdf_starts_program" in scan("a.pdf", file.getvalue())
+
+
+def test_a_slow_file_leaves_time_for_the_next_one(monkeypatch):
+    reader = FileReader()
+    monkeypatch.setattr(inside, "MAX_FILE_SECONDS", 0)
+    assert reader.read(pdf(link=LINK)).unread
+    monkeypatch.setattr(inside, "MAX_FILE_SECONDS", 1.5)
+    assert reader.read(pdf(action="/Launch")).starts_program
+
+
+def test_links_in_a_file_do_not_push_out_the_ones_in_the_message():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    for number in range(300):
+        link = Link(rect=(0, 0, 9, 9), url=f"https://site{number}.example/")
+        writer.add_annotation(0, link)
+    file = io.BytesIO()
+    writer.write(file)
+    text = "https://www.google.com/url?q=https://other.example/login"
+    email = make_email(text=text, attachments=[("a.pdf", file.getvalue())] * 2)
+    assert [u.url for u in email.urls][:2] == [text, "https://other.example/login"]
+    assert len(email.urls) == 2 + inside.MAX_LINKS
+    assert email.links_skipped
+
+
+def test_the_same_small_sign_in_many_files_counts_once():
+    files = [(f"{n}.pdf", pdf(script="app.launchURL('x')")) for n in range(4)]
+    findings = run(AttachmentAnalyzer(), make_email(attachments=files))
+    assert [f.points for f in findings] == [15]
+
+
+def test_a_damaged_file_leaves_nothing_in_the_log(caplog):
+    with caplog.at_level(0):
+        FileReader().read(pdf(link=LINK).replace(b"/Catalog", b"/Catalog/X [SECRETWORD 5]>>\n"))
+    assert "SECRETWORD" not in caplog.text
 
 
 def test_nothing_from_a_file_is_saved():

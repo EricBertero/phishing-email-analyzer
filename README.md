@@ -160,7 +160,7 @@ Forwarded emails work too: the original sender in the forwarded block is analyse
 | Spam filters | SpamAssassin/rspamd `X-Spam-*` and Exchange SCL verdicts (spam-positive only) |
 | Content | credential requests, urgency, prize lures, payment lures (English and Italian); HTML forms |
 | Links | shown vs. real destination, raw IPs, shorteners, free hosting used for phishing pages, punycode, `user@host` tricks. Links are never opened |
-| Attachments | executables and scripts, double extensions, content that doesn't match its extension, Office macros, HTML/SVG pages, archives containing executables, password-protected archives |
+| Attachments | executables and scripts, double extensions, content that doesn't match its extension, Office macros and what they do, links, scripts and hidden files in PDFs, programs in disk images, HTML/SVG pages, archives containing executables, password-protected archives |
 | Threat intel | see below: link, domain, IP and attachment reputation; a real spam score |
 
 ## Threat intel

@@ -10,61 +10,81 @@ The files are only read. Nothing in them is run, saved to disk, opened or sent a
 
 from __future__ import annotations
 
-import html
 import io
 import logging
 import re
 import time
 import zipfile
+import zlib
 from collections import deque
 from collections.abc import Iterator
+from xml.parsers import expat
 
 import olefile
 from pypdf import PdfReader
-from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 
 from phishanalyzer.models import FileContents
 from phishanalyzer.parsing.filetype import sniff
 
 log = logging.getLogger(__name__)
 
+# this library writes pieces of a damaged file into the log, and those are private
+logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
+
 # limits so a file made to waste memory or time gets skipped
-MAX_BYTES = 50_000_000
+MAX_BYTES = 20_000_000
 MAX_SECONDS = 4.0
+# one slow file must leave some time for the others
+MAX_FILE_SECONDS = 1.5
 MAX_OBJECTS = 50_000
 MAX_LINKS = 200
 MAX_NAMES = 2_000
-MAX_CODE = 5_000_000
+MAX_CODE = 2_000_000
 MAX_LIST = 1_000_000
 
-# these add up or check the boxes of a form, which every program for forms writes
-_FORM_CODE = re.compile(r"\s*(?:AF\w+\s*\(|event\.value\s*=)")
-
-# the name of a PDF in the same folder
-_NEXT_PDF = re.compile(r"[\w .()-]+\.pdf\Z", re.I)
+# What a script in a PDF needs to open, send or hide something. Forms use scripts too, but only to
+# add up boxes, check a date or print.
+_BAD_SCRIPT = re.compile(
+    r"launchurl|geturl|opendoc|exportdataobject|importdataobject|\beval\b|unescape|fromcharcode"
+    r"|bytetochar|\bcollab\b|newplayer|\bsoap\b|net\.http|\b(?:app|this|doc|event)\s*\[",
+    re.I,
+)
+_WEB_LINK = re.compile(r"https?://[^\s\"'<>()\\]{1,2000}", re.I)
+# a document next to the PDF. Some forms open their second part this way.
+_NEXT_FILE = re.compile(r"(?!/)[^\\:]{1,300}\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|png|jpe?g)\Z", re.I)
 
 # the names that make a macro start without a click on anything
 _BY_ITSELF = re.compile(
-    r"\bsub\s+(?:auto_?(?:open|exec|close|new|exit)|document_?(?:open|close|new|beforeclose)"
+    r"(?:auto_?(?:open|exec|close|new|exit)|document_?(?:open|close|new|beforeclose)"
     r"|(?:this)?workbook_(?:open|activate|beforeclose|windowactivate)|presentation_open"
-    r"|\w+_(?:layout|painted|painting|mousemove|mousehover|gotfocus))\b"
+    r"|\w+_(?:layout|painted|painting|mousemove|mousehover|gotfocus))"
 )
-# what a macro needs to start a program or to download one
+# where a piece of macro code starts, with its name
+_PROCEDURE = re.compile(
+    r"(?m)^[ \t]*(?:(?:public|private|friend|static|declare|ptrsafe)[ \t]+)*(?:sub|function)[ \t]+(\w+)"
+)
+# what a macro needs to start a program or to save one
 _ACTS = re.compile(
-    r"\bshell(?:execute\w*)?\s*[(\"]|\bshell\s+\w|wscript\.shell|shell\.application|powershell"
-    r"|\bmshta\b|certutil|bitsadmin|\bcmd(?:\.exe)?\s*/c|urldownloadtofile|\bmsxml2\."
-    r"|microsoft\.xmlhttp|winhttp|adodb\.stream|schedule\.service|winmgmts:|virtualalloc"
-    r"|createthread|callbyname|"
-    # a hidden name instead of a written one, like CreateObject(x & y)
-    r"\bcreateobject\s*\(\s*[^\"\s]|\bcreateobject\s*\(\s*\"[^\"]*\"\s*&"
+    r"\bshell(?:execute\w*)?\s*[(\"]|\bshell[ \t]+\w|wscript\.shell|shell\.application|powershell"
+    r"|\bmshta\b|certutil|bitsadmin|\bcmd(?:\.exe)?\s*/c|urldownloadtofile|adodb\.stream"
+    r"|savetofile|schedule\.service|winmgmts:|virtualalloc|createthread|callbyname|winexec"
+    r"|createprocess|\bgetobject\s*\(\s*\"new:|"
+    # a name put together from pieces, like CreateObject("WSc" & x)
+    r"\bcreateobject\s*\(\s*(?:\"[^\"\n]*\"\s*[&+]|\w+\s*[&+(])"
 )
 # the start of a macro's code, which is always the word "Attribute"
 _CODE_START = re.compile(rb"\x01..\x00?Attribut", re.S)
 
-_RELATION = re.compile(r"<(?:\w+:)?Relationship\s[^<>]*>", re.I)
-_ATTRIBUTE = re.compile(r"\b(Type|Target|TargetMode)\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
 # parts of a document that can bring in code, so they shouldn't come from the internet
 _LOADED = ("attachedtemplate", "oleobject", "frame", "subdocument")
+# \\server\folder, also written as a file link
+_SHARE = re.compile(r"(?:file:/*)?(?:\\\\|//)([^\\/]+)[\\/]", re.I)
+_AT_THE_OFFICE = re.compile(
+    r"[^.]+|.+\.(?:local|lan|internal|corp|home|intranet)|10\..+|192\.168\..+"
+    r"|172\.(?:1[6-9]|2\d|3[01])\..+|127\..+",
+    re.I,
+)
 
 _SECTOR = 2048
 
@@ -73,15 +93,18 @@ class FileReader:
     """Reads the attachments of one email, with one time limit for all of them together."""
 
     def __init__(self) -> None:
-        self._deadline = time.monotonic() + MAX_SECONDS
+        self._end = time.monotonic() + MAX_SECONDS
+        # when the file that's being read has used up its share
+        self._file_end = self._end
 
     def read(self, data: bytes) -> FileContents | None:
         """What's inside a file, or None for a kind that isn't looked into."""
         kind = sniff(data)
-        reader = {"pdf": self._pdf, "zip": self._office, "ole": self._ole, "iso": self._image}
+        reader = {"pdf": self._pdf, "zip": self._office, "ole": self._macros, "iso": self._image}
         if kind not in reader:
             return None
         found = FileContents()
+        self._file_end = min(time.monotonic() + MAX_FILE_SECONDS, self._end)
         if len(data) > MAX_BYTES or self._late():
             found.unread = True
             return found
@@ -93,14 +116,14 @@ class FileReader:
         return found
 
     def _late(self) -> bool:
-        return time.monotonic() > self._deadline
+        return time.monotonic() > self._file_end
 
     # ------------------------------------------------------------------ PDF
     def _pdf(self, data: bytes, found: FileContents) -> None:
         reader = PdfReader(io.BytesIO(data))
         # many PDFs are locked against changes only, and open with an empty password
         if reader.is_encrypted and not reader.decrypt(""):
-            found.unread = True
+            found.locked = True
             return
         # A link or a script can hang on many places, so walk through everything in the file
         waiting: deque = deque([reader.trailer.get("/Root")])
@@ -130,67 +153,67 @@ class FileReader:
                 waiting.extend(list.__iter__(item))
 
     def _pdf_piece(self, piece: DictionaryObject, found: FileContents) -> None:
-        action = piece.get("/S")
-        target = piece.get("/URI" if action == "/URI" else "/F")
+        action = _value(piece, "/S")
+        target = _value(piece, "/URI" if action == "/URI" else "/F")
         if isinstance(target, DictionaryObject):
-            target = target.get("/UF") or target.get("/F")
-        if action in ("/URI", "/SubmitForm"):
+            target = _value(target, "/UF") or _value(target, "/F")
+        if action in ("/URI", "/SubmitForm", "/GoToR"):
             _add_link(found, target)
-        # some forms open the PDF next to them this way, and that's harmless
-        elif action == "/Launch" and ("/Win" in piece or not _NEXT_PDF.match(str(target))):
+        elif action == "/Launch" and ("/Win" in piece or not _NEXT_FILE.match(str(target))):
             found.starts_program = True
         if "/JS" in piece:
-            code = piece["/JS"]
-            text = code.get_data()[:MAX_CODE] if hasattr(code, "get_data") else code
-            text = text.decode("latin-1") if isinstance(text, bytes) else str(text)
-            if text.strip() and not _FORM_CODE.match(text):
-                found.script = True
+            code = _script(_value(piece, "/JS"))
+            # code that's packed in an odd way has something to hide
+            found.script |= code is None or bool(_BAD_SCRIPT.search(code))
+            for link in _WEB_LINK.findall(code or ""):
+                _add_link(found, link)
         # a file packed into the PDF
-        if "/EF" in piece and len(found.files) < MAX_NAMES:
-            found.files.append(str(piece.get("/UF") or piece.get("/F") or "")[:200])
+        if "/EF" in piece:
+            if len(found.files) < MAX_NAMES:
+                found.files.append(str(_value(piece, "/UF") or _value(piece, "/F") or "")[:200])
+            else:
+                found.unread = True
 
     # ------------------------------------------------------------------ Office files
     def _office(self, data: bytes, found: FileContents) -> None:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            entries = archive.infolist()[:MAX_NAMES]
-            names = {entry.filename.lower() for entry in entries}
+            entries = {entry.filename.lower(): entry for entry in archive.infolist()}
             # other zip files are checked by their list of names
-            if "[content_types].xml" not in names:
+            if "[content_types].xml" not in entries:
                 return
             # macros of the old kind sit in a hidden sheet, also in files that end in .xlsx
-            found.macros = any("/macrosheets/" in name for name in names)
-            for entry in entries:
+            found.macros = any("/macrosheets/" in name for name in entries)
+            macros = {"vbaproject.bin"}
+            for name in [name for name in entries if name.endswith(".rels")]:
                 if self._late():
                     found.unread = True
                     return
-                name = entry.filename.lower()
-                if name.endswith("vbaproject.bin"):
-                    found.macros = True
-                    self._macros(_unpack(archive, entry, MAX_CODE), found)
-                elif name.endswith(".rels"):
-                    _relations(_unpack(archive, entry, MAX_LIST), found)
-
-    def _ole(self, data: bytes, found: FileContents) -> None:
-        self._macros(data, found)
+                raw = _unpack(archive, entries[name], MAX_LIST, found)
+                # the macros can have any name, and this says which one
+                macros |= _relations(raw, found)
+            for name in [name for name in entries if name.rsplit("/", 1)[-1] in macros]:
+                found.macros = True
+                if self._late():
+                    found.unread = True
+                    return
+                self._macros(_unpack(archive, entries[name], MAX_BYTES, found), found)
 
     def _macros(self, data: bytes, found: FileContents) -> None:
         with olefile.OleFileIO(io.BytesIO(data)) as ole:
-            code = []
-            for path in ole.listdir()[:MAX_NAMES]:
-                if self._late():
+            code, size = [], 0
+            for path in ole.listdir():
+                if self._late() or size > MAX_CODE:
                     found.unread = True
                     break
-                if path[-1].lower() in ("_vba_project", "dir"):
-                    found.macros |= path[-1].lower() == "_vba_project"
+                name = path[-1].lower()
+                found.macros |= name == "_vba_project"
+                if name in ("_vba_project", "dir"):
                     continue
                 stream = ole.openstream(path).read(MAX_CODE)
                 if start := _CODE_START.search(stream):
                     code.append(_decompress(stream[start.start() :]))
-        # VBA ignores upper case, and " _" goes on with the same line
-        text = re.sub(r"\s_\r?\n\s*", " ", "\n".join(code)).lower()
-        # a comment does nothing
-        text = re.sub(r"(?m)^\s*(?:'|rem\s).*$", "", text)
-        found.macros_attack = bool(_BY_ITSELF.search(text) and _ACTS.search(text))
+                    size += len(code[-1])
+        found.macros_attack |= _is_attack("\n".join(code)[: 2 * MAX_CODE])
 
     # ------------------------------------------------------------------ disk images
     def _image(self, data: bytes, found: FileContents) -> None:
@@ -221,34 +244,115 @@ class FileReader:
                     found.files.append(name[:200])
 
 
+def _value(piece: DictionaryObject, key: str) -> object:
+    """A value of a PDF piece, also when it's written down somewhere else in the file."""
+    try:
+        return piece[key]
+    except Exception:  # not there, or the place it points to is damaged
+        return None
+
+
+def _script(code: object) -> str | None:
+    """The text of a script, or None when it's packed in a way nobody needs."""
+    if not isinstance(code, StreamObject):
+        return code.decode("latin-1") if isinstance(code, bytes) else str(code or "")
+    raw, packed = code._data, _value(code, "/Filter")
+    if packed in ("/FlateDecode", ["/FlateDecode"]) and not _value(code, "/DecodeParms"):
+        # stop at the limit, because a tiny piece can unpack to gigabytes
+        raw = zlib.decompressobj().decompress(raw, MAX_LIST)
+    elif packed:
+        return None
+    wide = raw.startswith((b"\xfe\xff", b"\xff\xfe"))
+    return raw[:MAX_LIST].decode("utf-16" if wide else "latin-1", errors="replace")
+
+
 def _add_link(found: FileContents, target: object) -> None:
     if isinstance(target, bytes):
         target = target.decode("latin-1")
     link = str(target or "").strip()
-    if len(found.links) < MAX_LINKS and link and link not in found.links:
+    if not link or link in found.links:
+        return
+    if len(found.links) < MAX_LINKS:
         found.links.append(link)
+    else:
+        found.links_skipped = True
 
 
-def _unpack(archive: zipfile.ZipFile, entry: zipfile.ZipInfo, most: int) -> bytes:
+def _unpack(
+    archive: zipfile.ZipFile, entry: zipfile.ZipInfo, most: int, found: FileContents
+) -> bytes:
     # only read up to the limit, because a tiny zip can unpack to gigabytes
     with archive.open(entry) as file:
-        return file.read(most)
+        data = file.read(most + 1)
+    found.unread |= len(data) > most
+    return data
 
 
-def _relations(data: bytes, found: FileContents) -> None:
-    """The links of an Office file, and the parts it loads from somewhere else."""
-    wide = data.startswith((b"\xff\xfe", b"\xfe\xff"))
-    text = data.decode("utf-16" if wide else "utf-8", errors="replace")
-    for tag in _RELATION.findall(text):
-        facts = {k.lower(): html.unescape(v[1:-1]).strip() for k, v in _ATTRIBUTE.findall(tag)}
-        target = facts.get("target", "")
-        kind = facts.get("type", "").rsplit("/", 1)[-1].lower()
-        if facts.get("targetmode", "").lower() != "external":
-            continue
+def _relations(data: bytes, found: FileContents) -> set[str]:
+    """Read one list of links in an Office file. Gives back the names of the macro files."""
+    macros = set()
+
+    def start(tag: str, facts: dict[str, str]) -> None:
+        kind = facts.get("Type", "").rsplit("/", 1)[-1].lower()
+        target = facts.get("Target", "").strip()
+        if kind == "vbaproject":
+            macros.add(target.rsplit("/", 1)[-1].lower())
+        if facts.get("TargetMode", "").lower() != "external":
+            return
         if kind == "hyperlink":
             _add_link(found, target)
-        elif kind in _LOADED and re.match(r"https?:|ftp:|mhtml:|\\\\|file:/*\\\\", target, re.I):
-            found.loads_from_outside = True
+        elif kind in _LOADED and (host := _outside(target)) and len(found.outside) < MAX_LINKS:
+            found.outside.append(host)
+
+    def refuse(*_: object) -> None:
+        # Office never writes these, and they can blow up to a huge text
+        raise ValueError("entities")
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    parser.StartDoctypeDeclHandler = refuse
+    try:
+        parser.Parse(data, True)
+    except (expat.ExpatError, ValueError):
+        found.unread = True
+    return macros
+
+
+def _outside(target: str) -> str | None:
+    """The computer a part is loaded from, or None when it's this one or one in the office."""
+    target = re.sub(r"^mhtml:", "", target, flags=re.I)
+    if match := re.match(r"(?:https?|ftp)://([^/\\?#]+)", target, re.I):
+        return match.group(1).rsplit("@", 1)[-1].split(":")[0].lower()
+    share = _SHARE.match(target)
+    if share and not _AT_THE_OFFICE.fullmatch(share.group(1)):
+        # \\server@SSL\folder is a web address too
+        return share.group(1).split("@")[0].lower()
+    return None
+
+
+def _is_attack(code: str) -> bool:
+    """True when macros start by themselves and then start or save a program."""
+    # VBA ignores upper case, and " _" goes on with the same line
+    text = re.sub(r"[ \t]_\r?\n[ \t]*", " ", code).lower()
+    # a comment does nothing
+    text = re.sub(r"(?m)^[ \t]*(?:'|rem[ \t]).*$", "", text)
+    starts = list(_PROCEDURE.finditer(text))
+    pieces: dict[str, str] = {}
+    ends = [following.start() for following in starts[1:]] + [len(text)]
+    for this, end in zip(starts, ends, strict=False):
+        name = this.group(1)
+        pieces[name] = pieces.get(name, "") + text[this.end() : end]
+    # follow the code from the pieces that start by themselves to the ones they mention
+    waiting = [name for name in pieces if _BY_ITSELF.fullmatch(name)]
+    seen = set(waiting)
+    while waiting:
+        body = pieces[waiting.pop()]
+        if _ACTS.search(body):
+            return True
+        called = (set(re.findall(r"\w+", body)) & pieces.keys()) - seen
+        seen |= called
+        waiting.extend(called)
+    return False
 
 
 def _decompress(data: bytes) -> str:

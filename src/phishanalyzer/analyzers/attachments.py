@@ -10,6 +10,7 @@ import io
 import zipfile
 from pathlib import PurePosixPath
 
+from phishanalyzer.domains import domain_of_address, registrable_domain, same_org
 from phishanalyzer.models import Attachment, Email, FileContents, Finding, Severity
 from phishanalyzer.parsing.filetype import PROGRAMS, risky_ending, sniff
 
@@ -35,12 +36,22 @@ _EXPECTED_KINDS = {
 }  # fmt: skip
 
 _MAX_ZIP_ENTRIES = 1000
+# honest files can have these too, so they count only once for each email
+ONCE = {"attachments.pdf_script", "attachments.loads_from_outside", "attachments.locked"}
 
 
 def _extensions(filename: str) -> list[str]:
     """`Invoice.PDF.exe` -> ["pdf", "exe"] (lowercased, trailing dots/spaces removed)."""
     name = filename.strip().rstrip(". ").lower()
     return [s.lstrip(".") for s in PurePosixPath(name).suffixes if 1 < len(s) <= 12]
+
+
+def _is_own(host: str, sender: str | None) -> bool:
+    """True for the sender's own site or their own part of SharePoint."""
+    if not sender:
+        return False
+    company = (registrable_domain(sender) or sender).split(".")[0]
+    return same_org(host, sender) or host == f"{company}.sharepoint.com"
 
 
 def _risky_names(names: list[str]) -> list[str]:
@@ -67,10 +78,14 @@ class AttachmentAnalyzer:
     async def analyze(self, email: Email) -> list[Finding]:
         findings: list[Finding] = []
         for att in email.attachments:
-            findings += self._check(att)
+            for finding in self._check(att, domain_of_address(email.from_addr)):
+                # three invoices from the same program aren't three times as bad
+                if finding.signal in ONCE and any(f.signal == finding.signal for f in findings):
+                    continue
+                findings.append(finding)
         return findings
 
-    def _check(self, att: Attachment) -> list[Finding]:
+    def _check(self, att: Attachment, sender: str | None) -> list[Finding]:
         name = att.filename or "(unnamed)"
         exts = _extensions(att.filename or "")
         # without an ending in the name, the declared type decides how a computer opens it
@@ -131,7 +146,7 @@ class AttachmentAnalyzer:
                 Severity.HIGH,
                 f"The macros in '{name}' start by themselves and run or download something.",
             )
-        if inside.loads_from_outside:
+        if any(not _is_own(host, sender) for host in inside.outside):
             add(
                 "attachments.loads_from_outside",
                 25,
@@ -163,13 +178,26 @@ class AttachmentAnalyzer:
                 f"There's a program inside '{name}' ({', '.join(programs[:3])}).",
                 entries=programs[:10],
             )
-        # a disk image is already flagged, and a zip has its own check below
-        if inside.unread and kind in ("pdf", "ole", "zip"):
+        if inside.locked:
             add(
-                "attachments.unread",
+                "attachments.locked",
                 5,
                 Severity.LOW,
-                f"'{name}' is locked, damaged or very big, so we couldn't check all of it.",
+                f"'{name}' needs a password to open, so we couldn't look inside.",
+            )
+        # a disk image is already flagged for its type
+        if inside.unread and kind != "iso":
+            findings.append(
+                Finding(
+                    signal="attachments.unread",
+                    points=0,
+                    severity=Severity.INFO,
+                    message=f"'{name}' is damaged, very big or slow to read, so we couldn't check "
+                    "all of it.",
+                    evidence=evidence,
+                    # the result must not say "fine" when a part wasn't checked
+                    unavailable=True,
+                )
             )
         if final in HTML_EXTENSIONS:
             add(

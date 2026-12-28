@@ -26,7 +26,7 @@ dependencies = [
     "portalocker>=2.7",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
-    "pypdf>=5",
+    "pypdf>=7.4",
     "pystray>=0.19; sys_platform == 'win32'",
     "python-multipart>=0.0.9",
     "pyyaml>=6.0",

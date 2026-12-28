@@ -44,10 +44,13 @@ class FileContents(BaseModel):
     # an Office file with macros, and macros that start by themselves and run or download things
     macros: bool = False
     macros_attack: bool = False
-    # an Office file that gets a part of itself from another place when it's opened
-    loads_from_outside: bool = False
-    # locked, damaged or too big, so something can be missing here
+    # the websites an Office file gets a part of itself from when it's opened
+    outside: list[str] = Field(default_factory=list)
+    # it needs a password to open
+    locked: bool = False
+    # damaged, too big or too slow, so something can be missing here
     unread: bool = False
+    links_skipped: bool = False
 
 
 class Attachment(BaseModel):

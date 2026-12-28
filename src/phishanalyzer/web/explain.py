@@ -101,6 +101,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.pdf_starts_program": (FILE, "This PDF tries to start a program."),
     "attachments.pdf_script": (FILE, "This PDF has a script in it, which is unusual."),
     "attachments.hidden_program": (FILE, "There's a program hidden inside it."),
+    "attachments.locked": (FILE, "It needs a password, so we couldn't look inside."),
     "attachments.unread": (FILE, "We couldn't check all of this file."),
     "attachments.html": (FILE, "It's a web page, often used to show a fake sign-in screen."),
     "attachments.archive_dangerous": (FILE, "There's a program hidden inside it."),
