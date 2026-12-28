@@ -231,3 +231,22 @@ def test_uploads_and_foreign_letters_count_for_the_sender(env):  # noqa: F811
     row = env.store.save_result("upload", _mail("u1", "ÖMER@example.com"), _verdict(Level.LOW, 15))
     mark(env, row, "phishing")
     assert env.store.sender_marked_phishing(MAILBOX, "ömer@example.com", "m2")
+
+
+def test_a_dropped_safe_stops_trusting_the_sender(env):  # noqa: F811
+    row = env.store.save_result(MAILBOX, _mail("m1"), _proved(Level.CRITICAL, 95))
+    env.store.set_mark(row.id, "safe")
+    new = _proved(Level.CRITICAL, 90)
+    new.partial = True
+    new.findings.append(_verdict(Level.CRITICAL, 90, "urls.blocklisted").findings[0])
+    env.store.save_result(MAILBOX, _mail("m1"), new)
+    with Session(env.store.engine) as s:
+        assert not s.get(Sighting, (MAILBOX, "m1")).fine
+
+
+def test_an_uploaded_file_cannot_clear_a_warning(env):  # noqa: F811
+    bad = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.CLEAN, 0))
+    env.store.set_mark(bad.id, "phishing")
+    file = env.store.save_result("upload", _mail("u1"), _proved(Level.LOW, 15))
+    env.store.set_mark(file.id, "safe")
+    assert env.store.sender_marked_phishing(MAILBOX, "ann@example.com", "m2")

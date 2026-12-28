@@ -549,6 +549,7 @@ class Store:
         self._drop_outdated_mark(provider, email.provider_id or "", verdict)
         kept = self._keep_worse(provider, email, verdict, rechecks, incomplete)
         if kept:
+            self._remember_sender(kept)  # a dropped "safe" must not leave the sender trusted
             return kept
         row = ScannedEmail(
             provider=provider,
@@ -636,8 +637,9 @@ class Store:
                     continue
                 if row.marked == "phishing":
                     return True
-                # a "safe" answer only clears it when the sender proved who they are
-                if _proven(row.findings):
+                # A "safe" answer only clears it when the sender proved who they are. Everything
+                # in an uploaded file can be made up, so those never clear a warning
+                if row.provider == provider and _proven(row.findings):
                     return False
         return False
 
