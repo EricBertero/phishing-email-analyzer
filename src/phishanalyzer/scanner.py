@@ -218,9 +218,25 @@ class Scanner:
         for row in self.store.unlabeled(self.mailbox):
             await self._label(row)
 
-    async def relabel(self, row: ScannedEmail) -> None:
-        """Update the mailbox label right away, after the person corrected a verdict."""
-        await self._label(row)
+    async def follow_mark(self, row: ScannedEmail) -> bool:
+        """Make the mailbox match what the person said. Call it while holding `moving`.
+
+        False if the email should be back in the inbox and we couldn't move it.
+        """
+        dangerous = row.marked == "phishing" or (not row.marked and row.level == Level.CRITICAL)
+        moved = True
+        # we moved it out earlier, but it isn't dangerous anymore
+        if row.quarantined and not row.restored and not dangerous and not self.settings.dry_run:
+            try:
+                await self._call(self.provider.restore, row.provider_id)
+            except AuthRequired:
+                raise  # the page tells them to sign in again
+            except (MessageGone, ProviderError):
+                moved = False
+            else:
+                self.store.mark_moved_back(row.id)
+        await self._label_now(row)
+        return moved
 
     async def _label(self, row: ScannedEmail) -> None:
         async with self.moving:

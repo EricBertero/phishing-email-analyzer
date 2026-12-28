@@ -29,6 +29,7 @@ from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
+from phishanalyzer.storage.db import fingerprint
 from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
@@ -59,6 +60,7 @@ NOTICES = {
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "marked": ("ok", "Thanks, we've saved your answer."),
+    "changed": ("error", "The result changed while you were looking. Read it again first."),
     "marked-not-moved": ("error", "Saved, but we couldn't move it back to your inbox."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
@@ -364,6 +366,7 @@ def create_app(services: Services) -> FastAPI:
             sender=clean(row.from_display),
             address=clean(row.from_addr, keep_end=True),
             x=explain(row),
+            seen=fingerprint(row),
             auth_checks=sender_checks(row.findings),
             scan_allowed=upload_mode() != "never",
             scored=scored,
@@ -453,6 +456,7 @@ def create_app(services: Services) -> FastAPI:
         row_id: int,
         mark: Annotated[str, Form()],
         csrf: Annotated[str | None, Form()] = None,
+        seen: Annotated[str | None, Form(max_length=4000)] = None,
     ):
         if not check_csrf(csrf):
             return back(f"/emails/{row_id}", "bad-csrf")
@@ -462,26 +466,23 @@ def create_app(services: Services) -> FastAPI:
         # an email we couldn't check has no verdict to correct
         if row.level is None:
             raise HTTPException(400, "Nothing to correct")
-        row = store.set_mark(row_id, None if mark == "none" else mark)
+        choice = None if mark == "none" else mark
+        # taking an answer back is always fine, a new answer has to match what they saw
+        saw = None if choice is None else seen or ""
         scanner = services.scanner
-        # uploads and other mailboxes have no label for us to change
-        if scanner is None or row.provider != scanner.mailbox or services.settings.dry_run:
-            return back(f"/emails/{row_id}", "marked")
-        notice = "marked"
-        try:
-            # a safe email that we moved out goes back to the inbox
-            if mark == "safe" and can_restore(row):
-                async with scanner.moving:
-                    await asyncio.to_thread(scanner.provider.restore, row.provider_id)
-                    store.mark_restored(row_id)
-        except (MessageGone, AuthRequired, ProviderError):
-            notice = "marked-not-moved"
-        try:
-            # if this fails, the checker tries the label again later
-            await scanner.relabel(store.get_row_by_id(row_id))
-        except AuthRequired:
-            return back(f"/emails/{row_id}", "auth")
-        return back(f"/emails/{row_id}", notice)
+        # uploads and other mailboxes have nothing in the mailbox for us to change
+        if scanner is None or row.provider != scanner.mailbox:
+            saved = store.set_mark(row_id, choice, saw)
+            return back(f"/emails/{row_id}", "marked" if saved else "changed")
+        # one lock for all of it, so the checker can't move the email in between
+        async with scanner.moving:
+            if not store.set_mark(row_id, choice, saw):
+                return back(f"/emails/{row_id}", "changed")
+            try:
+                moved = await scanner.follow_mark(store.get_row_by_id(row_id))
+            except AuthRequired:
+                return back(f"/emails/{row_id}", "auth")
+        return back(f"/emails/{row_id}", "marked" if moved else "marked-not-moved")
 
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):

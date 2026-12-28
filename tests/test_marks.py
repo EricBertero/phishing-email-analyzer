@@ -13,7 +13,7 @@ from test_dashboard import MAILBOX, PHISH, csrf_of, deliver_and_scan, env  # noq
 
 from phishanalyzer.analyzers.history import MarkedSenderAnalyzer  # warns about marked senders
 from phishanalyzer.models import Email, Finding, Level, Severity, Verdict
-from phishanalyzer.storage.db import Sighting, utcnow
+from phishanalyzer.storage.db import Sighting, fingerprint, utcnow
 
 
 def _verdict(level: Level, score: int, critical: str = "") -> Verdict:
@@ -32,6 +32,15 @@ def _verdict(level: Level, score: int, critical: str = "") -> Verdict:
     return Verdict(score=score, level=level, findings=findings)
 
 
+def _proved(level: Level, score: int) -> Verdict:
+    """A verdict for a sender that passed DMARC."""
+    verdict = _verdict(level, score)
+    verdict.findings.append(
+        Finding(signal="auth.dmarc_pass", points=0, severity=Severity.INFO, message="Passed.")
+    )
+    return verdict
+
+
 def _mail(message_id: str, sender: str = "ann@example.com") -> Email:
     """A tiny made-up email."""
     return Email(provider_id=message_id, from_addr=sender, subject="Hello")
@@ -39,9 +48,10 @@ def _mail(message_id: str, sender: str = "ann@example.com") -> Email:
 
 def mark(env, row, choice: str, csrf: str | None = None):  # noqa: F811
     """Press one of the buttons on the email page."""
+    seen = fingerprint(env.store.get_row_by_id(row.id))  # what the page would show
     return env.client.post(
         f"/emails/{row.id}/mark",
-        data={"mark": choice, "csrf": csrf_of(env) if csrf is None else csrf},
+        data={"mark": choice, "seen": seen, "csrf": csrf_of(env) if csrf is None else csrf},
         follow_redirects=False,
     )
 
@@ -132,8 +142,8 @@ def test_a_worse_second_check_drops_the_safe_mark(env):  # noqa: F811
     assert env.store.save_result(MAILBOX, _mail("m1"), worse).marked is None
 
 
-def test_safe_makes_the_sender_known(env):  # noqa: F811
-    row = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.SUSPICIOUS, 40))
+def test_safe_makes_a_proven_sender_known(env):  # noqa: F811
+    row = env.store.save_result(MAILBOX, _mail("m1"), _proved(Level.SUSPICIOUS, 40))
     mark(env, row, "safe")
     with Session(env.store.engine) as s:
         seen = s.get(Sighting, (MAILBOX, "m1"))
@@ -164,5 +174,60 @@ def test_later_mail_from_a_marked_sender_is_warned_about(env):  # noqa: F811
     found = asyncio.run(checker.analyze(later))
     assert [f.signal for f in found] == ["history.marked_phishing"]
     assert asyncio.run(checker.analyze(_mail("m1"))) == []  # not about itself
-    mark(env, row, "safe")
+    # "safe" on an email that proved nothing doesn't clear it, one that passed DMARC does
+    other = env.store.save_result(MAILBOX, _mail("m3"), _verdict(Level.CLEAN, 0))
+    mark(env, other, "safe")
+    assert asyncio.run(checker.analyze(later))
+    proven = env.store.save_result(MAILBOX, _mail("m4"), _proved(Level.CLEAN, 0))
+    mark(env, proven, "safe")
     assert asyncio.run(checker.analyze(later)) == []
+
+
+def test_an_old_page_cannot_approve_a_new_verdict(env):  # noqa: F811
+    row = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.SUSPICIOUS, 40))
+    old = fingerprint(row)  # what the person was looking at
+    env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.CRITICAL, 95, "urls.blocklisted"))
+    form = {"mark": "safe", "seen": old, "csrf": csrf_of(env)}
+    reply = env.client.post(f"/emails/{row.id}/mark", data=form, follow_redirects=False)
+    assert "notice=changed" in reply.headers["location"]
+    assert fresh(env, row).marked is None
+
+
+def test_new_signs_drop_safe_even_on_a_partial_check(env):  # noqa: F811
+    row = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.CRITICAL, 95))
+    env.store.set_mark(row.id, "safe")
+    # lower score, but with a warning that wasn't there before
+    new = _verdict(Level.CRITICAL, 90, "urls.blocklisted")
+    new.partial = True
+    assert env.store.save_result(MAILBOX, _mail("m1"), new).marked is None
+
+
+def test_taking_back_phishing_returns_it_to_the_inbox(env):  # noqa: F811
+    env.settings.dry_run = False
+    env.settings.quarantine_critical = True
+    row = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.CLEAN, 0))
+    env.gmail.deliver("m1", PHISH)
+    mark(env, row, "phishing")
+    assert "INBOX" not in env.gmail.label_names_of("m1")
+    mark(env, row, "none")
+    assert "INBOX" in env.gmail.label_names_of("m1")
+
+
+def test_taking_back_safe_keeps_an_email_the_person_moved_back(env):  # noqa: F811
+    env.settings.dry_run = False
+    env.settings.quarantine_critical = True
+    row = env.store.save_result(
+        MAILBOX, _mail("m1"), _verdict(Level.CRITICAL, 95, "urls.blocklisted")
+    )
+    env.gmail.deliver("m1", PHISH)
+    asyncio.run(env.scanner.retry_labels())
+    env.client.post(f"/emails/{row.id}/restore", data={"csrf": csrf_of(env)})
+    mark(env, row, "safe")
+    mark(env, row, "none")
+    assert "INBOX" in env.gmail.label_names_of("m1")
+
+
+def test_uploads_and_foreign_letters_count_for_the_sender(env):  # noqa: F811
+    row = env.store.save_result("upload", _mail("u1", "ÖMER@example.com"), _verdict(Level.LOW, 15))
+    mark(env, row, "phishing")
+    assert env.store.sender_marked_phishing(MAILBOX, "ömer@example.com", "m2")

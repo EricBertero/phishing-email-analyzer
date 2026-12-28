@@ -36,7 +36,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 from phishanalyzer.config import NON_COMMERCIAL_SIGNALS, is_installed_app
 from phishanalyzer.domains import is_webmail, sender_domain
 from phishanalyzer.models import Email, Finding, Level, Verdict
-from phishanalyzer.results import RESULTS, result_of
+from phishanalyzer.results import RESULTS, counted, result_of
 
 log = logging.getLogger(__name__)
 
@@ -379,8 +379,10 @@ def _sighting(row: ScannedEmail | Row) -> Sighting | None:
     signals = {f.get("signal") for f in row.findings}
     marked = getattr(row, "marked", None)  # rows from a very old database don't have it
     fine = Level(row.level).rank <= Level.LOW.rank
-    if marked:  # the person knows better than the score whether they know this sender
-        fine = marked == "safe"
+    if marked == "phishing":
+        fine = False
+    elif marked == "safe" and _proven(row.findings):  # anyone can type an address
+        fine = True
     proven = "auth.dmarc_pass" in signals and not is_webmail(row.from_addr)
     return Sighting(
         provider=row.provider,
@@ -391,6 +393,21 @@ def _sighting(row: ScannedEmail | Row) -> Sighting | None:
         # a forged email must not make the real sender's name trusted
         fine=fine and "auth.dmarc_fail" not in signals,
     )
+
+
+def _proven(findings: list[dict[str, Any]]) -> bool:
+    """True when the sender's address passed DMARC, so it wasn't made up."""
+    return any(f.get("signal") == "auth.dmarc_pass" for f in findings)
+
+
+def _signals(findings: list[dict[str, Any]]) -> set[str]:
+    """The names of the findings that speak against an email."""
+    return {str(f.get("signal")) for f in counted(findings)}
+
+
+def fingerprint(row: ScannedEmail) -> str:
+    """A short text that changes when the verdict changes, to spot an out of date page."""
+    return f"{row.level}|{row.score}|{','.join(sorted(_signals(row.findings)))}"
 
 
 def _needs_missing_service(row: ScannedEmail) -> bool:
@@ -526,6 +543,7 @@ class Store:
         score can just mean that the bad news is missing. Then the earlier verdict stays.
         `incomplete` says that checks were left out on purpose.
         """
+        self._drop_outdated_mark(provider, email.provider_id or "", verdict)
         kept = self._keep_worse(provider, email, verdict, rechecks, incomplete)
         if kept:
             return kept
@@ -544,58 +562,81 @@ class Store:
             findings=[f.model_dump(mode="json") for f in verdict.findings],
             rechecks=rechecks,
         )
-        self._drop_outdated_mark(row, verdict)
         saved = self._upsert(row)
         self._remember_sender(saved)
         return saved
 
-    def _drop_outdated_mark(self, new: ScannedEmail, verdict: Verdict) -> None:
-        """Forget a "safe" answer when a new check finds something worse than before."""
+    def _drop_outdated_mark(self, provider: str, provider_id: str, verdict: Verdict) -> None:
+        """Forget a "safe" answer when a new check finds something the person hadn't seen."""
         with Session(self.engine) as s:
-            old = s.exec(self._by_id(new.provider, new.provider_id)).first()
+            old = s.exec(self._by_id(provider, provider_id)).first()
             if old is None or old.marked != "safe" or old.level is None:
                 return
-            # the very bad findings the person had already seen
-            seen = {f.get("signal") for f in old.findings if f.get("force_critical")}
-            found = {f.signal for f in verdict.findings if f.force_critical}
-            if verdict.level.rank > Level(old.level).rank or found - seen:
+            found = _signals([f.model_dump(mode="json") for f in verdict.findings])
+            worse = (
+                verdict.level.rank > Level(old.level).rank
+                or verdict.score > (old.score or 0)
+                or found - _signals(old.findings)  # a new warning sign
+            )
+            if worse:
                 old.marked, old.marked_at, old.result = None, None, None
-                old.restored = False  # it may be moved out of the inbox again
+                old.labeled = False  # the mailbox label says it's safe, so change it
                 s.add(old)
                 s.commit()
 
-    def set_mark(self, row_id: int, mark: str | None) -> ScannedEmail | None:
-        """Save what the person says an email is. None takes their answer back."""
+    def set_mark(self, row_id: int, mark: str | None, seen: str | None = None) -> bool:
+        """Save what the person says an email is. None takes their answer back.
+
+        `seen` is the fingerprint of the verdict on their screen. If the verdict changed since,
+        nothing is saved and False comes back.
+        """
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
-            if row is None:
-                return None
-            was_safe = row.marked == "safe"
+            if row is None or (seen is not None and seen != fingerprint(row)):
+                return False
             row.marked, row.marked_at = mark, utcnow() if mark else None
             row.result = None  # work it out again for the lists
             row.labeled = False  # the label in the mailbox needs to change too
-            if row.restored and (mark == "phishing" or (was_safe and mark is None)):
-                # "it's safe" was a mistake, so it may be moved out of the inbox again
+            if mark == "phishing" and row.restored:
+                # this answer is newer than "move it back", so it may be moved out again
                 row.restored, row.quarantined = False, False
             s.add(row)
             s.commit()
             s.refresh(row)
         self._remember_sender(row)
-        return row
+        return True
+
+    def mark_moved_back(self, row_id: int) -> None:
+        """We put an email back ourselves, so it can be moved out again later."""
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row:
+                row.quarantined = False
+                s.add(row)
+                s.commit()
 
     def sender_marked_phishing(self, provider: str, address: str, provider_id: str | None) -> bool:
         """True when the newest answer about another email from this address was "phishing"."""
         query = (
-            select(ScannedEmail.marked)
-            .where(ScannedEmail.provider == provider)
-            .where(func.lower(ScannedEmail.from_addr) == address.lower())
+            select(ScannedEmail)
+            # files the person uploaded count for every mailbox
+            .where(ScannedEmail.provider.in_((provider, "upload")))  # type: ignore[attr-defined]
             .where(ScannedEmail.provider_id != (provider_id or ""))
             .where(ScannedEmail.marked != None)  # noqa: E711 (SQL expression)
             .order_by(ScannedEmail.marked_at.desc())  # type: ignore[union-attr]
-            .limit(1)
         )
+        address = address.lower()
         with Session(self.engine) as s:
-            return s.exec(query).first() == "phishing"
+            for row in s.exec(query):
+                # compared here, because SQLite can't make letters like Ö lower case
+                if (row.from_addr or "").lower() != address:
+                    continue
+                if row.marked == "phishing":
+                    return True
+                # a "safe" answer only clears it when the sender proved who they are
+                if _proven(row.findings):
+                    return False
+        return False
 
     def _keep_worse(
         self, provider: str, email: Email, new: Verdict, rechecks: int, incomplete: bool
@@ -997,7 +1038,8 @@ class Store:
         # matches, the result stays empty and the next page view tries again
         write = text(
             "UPDATE scanned_emails SET result = :result WHERE id = :id AND level IS :level "
-            "AND partial IS :partial AND CAST(findings AS BLOB) IS :findings"
+            "AND partial IS :partial AND CAST(findings AS BLOB) IS :findings "
+            "AND marked IS :marked"
         )
         last = -1
         while True:

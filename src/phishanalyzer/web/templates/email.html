@@ -132,6 +132,7 @@
     <p>Only call it safe if you're sure. A wrong answer here can hide a real scam.</p>
     <form class="actions" method="post" action="/emails/{{ row.id }}/mark">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="seen" value="{{ seen }}">
       {% if x.kind != "fine" %}<button class="btn" type="submit" name="mark" value="safe">It's safe</button>{% endif %}
       {% if x.kind != "danger" %}<button class="btn" type="submit" name="mark" value="phishing">It's phishing</button>{% endif %}
     </form>
