@@ -9,12 +9,14 @@ Eric can then merge everything with one word. This doesn't merge anything into `
 
 ```bash
 git fetch -q origin
-git checkout -B claude/<your-thread>-preview origin/main
+git checkout -b claude/<your-thread>-<number>-preview origin/main
 for n in <numbers, lowest first>; do
   git fetch -q origin "pull/$n/head" && git merge --no-ff --no-edit FETCH_HEAD || { echo "conflict in #$n"; break; }
 done
 ```
 
+- Use a new branch name each time, so you never have to force-push. It must end in `-preview`,
+  or GitHub doesn't keep the Windows installer as a download.
 - Only take pull requests with green checks. Leave out ones that are paused or waiting on Eric.
 - On a conflict, resolve it, commit, and run the loop again from the next number.
   `docs/BACKLOG.md` and `web/explain.py` clash most, and usually both sides should stay.
