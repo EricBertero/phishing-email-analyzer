@@ -58,6 +58,8 @@ NOTICES = {
     "saved": ("ok", "Saved."),
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
+    "marked": ("ok", "Thanks, we've saved your answer."),
+    "marked-not-moved": ("error", "Saved, but we couldn't move it back to your inbox."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
     "uploads-off": ("info", "Attachment scanning is turned off, so nothing can be sent."),
@@ -445,6 +447,41 @@ def create_app(services: Services) -> FastAPI:
             # only mark it once it really moved, so a failure keeps the button
             store.mark_restored(row_id)
         return back(f"/emails/{row_id}", "restored")
+
+    @app.post("/emails/{row_id}/mark")
+    async def mark_email(
+        row_id: int,
+        mark: Annotated[str, Form()],
+        csrf: Annotated[str | None, Form()] = None,
+    ):
+        if not check_csrf(csrf):
+            return back(f"/emails/{row_id}", "bad-csrf")
+        if mark not in ("safe", "phishing", "none"):
+            raise HTTPException(400, "Unknown choice")
+        row = find_email(row_id)
+        # an email we couldn't check has no verdict to correct
+        if row.level is None:
+            raise HTTPException(400, "Nothing to correct")
+        row = store.set_mark(row_id, None if mark == "none" else mark)
+        scanner = services.scanner
+        # uploads and other mailboxes have no label for us to change
+        if scanner is None or row.provider != scanner.mailbox or services.settings.dry_run:
+            return back(f"/emails/{row_id}", "marked")
+        notice = "marked"
+        try:
+            # a safe email that we moved out goes back to the inbox
+            if mark == "safe" and can_restore(row):
+                async with scanner.moving:
+                    await asyncio.to_thread(scanner.provider.restore, row.provider_id)
+                    store.mark_restored(row_id)
+        except (MessageGone, AuthRequired, ProviderError):
+            notice = "marked-not-moved"
+        try:
+            # if this fails, the checker tries the label again later
+            await scanner.relabel(store.get_row_by_id(row_id))
+        except AuthRequired:
+            return back(f"/emails/{row_id}", "auth")
+        return back(f"/emails/{row_id}", notice)
 
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):

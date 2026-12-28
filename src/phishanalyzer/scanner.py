@@ -218,12 +218,17 @@ class Scanner:
         for row in self.store.unlabeled(self.mailbox):
             await self._label(row)
 
+    async def relabel(self, row: ScannedEmail) -> None:
+        """Update the mailbox label right away, after the person corrected a verdict."""
+        await self._label(row)
+
     async def _label(self, row: ScannedEmail) -> None:
         async with self.moving:
             # read it again, the person may have moved it back while we were checking
             fresh = self.store.get_row_by_id(row.id) if row.id is not None else None
             if fresh:
                 row.restored = fresh.restored
+                row.marked = fresh.marked
             await self._label_now(row)
 
     async def _label_now(self, row: ScannedEmail) -> None:
@@ -231,6 +236,9 @@ class Scanner:
         if row.id is None or row.labeled:
             return
         level = Level(row.level) if row.level else None  # None means it couldn't be checked
+        # if the person said what this email is, the label follows them
+        if row.marked:
+            level = Level.CRITICAL if row.marked == "phishing" else Level.CLEAN
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
         # the person already moved this one back, so leave it in their inbox
         quarantine = quarantine and not row.restored

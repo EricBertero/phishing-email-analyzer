@@ -201,6 +201,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     ),
     "reputation.ip_spamtrap": (SENDER, "The server that sent it has sent junk mail before."),
     "history.first_time_sender": (SENDER, "You haven't had email from this address before."),
+    "history.marked_phishing": (SENDER, "You marked an earlier email from them as phishing."),
     "headers.unclear_sender": (SENDER, "The email doesn't clearly say who sent it."),
     "content.urgency": (MESSAGE, "It rushes you to act."),
     "urls.imitates_brand": (LINK, "The address is made to look like a well known company's."),
@@ -546,6 +547,16 @@ def explain(row: ScannedEmail) -> Explanation:
     """Build everything the email page says about one email."""
     x = _explain(row)
     x.threat, x.threat_text = _threat(row)
+    # the person's own answer goes on top of what the checks said
+    if row.marked == "safe":
+        x.kind, x.word, x.title = "fine", "Looks fine", "You marked this as safe"
+        x.text = "This is your answer, not ours. What our checks found is still listed below."
+        x.steps, x.threat, x.threat_text = [], "", ""
+    elif row.marked == "phishing":
+        x.kind, x.word, x.title = "danger", "Dangerous", "You marked this as phishing"
+        x.text = "We treat it as dangerous from now on."
+        x.steps = ["Don't click links, open files or reply.", "Delete it."]
+        x.threat, x.threat_text = "", ""
     return x
 
 
