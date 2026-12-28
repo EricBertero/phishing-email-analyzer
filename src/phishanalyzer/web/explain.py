@@ -96,6 +96,12 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.double_extension": (FILE, "The name is made to look like a harmless document."),
     "attachments.type_mismatch": (FILE, "What's inside doesn't match the type in its name."),
     "attachments.macro": (FILE, "It contains macros, small programs that can install malware."),
+    "attachments.macro_attack": (FILE, "Its macros start by themselves and run something."),
+    "attachments.loads_from_outside": (FILE, "It loads hidden parts from somewhere else."),
+    "attachments.pdf_starts_program": (FILE, "This PDF tries to start a program."),
+    "attachments.pdf_script": (FILE, "This PDF has a script in it, which is unusual."),
+    "attachments.hidden_program": (FILE, "There's a program hidden inside it."),
+    "attachments.unread": (FILE, "We couldn't check all of this file."),
     "attachments.html": (FILE, "It's a web page, often used to show a fake sign-in screen."),
     "attachments.archive_dangerous": (FILE, "There's a program hidden inside it."),
     "attachments.encrypted_archive": (FILE, "It's locked with a password, so it can't be checked."),
@@ -268,6 +274,9 @@ PLAIN: dict[str, tuple[str, str]] = {
 PROGRAMS = {
     "attachments.dangerous_type",
     "attachments.archive_dangerous",
+    "attachments.hidden_program",
+    "attachments.pdf_starts_program",
+    "attachments.macro_attack",
     "attachments.malware_list",
     "fraud.enable_content",
 }

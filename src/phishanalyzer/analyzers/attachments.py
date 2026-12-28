@@ -1,6 +1,7 @@
 """Static attachment checks: real file type, risky extensions, macros, archives.
 
-Archives are inspected via their directory only; nothing is ever extracted or executed.
+Archives are inspected via their directory only. PDFs, Office files and disk images are read by
+parsing/inside.py. Nothing is ever executed, saved or sent anywhere.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import io
 import zipfile
 from pathlib import PurePosixPath
 
-from phishanalyzer.models import Attachment, Email, Finding, Severity
+from phishanalyzer.models import Attachment, Email, FileContents, Finding, Severity
 from phishanalyzer.parsing.filetype import PROGRAMS, risky_ending, sniff
 
 # Executable or script formats that run code when opened on Windows/macOS.
@@ -40,6 +41,12 @@ def _extensions(filename: str) -> list[str]:
     """`Invoice.PDF.exe` -> ["pdf", "exe"] (lowercased, trailing dots/spaces removed)."""
     name = filename.strip().rstrip(". ").lower()
     return [s.lstrip(".") for s in PurePosixPath(name).suffixes if 1 < len(s) <= 12]
+
+
+def _risky_names(names: list[str]) -> list[str]:
+    """The names of programs and of Office files with macros."""
+    endings = {name: _extensions(PurePosixPath(name.replace("\\", "/")).name) for name in names}
+    return [n for n, x in endings.items() if x and x[-1] in DANGEROUS_EXTENSIONS | MACRO_EXTENSIONS]
 
 
 def _has_vba(att: Attachment, kind: str | None) -> bool:
@@ -109,12 +116,60 @@ class AttachmentAnalyzer:
                 f"Attachment '{name}' claims to be .{final} but its content is "
                 f"{kind or 'something else'}.",
             )
-        if final in MACRO_EXTENSIONS or _has_vba(att, kind):
+        inside = att.contents or FileContents()
+        if final in MACRO_EXTENSIONS or inside.macros or _has_vba(att, kind):
             add(
                 "attachments.macro",
                 30,
                 Severity.HIGH,
                 f"Attachment '{name}' contains Office macros, a common malware dropper.",
+            )
+        if inside.macros_attack:
+            add(
+                "attachments.macro_attack",
+                30,
+                Severity.HIGH,
+                f"The macros in '{name}' start by themselves and run or download something.",
+            )
+        if inside.loads_from_outside:
+            add(
+                "attachments.loads_from_outside",
+                25,
+                Severity.HIGH,
+                f"'{name}' loads a part of itself from another place when it's opened. That's a "
+                "way to bring in macros later.",
+            )
+        if inside.starts_program:
+            add(
+                "attachments.pdf_starts_program",
+                40,
+                Severity.HIGH,
+                f"The PDF '{name}' tries to start a program.",
+            )
+        if inside.script:
+            add(
+                "attachments.pdf_script",
+                15,
+                Severity.MEDIUM,
+                f"The PDF '{name}' has a script in it. Normal documents rarely need one.",
+            )
+        programs = _risky_names(inside.files)
+        if programs:
+            add(
+                "attachments.hidden_program",
+                # a disk image already got points for its type
+                20 if kind == "iso" else 35,
+                Severity.HIGH,
+                f"There's a program inside '{name}' ({', '.join(programs[:3])}).",
+                entries=programs[:10],
+            )
+        # a disk image is already flagged, and a zip has its own check below
+        if inside.unread and kind in ("pdf", "ole", "zip"):
+            add(
+                "attachments.unread",
+                5,
+                Severity.LOW,
+                f"'{name}' is locked, damaged or very big, so we couldn't check all of it.",
             )
         if final in HTML_EXTENSIONS:
             add(
@@ -153,12 +208,7 @@ class AttachmentAnalyzer:
                     evidence=evidence,
                 )
             )
-        risky = [
-            e.filename
-            for e in entries
-            if (x := _extensions(PurePosixPath(e.filename).name))
-            and (x[-1] in DANGEROUS_EXTENSIONS or x[-1] in MACRO_EXTENSIONS)
-        ]
+        risky = _risky_names([e.filename for e in entries])
         if risky:
             findings.append(
                 Finding(
