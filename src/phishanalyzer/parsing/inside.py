@@ -62,7 +62,8 @@ _BY_ITSELF = re.compile(
 )
 # where a piece of macro code starts, with its name
 _PROCEDURE = re.compile(
-    r"(?m)^[ \t]*(?:(?:public|private|friend|static|declare|ptrsafe)[ \t]+)*(?:sub|function)[ \t]+(\w+)"
+    r"(?m)^[ \t]*(?:(?:public|private|friend|static|declare|ptrsafe)[ \t]+)*"
+    r"(?:sub|function)[ \t]+(\w+)"
 )
 # what a macro needs to start a program or to save one
 _ACTS = re.compile(
