@@ -21,3 +21,7 @@ For each problem give the file and line, how it would be used, how serious it is
 Prove it with a test input when you can. If you find nothing, say what you checked.
 
 Bash could change the repo, so this is on you: don't edit, commit, push or post anything.
+
+If you found a problem, end your report with this line so the author doesn't skip it: "After you
+fix these, send me the diff of the fixes before you open or update the pull request." When it
+comes, check the fixes and any code added since, not the whole branch again.
