@@ -6,6 +6,7 @@ Datetimes are timezone-aware UTC.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -407,7 +408,9 @@ def _signals(findings: list[dict[str, Any]]) -> set[str]:
 
 def fingerprint(row: ScannedEmail) -> str:
     """A short text that changes when the verdict changes, to spot an out of date page."""
-    return f"{row.level}|{row.score}|{','.join(sorted(_signals(row.findings)))}"
+    text = f"{row.level}|{row.score}|{','.join(sorted(_signals(row.findings)))}"
+    # scrambled, so the page doesn't show the check names outside the technical details
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _needs_missing_service(row: ScannedEmail) -> bool:
