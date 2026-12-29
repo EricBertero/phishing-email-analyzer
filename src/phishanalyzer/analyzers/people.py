@@ -91,16 +91,18 @@ class PeopleAnalyzer:
     name = "people"
 
     def __init__(self, people: list[Person]) -> None:
-        self.people = [_Name(p) for p in people]
+        # the Settings page changes this same list, so new names count right away
+        self.listed = people
 
     async def analyze(self, email: Email) -> list[Finding]:
+        people = [_Name(p) for p in self.listed]
         senders = [("sender", email.from_display, email.from_addr)]
         # somebody may have forwarded the fake one to ask about it
         if email.forwarded:
             original = email.forwarded
             senders.append(("forwarded sender", original.from_display, original.from_addr))
         for role, display, address in senders:
-            name = self._used_name(display, address)
+            name = self._used_name(people, display, address)
             if not name:
                 continue
             # "Hannah Cole via DocuSign" is fine when the email really is from DocuSign
@@ -118,12 +120,14 @@ class PeopleAnalyzer:
             ]
         return []
 
-    def _used_name(self, display: str | None, address: str | None) -> str | None:
+    def _used_name(
+        self, people: list[_Name], display: str | None, address: str | None
+    ) -> str | None:
         """The listed person whose name this sender uses from an address that isn't theirs."""
         address = (address or "").lower()
         # hannah.cole@... uses the name too, with or without numbers behind it
         local = re.sub(r"\d+", " ", address.split("@")[0])
-        for person in self.people:
+        for person in people:
             if address in person.emails:
                 continue
             if person.used_in(display or "") or person.used_in(local):

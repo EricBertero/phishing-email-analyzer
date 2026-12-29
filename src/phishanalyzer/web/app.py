@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
-from phishanalyzer.config import MailboxKind, Settings, is_installed_app
+from phishanalyzer.config import MailboxKind, Person, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
 from phishanalyzer.intel.credits import CREDITS
 from phishanalyzer.models import Level
@@ -40,7 +40,7 @@ from phishanalyzer.web.security import (
     new_csrf_token,
 )
 from phishanalyzer.web.sender_checks import sender_checks
-from phishanalyzer.web.setup import MailboxSetup, save_choices
+from phishanalyzer.web.setup import MailboxSetup, save_choice, save_choices
 
 log = logging.getLogger(__name__)
 
@@ -53,10 +53,15 @@ PAGE_SIZE = 50
 SHOW_KINDS = ("danger", "careful", "unchecked", "fine")
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
+# How long results can be kept, in days. 0 means until the person deletes them
+KEEP_CHOICES = (30, 90, 365, 0)
+
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
     "saved": ("ok", "Saved."),
+    "bad-person": ("error", "Type a first and last name, and at least one email address."),
+    "too-many": ("error", "The list is full."),
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "marked": ("ok", "Thanks, we've saved your answer."),
@@ -288,6 +293,12 @@ def create_app(services: Services) -> FastAPI:
             nav="settings",
             quarantine=services.settings.quarantine_critical,
             watching=services.watching,
+            people=services.settings.people,
+            keep_days=services.settings.keep_days,
+            # a number from config.yaml stays on the list, so saving doesn't change it
+            keep_choices=sorted(
+                {*KEEP_CHOICES, services.settings.keep_days}, key=lambda d: d or 10**6
+            ),
         )
 
     @app.post("/settings")
@@ -309,6 +320,66 @@ def create_app(services: Services) -> FastAPI:
             # don't pretend it changed if it would be forgotten at the next start
             services.settings.quarantine_critical = before
             return back("/settings", "not-saved")
+        return back("/settings", "saved")
+
+    def save_people(people: list[Person]) -> RedirectResponse:
+        try:
+            save_choice(services.settings, "people", [p.model_dump() for p in people])
+        except OSError:
+            return back("/settings", "not-saved")
+        # changed in place, so the checker that's already running sees it
+        services.settings.people[:] = people
+        return back("/settings", "saved")
+
+    @app.post("/settings/people")
+    def add_person(
+        name: Annotated[str, Form(max_length=100)] = "",
+        emails: Annotated[str, Form(max_length=2000)] = "",
+        csrf: Annotated[str | None, Form()] = None,
+    ):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        name = " ".join(clean(name).split())
+        addresses = emails.replace(",", " ").replace(";", " ").lower().split()
+        people = list(services.settings.people)
+        same = next((p for p in people if p.name.casefold() == name.casefold()), None)
+        if same:  # one more address for somebody already on the list
+            name, addresses = same.name, [*(e.lower() for e in same.emails), *addresses]
+        try:
+            person = Person(name=name, emails=list(dict.fromkeys(addresses)))
+        except ValueError:
+            return back("/settings", "bad-person")
+        if same:
+            people[people.index(same)] = person
+        elif len(people) >= 200:
+            return back("/settings", "too-many")
+        else:
+            people.append(person)
+        return save_people(people)
+
+    @app.post("/settings/people/remove")
+    def remove_person(name: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        return save_people([p for p in services.settings.people if p.name != name])
+
+    @app.post("/settings/keep")
+    def keep_for(days: Annotated[int, Form()], csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if days not in (*KEEP_CHOICES, services.settings.keep_days):
+            raise HTTPException(400, "Unknown choice")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        try:
+            save_choice(services.settings, "keep_days", days)
+        except OSError:
+            return back("/settings", "not-saved")
+        services.settings.keep_days = days
         return back("/settings", "saved")
 
     @app.get("/emails", response_class=HTMLResponse)

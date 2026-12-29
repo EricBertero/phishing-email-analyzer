@@ -38,7 +38,7 @@ def offline_analyzers(
 ) -> list[Analyzer]:
     """Checks that need no network access or API keys. `lists` only makes them more exact."""
     # this one needs the list of people from the settings
-    people = [PeopleAnalyzer(settings.people)] if settings and settings.people else []
+    people = [PeopleAnalyzer(settings.people)] if settings else []
     return [
         AuthAnalyzer(),
         HeaderAnalyzer(),

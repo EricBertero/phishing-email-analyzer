@@ -2,7 +2,7 @@
 
 [2026-12-27]
 * settings.html
-* Change what happens to dangerous emails after the first setup. #}
+* Change what happens to dangerous emails, who is in the company and how long results are kept. #}
 {% extends "base.html" %}
 {# Text for the browser tab #}
 {% block title %}Settings · Phishing Email Analyzer{% endblock %}
@@ -22,5 +22,41 @@
     <button class="btn primary">Save</button>
   </form>
   <p class="muted">{% if watching %}This applies to emails checked from now on.{% else %}This applies the next time checking starts.{% endif %} Emails already moved stay where they are.</p>
+
+  {# Scammers like to use the boss's name, so the checks need to know the real addresses #}
+  <section class="card">
+    <h2>People in your company</h2>
+    <p>Add the people a scammer might pretend to be, like the owner or whoever pays the bills. We warn you when their name comes from another address.</p>
+    {% if people %}
+    <ul class="list">
+      {% for person in people %}
+      <li>
+        <span><bdi>{{ person.name | clean }}</bdi><br><span class="small muted">{% for e in person.emails %}<bdi>{{ e | clean(True) }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</span></span>
+        <form class="inline" method="post" action="/settings/people/remove">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="name" value="{{ person.name }}">
+          <button class="btn">Remove<span class="visually-hidden"> {{ person.name | clean }}</span></button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <form method="post" action="/settings/people">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <p><label>First and last name<br><input type="text" name="name" maxlength="100" required></label></p>
+      <p><label>Every email address they really use, separated by commas<br><input type="text" name="emails" maxlength="2000" required></label></p>
+      <button class="btn">Add person</button>
+    </form>
+  </section>
+
+  <form class="card" method="post" action="/settings/keep">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p><label for="days">How long should we keep results and reports?</label><br>
+      <select id="days" name="days">
+        {% for d in keep_choices %}<option value="{{ d }}" {% if d == keep_days %}selected{% endif %}>{{ "Until I delete them" if d == 0 else d ~ " days" }}</option>{% endfor %}
+      </select></p>
+    <p class="small muted">Older ones are deleted for good, along with your answers about them. Your mail itself isn't touched.</p>
+    <button class="btn">Save</button>
+  </form>
 </div>
 {% endblock %}

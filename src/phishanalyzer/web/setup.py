@@ -13,11 +13,10 @@ import json
 import logging
 import threading
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from phishanalyzer import notify
-from phishanalyzer.config import MailboxKind, Settings
+from phishanalyzer.config import MailboxKind, Person, Settings, choices_file
 from phishanalyzer.providers import AuthRequired, connect
 
 log = logging.getLogger(__name__)
@@ -31,14 +30,9 @@ MISSING = {
 }
 
 
-def _choices_file(settings: Settings) -> Path:
-    # keep the choices next to the database, with the rest of the app's data
-    return settings.paths.db.parent / "choices.json"
-
-
 def _read(settings: Settings) -> dict:
     try:
-        saved = json.loads(_choices_file(settings).read_text(encoding="utf-8"))
+        saved = json.loads(choices_file(settings).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         # no file yet, or a broken one
         return {}
@@ -56,9 +50,21 @@ def load_choices(settings: Settings) -> None:
         settings.mailbox = MailboxKind(saved["mailbox"])
     if isinstance(saved.get("quarantine_critical"), bool):
         settings.quarantine_critical = saved["quarantine_critical"]
+    if isinstance(saved.get("people"), list):
+        people = []
+        for entry in saved["people"][:200]:
+            try:
+                people.append(Person.model_validate(entry))
+            except ValueError:  # a damaged entry shouldn't stop the app
+                log.warning("Skipped a damaged name in the saved choices")
+        settings.people[:] = people  # changed in place, the checks read this same list
+    days = saved.get("keep_days")
+    # a yes or no would count as a number in Python, so rule it out first
+    if type(days) is int and 0 <= days <= 3650:
+        settings.keep_days = days
     if saved:
         # say so, or someone editing config.yaml would wonder why nothing changes
-        log.info("Using the setup screen's choices from %s", _choices_file(settings))
+        log.info("Using the setup screen's choices from %s", choices_file(settings))
 
 
 def is_half_done(settings: Settings) -> bool:
@@ -69,21 +75,38 @@ def is_half_done(settings: Settings) -> bool:
 def was_set_up(settings: Settings) -> bool:
     """True if a mailbox was connected before, so its owner expects it to be checked."""
     paths = settings.paths
-    return bool(_read(settings)) or paths.gmail_token.exists() or paths.outlook_token.exists()
+    signed_in = paths.gmail_token.exists() or paths.outlook_token.exists()
+    # "started" is only written by setup, not by saving a name on the Settings page
+    return "started" in _read(settings) or "mailbox" in _read(settings) or signed_in
 
 
 def save_choices(settings: Settings, started: bool = True) -> None:
     """Remember the choices for the next time the app starts."""
-    path = _choices_file(settings)
-    # make the data folder if this is the very first run
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data: dict = {"mailbox": settings.mailbox.value, "started": started}
+    old = _read(settings)
+    # keep what other parts of the Settings page saved
+    data: dict = {key: old[key] for key in ("people", "keep_days") if key in old}
+    data.update(mailbox=settings.mailbox.value, started=started)
     # before step 2 there's no new answer about dangerous mail, so keep any older one
     if started:
         data["quarantine_critical"] = settings.quarantine_critical
-    elif "quarantine_critical" in (old := _read(settings)):
+    elif "quarantine_critical" in old:
         data["quarantine_critical"] = old["quarantine_critical"]
-    path.write_text(json.dumps(data), encoding="utf-8")
+    _write(settings, data)
+
+
+def save_choice(settings: Settings, key: str, value: Any) -> None:
+    """Save one setting and leave the others as they are."""
+    _write(settings, {**_read(settings), key: value})
+
+
+def _write(settings: Settings, data: dict) -> None:
+    path = choices_file(settings)
+    # make the data folder if this is the very first run
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # write a second file and swap it in, so a crash can't leave half a list of names
+    new = path.with_name(path.name + ".new")
+    new.write_text(json.dumps(data), encoding="utf-8")
+    new.replace(path)
 
 
 class MailboxSetup:
