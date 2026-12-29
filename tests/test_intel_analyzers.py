@@ -259,6 +259,7 @@ def test_rspamd_actions(action, points):
 def test_build_analyzers_only_enables_configured_services():
     settings = Settings(secrets=Secrets(_env_file=None))
     assert {a.name for a in build_analyzers(settings, None)} == {
+        "asks",
         "auth",
         "headers",
         "spam",

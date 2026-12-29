@@ -49,8 +49,14 @@ _SPAM = (
 )
 # Everything else, like a new domain or a short link, is used by both, so it says nothing.
 
-# Being new to the mailbox is normal for an advert, and the word model is only a guess
-_NO_PROOF = ("history.first_time_sender", "combo.first_time_request", "wording.like_phishing")
+# Being new to the mailbox is normal for an advert, and the word model is only a guess. Adverts ask
+# for things too.
+_NO_PROOF = (
+    "history.first_time_sender",
+    "combo.first_time_request",
+    "wording.like_phishing",
+    "content.asks_something",
+)
 
 # less than this is only a hint
 _ENOUGH = 15

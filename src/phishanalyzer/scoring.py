@@ -18,7 +18,10 @@ COMBINATIONS: list[tuple[frozenset[str], str, str]] = [
 
 # Signals whose points only count up to a limit, see score_findings
 MAX_GUESS = 25
-LIMITED = ("wording.like_phishing", "spam.advert")
+GUESS = "wording.like_phishing"
+LIMITED = (GUESS, "spam.advert")
+# what the email wants from you, only used together with the word model
+ASKS = "content.asks_something"
 
 # A stranger who asks for money, a login or sends a risky file gets extra points. These
 # are the starts of the signal names that count as such a request.
@@ -86,15 +89,28 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
     ]
     weighted += _first_time_request(weighted, settings)
     weighted += _combinations(weighted)
+    # Every bill asks for money, so a request only means something in an email that sounds bad
+    guessed = any(f.signal == GUESS and f.points > 0 for f in weighted)
+    weighted = [f for f in weighted if f.signal != ASKS or guessed]
     points = {name: 0 for name in LIMITED}
-    total = 0
+    total = asks = 0
     for finding in weighted:
         if finding.unavailable:
             continue
         if finding.signal in points:
             points[finding.signal] += max(finding.points, 0)
+        elif finding.signal == ASKS:
+            asks = max(finding.points, 0)
         else:
             total += max(finding.points, 0)
+    # when the other checks found a better second sign, the request would only be noise
+    others = sum(
+        max(f.points, 0)
+        for f in weighted
+        if not f.unavailable and f.signal not in {*LIMITED, *STRANGERS, ASKS}
+    )
+    if others >= asks:
+        weighted = [f for f in weighted if f.signal != ASKS]
     # these two can only lift the score up to a limit, and never lower it
     limits = settings.thresholds
     # The word model is a guess. It can help to reach Suspicious, but never High or Critical,
@@ -105,8 +121,10 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
         for f in weighted
     )
     most = (limits.high if second else limits.suspicious) - 1
-    guess = min(points["wording.like_phishing"], MAX_GUESS)
-    total = max(total, min(total + guess, most))
+    guess = min(points[GUESS], MAX_GUESS)
+    # The request is that second sign when the other checks found nothing better. It isn't added
+    # on top of them.
+    total = max(total, min(max(total, asks) + guess, most))
     # An advert is a nuisance and not a danger. It can make an email Low, but it can't cause a
     # warning or make one worse.
     total = max(total, min(total + points["spam.advert"], limits.suspicious - 1))

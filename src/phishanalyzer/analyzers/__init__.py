@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from phishanalyzer.analyzers.adverts import AdvertAnalyzer
 from phishanalyzer.analyzers.antivirus import AntivirusAnalyzer
+from phishanalyzer.analyzers.asks import AskAnalyzer
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.analyzers.auth import AuthAnalyzer
 from phishanalyzer.analyzers.base import Analyzer
@@ -49,6 +50,7 @@ def offline_analyzers(
         LureAnalyzer(),
         AdvertAnalyzer(),
         WordingAnalyzer(),
+        AskAnalyzer(),
         UrlAnalyzer(),
         LinkBrandAnalyzer(lists),
         AttachmentAnalyzer(),
@@ -105,6 +107,7 @@ __all__ = [
     "AbuseIpdbAnalyzer",
     "AdvertAnalyzer",
     "Analyzer",
+    "AskAnalyzer",
     "AttachmentAnalyzer",
     "AuthAnalyzer",
     "BlocklistAnalyzer",
