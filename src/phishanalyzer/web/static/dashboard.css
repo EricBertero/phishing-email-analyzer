@@ -246,7 +246,9 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 13px; font-weight: 500; transition: color 300ms var(--ease-out-expo), border-color 300ms var(--ease-out-expo); }
 .chip:hover { text-decoration: none; color: var(--foreground); }
 .chip[aria-current="true"] { color: var(--foreground); border-color: var(--brand); background: var(--surface-2); }
-input[type="search"], input[type="file"] { font: inherit; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); color: var(--foreground); min-width: 260px; }
+input[type="search"], input[type="file"], input[type="text"], select { font: inherit; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); color: var(--foreground); min-width: 260px; }
+input[type="text"] { width: 100%; max-width: 420px; }  /* room to type an address */
+.setup section.card, .setup form.card { margin-top: 24px; }  /* space between the boxes */
 input[type="search"]::placeholder { color: var(--muted); }
 input[type="file"] { border-radius: 12px; padding: 8px 12px; }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 500; margin-right: 12px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--background); color: var(--foreground); cursor: pointer; }
