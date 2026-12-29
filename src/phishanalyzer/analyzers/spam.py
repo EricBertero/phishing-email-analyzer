@@ -67,13 +67,17 @@ def _microsoft(email: Email) -> list[Finding]:
 
     # Anything that could help the sender only counts when Microsoft received the email and
     # there's one answer. If there are two, one of them may be the sender's.
-    trusted = len(reports) <= 1 and len(answers) <= 1 and received_by_microsoft(email)
-    allowed = trusted and any(value in _ALLOWED for value in _values(reports, "SFV"))
-    source = email.header("X-MS-Exchange-Organization-SCL") or " ; ".join(reports)
-    numbers = _SCL.findall(source) or re.findall(r"^\s*(-?\d{1,3})\d*\s*$", source)
-    scl = max(map(int, numbers), default=None)
+    received = received_by_microsoft(email)
+    trusted = received and len(reports) <= 1 and len(answers) <= 1
+    filters = _values(reports, "SFV")
+    allowed = trusted and len(filters) == 1 and filters[0] in _ALLOWED
+    # the highest number counts, so a second and lower one can't hide it
+    numbers = [int(n) for report in reports for n in _SCL.findall(report)]
+    for value in email.header_all("X-MS-Exchange-Organization-SCL"):
+        numbers += [int(n) for n in re.findall(r"^\s*(?:SCL:\s*)?(-?\d{1,3})\d*\s*$", value, re.I)]
+    scl = max(numbers, default=None)
     is_spam = (scl is not None and scl >= 5) or (not allowed and bool(set(answers) & set(_JUNK)))
-    if trusted and not allowed and "SPOOF" in answers:
+    if received and not allowed and "SPOOF" in answers:
         return [
             Finding(
                 # forwarded mail can look faked too, so this alone is worth little
@@ -85,11 +89,13 @@ def _microsoft(email: Email) -> list[Finding]:
             )
         ]
     if is_spam:
+        sure = trusted and len(set(numbers)) <= 1
         return [
             Finding(
                 # A scammer could write "spam" into a phishing email to make it look harmless.
-                # So it only counts for the spam label when Microsoft wrote it.
-                signal="spam.exchange_scl" if trusted else "reputation.exchange_spam",
+                # So it only counts for the spam label when Microsoft wrote it
+                # and all the numbers agree.
+                signal="spam.exchange_scl" if sure else "reputation.exchange_spam",
                 points=20,
                 severity=Severity.MEDIUM,
                 message="Microsoft Exchange rated this message spam"
@@ -100,12 +106,14 @@ def _microsoft(email: Email) -> list[Finding]:
 
     # how many people complain about this mass mailer, from 0 to 9
     levels = _values(email.header_all("X-Microsoft-Antispam"), "BCL")
-    if not trusted or allowed or len(levels) != 1 or not re.fullmatch("[4-9]", levels[0]):
+    level = max((int(n) for n in levels if re.fullmatch("[0-9]", n)), default=0)
+    if not received or allowed or level < 4:
         return []
-    level = int(levels[0])
     return [
         Finding(
-            signal="spam.bulk_complaints",
+            signal="spam.bulk_complaints"
+            if trusted and len(levels) == 1
+            else "reputation.exchange_spam",
             points=10 if level >= 8 else 5,
             severity=Severity.LOW,
             message=f"Microsoft gets complaints about mass mail from this sender (BCL {level}).",
