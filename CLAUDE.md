@@ -21,6 +21,8 @@ phish scan-eml mail.eml --offline       # score one email, nothing leaves the ma
 - Never store or log message bodies or attachments.
 - Nothing gets uploaded to a third party unless the user turned that on.
 - The verdict comes from the checks in `analyzers/`. An AI model may explain it, never set it.
+  Eric allowed one exception: the small offline word model in `wording.py` may add up to 25 points,
+  which isn't enough for a warning by itself.
 - A failed check marks the verdict partial. It must never make an email look safe.
 - Tests use made-up emails on reserved domains (`example.com`), never real people's mail.
 

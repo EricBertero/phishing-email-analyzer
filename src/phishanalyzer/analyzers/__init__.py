@@ -25,6 +25,7 @@ from phishanalyzer.analyzers.people import PeopleAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
+from phishanalyzer.analyzers.wording import WordingAnalyzer
 
 if TYPE_CHECKING:
     from phishanalyzer.config import Settings
@@ -47,6 +48,7 @@ def offline_analyzers(
         FraudAnalyzer(),
         LureAnalyzer(),
         AdvertAnalyzer(),
+        WordingAnalyzer(),
         UrlAnalyzer(),
         LinkBrandAnalyzer(lists),
         AttachmentAnalyzer(),
@@ -121,6 +123,7 @@ __all__ = [
     "UrlAnalyzer",
     "UrlhausAnalyzer",
     "VirusTotalAnalyzer",
+    "WordingAnalyzer",
     "build_analyzers",
     "offline_analyzers",
 ]

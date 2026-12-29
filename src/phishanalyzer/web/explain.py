@@ -315,6 +315,7 @@ KNOWN_SCAMS = {
 # Used when another part of the app adds a signal this file doesn't know yet
 PREFIX_PLACE = {
     "fraud": MESSAGE,
+    "wording": MESSAGE,
     "attachments": FILE,
     "urls": LINK,
     "headers": SENDER,
