@@ -57,7 +57,7 @@ Made by Eric on 2026-12-27.
 | 103 | Credits for the lists inside the app | A page linked from every screen names each list, who made it and its license, with the full text where the license asks for it. | Threat intel | done |
 | 102 | Listed phishing sites on free hosting | A listed name on Weebly, GoDaddy, GitBook and similar hosts is flagged, and other names on them aren't. | Threat intel | done |
 | 101 | New domains without asking anyone | A list of domains registered in the last week is kept on the computer. A sender or link domain on it adds points, and a missing day makes the verdict partial. | Threat intel | done |
-| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The latest try, on 99 attacks and 129 normal emails written by people who haven't seen the checks, caught 60 and flagged 3 when the sender is new, and caught 52 and flagged 2 when the sender isn't compared. Items 4 and 30 help with the rest. | Detection | todo |
+| 43 | Scams from the scammer's own domain | At least 70% of a newly written set of phishing emails is caught and at most 4% of the normal ones are flagged. The latest try, on 60 attacks and 130 normal emails and adverts that nobody working on the checks has read, caught 34 (57%) when the sender is new and 29 (48%) when the sender isn't compared. It flagged none of the normal ones. The same emails gave 30 and 26 before the changes. What's missed most is wording the model hasn't learned, so more example emails help. | Detection | todo |
 | 44 | Read links the way a browser does | Links like `https:/site`, `b%61d.example` and full-width letters give the same site name a browser would open. The threat intel branch already has working code. | Detection | done |
 | 45 | Requests for staff records | An email asking for everyone's tax forms or payslips gets flagged. | Detection | done |
 | 46 | Measure on real normal mail | One command downloads the public SpamAssassin emails, scores them and prints the false alarm rate. No real email goes in the repo. A first run flagged 11 of 4,150. | Detection | todo |
@@ -70,6 +70,8 @@ Made by Eric on 2026-12-27.
 | 206 | Record every sender check | SPF, DKIM and DMARC results are saved with each email, also the ones that passed or can't be trusted, so the email page can explain them. | Detection | done |
 | 207 | Recognise adverts from a new mailbox | The app also says likely spam before it knows who usually writes, and when the same company writes again. Today only 2 of 40 are recognised then. | Detection | todo |
 | 208 | Learn the wording of phishing | A small word model that runs on the computer adds up to 25 points. It never causes a warning by itself or pushes an email to High or Critical, and it adds no warnings to normal test emails that nobody has read before. | Detection | done |
+| 209 | Find senders without a name | A sender whose name and address are only everyday words, like Parcel Service at parcel-redelivery.com, gets 15 points. No unread normal email gets flagged because of it. | Detection | done |
+| 210 | Damaged PDFs that hide a newer version | A PDF with a broken list of contents either has its newest version read or is marked as not fully checked. | Detection | todo |
 
 ## Phase 2: safe to use every day
 

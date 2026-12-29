@@ -18,6 +18,8 @@ _MARKER = re.compile(
     r"\s*-{2,}|Begin forwarded message:|Inizio messaggio inoltrato:",
     re.I,
 )
+# the longest sender name that gets checked
+MAX_NAME = 500
 _FIELD = re.compile(r"^\s*[>*]*\s*(From|Da|Subject|Oggetto)\s*:\s*(.+?)\s*$", re.I | re.M)
 
 
@@ -32,7 +34,7 @@ def parse_forwarded(text: str) -> ForwardedHeader | None:
         name = name.lower()
         if name in ("from", "da") and info.from_addr is None:
             display, addr = parseaddr(value.replace("*", ""))
-            info.from_display = display or None
+            info.from_display = display[:MAX_NAME] or None
             info.from_addr = addr.lower() or None
         elif name in ("subject", "oggetto") and info.subject is None:
             info.subject = value

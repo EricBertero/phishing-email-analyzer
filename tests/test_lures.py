@@ -211,7 +211,9 @@ def test_two_common_stories_count_once():
 
 def test_a_domain_made_of_everyday_words():
     text = "You have a new voicemail. Sign in to listen:" + LINK
-    assert "fraud.invented_domain" in found(text, from_="Voice <a@voicemail-portal.example>")
+    assert "fraud.invented_domain" in found(text, from_="Dana Roy <a@voicemail-portal.example>")
+    # without a name the other check speaks up
+    assert "headers.nameless_sender" in found(text, from_="Voice <a@voicemail-portal.example>")
     assert "fraud.invented_domain" not in found(text, from_="Voice <a@coastal-bank.example>")
 
 
