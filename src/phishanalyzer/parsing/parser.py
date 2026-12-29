@@ -11,7 +11,7 @@ from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
 from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
-from phishanalyzer.parsing.forwarded import MAX_NAME, parse_forwarded
+from phishanalyzer.parsing.forwarded import parse_forwarded, short_name
 from phishanalyzer.parsing.inside import MAX_LINKS, FileReader
 from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
@@ -107,8 +107,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     email.message_id = (email.header("Message-ID") or "").strip() or None
     email.subject = email.header("Subject") or ""
     display, addr = parseaddr(email.header("From") or "")
-    # nobody sees more of a name than this, and a huge one slows down the checks
-    email.from_display = display[:MAX_NAME] or None
+    email.from_display = short_name(display) or None
     email.from_addr = addr.lower() or None
     email.reply_to = _addr(email.header("Reply-To"))
     email.return_path = _addr(email.header("Return-Path"))

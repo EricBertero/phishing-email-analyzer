@@ -70,3 +70,24 @@ def test_paying_with_the_details_on_a_bill_shares_nothing():
     assert "fraud.asks_card_details" not in {f.signal for f in run(LureAnalyzer(), email)}
     email = make_email(from_="Priya Raman <a@example.net>", text="Enter your bank details on")
     assert "fraud.asks_card_details" in {f.signal for f in run(LureAnalyzer(), email)}
+
+
+@pytest.mark.parametrize("filler", ["\u200b", "\u3164", "\u00a0", "x "])
+def test_a_company_name_cannot_hide_in_a_huge_name(filler):
+    email = make_email(from_=f'"{filler * 600}PayPal" <a@harbour.example>')
+    assert "PayPal" in email.from_display
+    assert len(email.from_display) <= 501
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "To receive your refund, make any changes to the bank details here:",
+        "Fill in the form with the bank details below and send it back:",
+        "We need access to the card details here:",
+        "Enter your bank details on the invoice page.",
+    ],
+)
+def test_requests_for_bank_details_still_count(text):
+    email = make_email(from_="Priya Raman <a@example.net>", text=text)
+    assert "fraud.asks_card_details" in {f.signal for f in run(LureAnalyzer(), email)}
