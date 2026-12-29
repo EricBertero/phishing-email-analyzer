@@ -326,8 +326,8 @@ _CARD_SECRET = re.compile(
     r"|kartennummer|kreditkarte\w*|kartendaten|tan)\b"
     r"|\bwith your (?:online )?bank(?:ing)? (?:login|credentials|password|account)\b"
     # but not "pay using the bank details on the invoice"
-    r"|(?!(?:(?<=using the )|(?<=using our )|(?<=to the )|(?<=to our )|(?<=with the ))"
-    r"bank details on (?:the|your|our|this) (?:invoice|bill|statement)\b)"
+    r"|(?!(?:(?<=using the )|(?<=using our ))"
+    r"bank details on (?:the|your|our|this) (?:invoice|bill|statement)[.,])"
     r"\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
     re.I,
 )

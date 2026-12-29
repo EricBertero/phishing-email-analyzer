@@ -86,6 +86,9 @@ def test_a_company_name_cannot_hide_in_a_huge_name(filler):
         "Fill in the form with the bank details below and send it back:",
         "We need access to the card details here:",
         "Enter your bank details on the invoice page.",
+        "Your refund is held. Make changes to the bank details on the invoice page:",
+        "Fill in the form with the bank details on the invoice and your card:",
+        "Get your refund using the bank details on the invoice page:",
     ],
 )
 def test_requests_for_bank_details_still_count(text):
