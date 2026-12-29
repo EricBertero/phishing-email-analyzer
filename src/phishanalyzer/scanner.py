@@ -218,12 +218,33 @@ class Scanner:
         for row in self.store.unlabeled(self.mailbox):
             await self._label(row)
 
+    async def follow_mark(self, row: ScannedEmail) -> bool:
+        """Make the mailbox match what the person said. Call it while holding `moving`.
+
+        False if the email should be back in the inbox and we couldn't move it.
+        """
+        dangerous = row.marked == "phishing" or (not row.marked and row.level == Level.CRITICAL)
+        moved = True
+        # we moved it out earlier, but it isn't dangerous anymore
+        if row.quarantined and not row.restored and not dangerous and not self.settings.dry_run:
+            try:
+                await self._call(self.provider.restore, row.provider_id)
+            except AuthRequired:
+                raise  # the page tells them to sign in again
+            except (MessageGone, ProviderError):
+                moved = False
+            else:
+                self.store.mark_moved_back(row.id)
+        await self._label_now(row)
+        return moved
+
     async def _label(self, row: ScannedEmail) -> None:
         async with self.moving:
             # read it again, the person may have moved it back while we were checking
             fresh = self.store.get_row_by_id(row.id) if row.id is not None else None
             if fresh:
                 row.restored = fresh.restored
+                row.marked = fresh.marked
             await self._label_now(row)
 
     async def _label_now(self, row: ScannedEmail) -> None:
@@ -231,6 +252,9 @@ class Scanner:
         if row.id is None or row.labeled:
             return
         level = Level(row.level) if row.level else None  # None means it couldn't be checked
+        # if the person said what this email is, the label follows them
+        if row.marked:
+            level = Level.CRITICAL if row.marked == "phishing" else Level.CLEAN
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
         # the person already moved this one back, so leave it in their inbox
         quarantine = quarantine and not row.restored

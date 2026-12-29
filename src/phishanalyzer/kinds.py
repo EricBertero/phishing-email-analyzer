@@ -43,6 +43,7 @@ _PHISHING = (
     "urls.userinfo",
     "urls.vt_",
     "combo.blocklisted_spoof",
+    "history.marked_phishing",  # the person told us about this sender
 )
 # Signs of advertising and mass mail
 _SPAM = (

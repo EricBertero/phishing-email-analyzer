@@ -81,7 +81,7 @@ Made by Eric on 2026-12-27.
 | 501 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. | Engineering | done |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` contain no real person's address. Old commits will still have them. | Detection | todo |
-| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
+| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | done |
 | 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | done |
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |

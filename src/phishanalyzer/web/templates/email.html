@@ -43,6 +43,7 @@
   </dl>
 </section>
 
+{% if row.marked != "safe" %}
 <section class="block">
   <h2>Did you already do something with it?</h2>
   <div class="card aftermath">
@@ -64,6 +65,7 @@
       <li>Contact the real person or company on a number you already had, so they know.</li></ol></details>
   </div>
 </section>
+{% endif %}
 {% endif %}
 
 {% if jobs %}
@@ -113,6 +115,29 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="btn" type="submit">Move it back to my inbox</button>
   </form>
+</section>
+{% endif %}
+{# The person can fix a wrong verdict. It's tucked away so nobody presses it by accident #}
+{% if row.level %}
+<section class="card correct">
+  {% if row.marked %}
+  <h2>Changed your mind?</h2>
+  <form method="post" action="/emails/{{ row.id }}/mark">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit" name="mark" value="none">Take my answer back</button>
+  </form>
+  {% else %}
+  <details>
+    <summary>Did we get this one wrong?</summary>
+    <p>Only call it safe if you're sure. A wrong answer here can hide a real scam.</p>
+    <form class="actions" method="post" action="/emails/{{ row.id }}/mark">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="seen" value="{{ seen }}">
+      {% if x.kind != "fine" %}<button class="btn" type="submit" name="mark" value="safe">It's safe</button>{% endif %}
+      {% if x.kind != "danger" %}<button class="btn" type="submit" name="mark" value="phishing">It's phishing</button>{% endif %}
+    </form>
+  </details>
+  {% endif %}
 </section>
 {% endif %}
 {% if report %}
