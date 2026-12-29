@@ -8,16 +8,25 @@
 import base64
 import io
 import time
+import zlib
 from email.message import EmailMessage
 
 import pytest
 from conftest import make_email, run, signals
 from PIL import Image
+from pypdf import PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    StreamObject,
+)
 
 from phishanalyzer.analyzers.urls import UrlAnalyzer
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.parsing import qr as qr_module
-from phishanalyzer.parsing.qr import as_link
+from phishanalyzer.parsing.qr import QrReader, as_link
 from tests.benchmark.runner import qr_pdf, qr_png
 
 LINK = "https://bit.ly/abc"
@@ -139,3 +148,42 @@ def test_qr_text_is_never_saved():
     email = make_email(attachments=[("code.png", qr_png("otpauth://totp/x?secret=ABC"))])
     assert email.qr_codes == ["otpauth://totp/x?secret=ABC"]
     assert "secret=ABC" not in email.model_dump_json()
+
+
+@pytest.mark.parametrize("hidden", ["mask", "colours"])
+def test_a_mask_or_a_list_of_colours_cannot_waste_time(hidden):
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 100)
+    # 60 MB of zeros, packed in the way that is slowest to undo
+    slow = StreamObject()
+    slow._data = zlib.compress((b"\4" + bytes(5000)) * 12_000, 9)
+    slow[NameObject("/Filter")] = NameObject("/FlateDecode")
+    slow[NameObject("/DecodeParms")] = DictionaryObject(
+        {NameObject("/Predictor"): NumberObject(15), NameObject("/Columns"): NumberObject(5000)}
+    )
+    grey = NameObject("/DeviceGray")
+    facts = {"/Subtype": NameObject("/Image"), "/BitsPerComponent": NumberObject(8)}
+    for key, value in facts.items():
+        slow[NameObject(key)] = value
+    slow[NameObject("/ColorSpace")] = grey
+    slow[NameObject("/Width")] = NumberObject(5000)
+    slow[NameObject("/Height")] = NumberObject(12_000)
+    place = writer._add_object(slow)
+    picture = StreamObject()
+    picture._data = bytes(10_000)
+    for key, value in facts.items():
+        picture[NameObject(key)] = value
+    picture[NameObject("/Width")] = picture[NameObject("/Height")] = NumberObject(100)
+    colours = [NameObject("/Indexed"), NameObject("/DeviceRGB"), NumberObject(255), place]
+    picture[NameObject("/ColorSpace")] = ArrayObject(colours) if hidden == "colours" else grey
+    if hidden == "mask":
+        picture[NameObject("/SMask")] = place
+    pictures = DictionaryObject({NameObject("/a"): writer._add_object(picture)})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): pictures})
+    file = io.BytesIO()
+    writer.write(file)
+    reader = QrReader()
+    start = time.perf_counter()
+    reader.read(file.getvalue())
+    assert reader.skipped
+    assert time.perf_counter() - start < 3

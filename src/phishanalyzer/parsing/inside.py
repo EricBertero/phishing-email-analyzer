@@ -11,21 +11,23 @@ The files are only read. Nothing in them is run, saved to disk, opened or sent a
 from __future__ import annotations
 
 import io
+import ipaddress
 import logging
 import re
 import time
 import zipfile
 import zlib
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from urllib.parse import unquote
 from xml.parsers import expat
 
 import olefile
-from pypdf import PdfReader
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 
 from phishanalyzer.models import FileContents
 from phishanalyzer.parsing.filetype import sniff
+from phishanalyzer.parsing.pdf import TimedPdf
 
 log = logging.getLogger(__name__)
 
@@ -80,12 +82,14 @@ _CODE_START = re.compile(rb"\x01..\x00?Attribut", re.S)
 # parts of a document that can bring in code, so they shouldn't come from the internet
 _LOADED = ("attachedtemplate", "oleobject", "frame", "subdocument")
 # \\server\folder, also written as a file link
-_SHARE = re.compile(r"(?:file:/*)?(?:\\\\|//)([^\\/]+)[\\/]", re.I)
-_AT_THE_OFFICE = re.compile(
-    r"[^.]+|.+\.(?:local|lan|internal|corp|home|intranet)|10\..+|192\.168\..+"
-    r"|172\.(?:1[6-9]|2\d|3[01])\..+|127\..+",
-    re.I,
-)
+_SHARE = re.compile(r"(?:file:/*)?(?:\\\\[?.]\\UNC\\|\\\\|//)([^\\/]+)[\\/]", re.I)
+# names and addresses that only exist inside an office
+# "C:" is a folder on the same computer.
+_OFFICE_NAME = re.compile(r"[\w-]+[:|]?|.+\.(?:local|lan|internal|corp|home|intranet)", re.I)
+_OFFICE_ADDRESSES = [
+    ipaddress.ip_network(part)
+    for part in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
+]
 
 _SECTOR = 2048
 
@@ -119,15 +123,25 @@ class FileReader:
     def _late(self) -> bool:
         return time.monotonic() > self._file_end
 
+    def _check_time(self) -> None:
+        # read() catches this and marks the file as unread
+        if self._late():
+            raise TimeoutError
+
     # ------------------------------------------------------------------ PDF
     def _pdf(self, data: bytes, found: FileContents) -> None:
-        reader = PdfReader(io.BytesIO(data))
+        reader = TimedPdf(data, self._check_time)
         # many PDFs are locked against changes only, and open with an empty password
         if reader.is_encrypted and not reader.decrypt(""):
             found.locked = True
             return
         # A link or a script can hang on many places, so walk through everything in the file
-        waiting: deque = deque([reader.trailer.get("/Root")])
+        root = _value(reader.trailer, "/Root")
+        if not isinstance(root, DictionaryObject):
+            # without its first page there's nothing to follow, and that doesn't make it safe
+            found.unread = True
+            return
+        waiting: deque = deque([root])
         seen: set[tuple[int, int]] = set()
         count = 0
         while waiting:
@@ -163,7 +177,7 @@ class FileReader:
         elif action == "/Launch" and ("/Win" in piece or not _NEXT_FILE.match(str(target))):
             found.starts_program = True
         if "/JS" in piece:
-            code = _script(_value(piece, "/JS"))
+            code = _script(_value(piece, "/JS"), found)
             # code that's packed in an odd way has something to hide
             found.script |= code is None or bool(_BAD_SCRIPT.search(code))
             for link in _WEB_LINK.findall(code or ""):
@@ -210,11 +224,13 @@ class FileReader:
                 found.macros |= name == "_vba_project"
                 if name in ("_vba_project", "dir"):
                     continue
-                stream = ole.openstream(path).read(MAX_CODE)
+                stream = ole.openstream(path).read(MAX_CODE + 1)
                 if start := _CODE_START.search(stream):
                     code.append(_decompress(stream[start.start() :]))
                     size += len(code[-1])
-        found.macros_attack |= _is_attack("\n".join(code)[: 2 * MAX_CODE])
+                    # the part after the limit could be the bad one
+                    found.unread |= size >= MAX_CODE or len(stream) > MAX_CODE
+        found.macros_attack |= _is_attack("\n".join(code)[: 2 * MAX_CODE], self._check_time)
 
     # ------------------------------------------------------------------ disk images
     def _image(self, data: bytes, found: FileContents) -> None:
@@ -231,12 +247,20 @@ class FileReader:
         found.unread = not folders
         seen: set[tuple[int, str]] = set()
         while folders:
+            self._check_time()
+            if len(seen) > MAX_NAMES:
+                found.unread = True
+                return
             start, size, encoding = folders.popleft()
+            # a list that's too long or past the end of the file can't be read completely
+            found.unread |= size > MAX_LIST or start * _SECTOR + size > len(data)
             if (start, encoding) in seen:
                 continue
             seen.add((start, encoding))
-            for name, is_folder, place, length in _listing(data, start, size, encoding):
-                if self._late() or len(found.files) >= MAX_NAMES:
+            for name, is_folder, place, length in _listing(
+                data, start, size, encoding, self._check_time
+            ):
+                if len(found.files) >= MAX_NAMES:
                     found.unread = True
                     return
                 if is_folder:
@@ -253,16 +277,20 @@ def _value(piece: DictionaryObject, key: str) -> object:
         return None
 
 
-def _script(code: object) -> str | None:
+def _script(code: object, found: FileContents) -> str | None:
     """The text of a script, or None when it's packed in a way nobody needs."""
     if not isinstance(code, StreamObject):
-        return code.decode("latin-1") if isinstance(code, bytes) else str(code or "")
+        text = code.decode("latin-1") if isinstance(code, bytes) else str(code or "")
+        found.unread |= len(text) > MAX_LIST
+        return text[:MAX_LIST]
     raw, packed = code._data, _value(code, "/Filter")
     if packed in ("/FlateDecode", ["/FlateDecode"]) and not _value(code, "/DecodeParms"):
         # stop at the limit, because a tiny piece can unpack to gigabytes
-        raw = zlib.decompressobj().decompress(raw, MAX_LIST)
+        raw = zlib.decompressobj().decompress(raw, MAX_LIST + 1)
     elif packed:
         return None
+    # what comes after the limit was never read
+    found.unread |= len(raw) > MAX_LIST
     wide = raw.startswith((b"\xfe\xff", b"\xff\xfe"))
     return raw[:MAX_LIST].decode("utf-16" if wide else "latin-1", errors="replace")
 
@@ -302,8 +330,13 @@ def _relations(data: bytes, found: FileContents) -> set[str]:
             return
         if kind == "hyperlink":
             _add_link(found, target)
-        elif kind in _LOADED and (host := _outside(target)) and len(found.outside) < MAX_LINKS:
-            found.outside.append(host)
+        elif kind in _LOADED and (host := _outside(target)):
+            # the address goes through the link checks too, like the phishing lists
+            web = re.sub(r"^mhtml:", "", target, flags=re.I)
+            is_web = re.match(r"https?://", web, re.I)
+            _add_link(found, web if is_web else f"https://{host}/")
+            if len(found.outside) < MAX_LINKS:
+                found.outside.append(host)
 
     def refuse(*_: object) -> None:
         # Office never writes these, and they can blow up to a huge text
@@ -322,31 +355,46 @@ def _relations(data: bytes, found: FileContents) -> set[str]:
 def _outside(target: str) -> str | None:
     """The computer a part is loaded from, or None when it's this one or one in the office."""
     target = re.sub(r"^mhtml:", "", target, flags=re.I)
-    if match := re.match(r"(?:https?|ftp)://([^/\\?#]+)", target, re.I):
+    if match := re.match(r"(?:https?|ftp):[/\\]{2}([^/\\?#]+)", target, re.I):
         return match.group(1).rsplit("@", 1)[-1].split(":")[0].lower()
-    share = _SHARE.match(target)
-    if share and not _AT_THE_OFFICE.fullmatch(share.group(1)):
-        # \\server@SSL\folder is a web address too
-        return share.group(1).split("@")[0].lower()
-    return None
+    # Word also understands %2E for a dot, and [2001:db8::1] for a newer kind of address
+    share = _SHARE.match(unquote(target))
+    # \\server@SSL\folder is a web address too
+    server = share.group(1).split("@")[0].strip("[]").lower() if share else ""
+    return server if server and not _in_the_office(server) else None
 
 
-def _is_attack(code: str) -> bool:
+def _in_the_office(server: str) -> bool:
+    """True for a computer that can only be reached from inside a company."""
+    # 3405803785 is another way to write an address on the internet
+    if re.fullmatch(r"\d+|0x[\da-f]+", server):
+        return False
+    try:
+        address = ipaddress.ip_address(server)
+    except ValueError:  # it's a name
+        return bool(_OFFICE_NAME.fullmatch(server))
+    return any(address in part for part in _OFFICE_ADDRESSES)
+
+
+def _is_attack(code: str, check_time: Callable[[], None] = lambda: None) -> bool:
     """True when macros start by themselves and then start or save a program."""
     # VBA ignores upper case, and " _" goes on with the same line
     text = re.sub(r"[ \t]_\r?\n[ \t]*", " ", code).lower()
     # a comment does nothing
     text = re.sub(r"(?m)^[ \t]*(?:'|rem[ \t]).*$", "", text)
     starts = list(_PROCEDURE.finditer(text))
-    pieces: dict[str, str] = {}
+    check_time()
+    parts: dict[str, list[str]] = {}
     ends = [following.start() for following in starts[1:]] + [len(text)]
     for this, end in zip(starts, ends, strict=False):
-        name = this.group(1)
-        pieces[name] = pieces.get(name, "") + text[this.end() : end]
+        parts.setdefault(this.group(1), []).append(text[this.end() : end])
+    # put together once at the end, because many macros can have the same name
+    pieces = {name: "".join(bodies) for name, bodies in parts.items()}
     # follow the code from the pieces that start by themselves to the ones they mention
     waiting = [name for name in pieces if _BY_ITSELF.fullmatch(name)]
     seen = set(waiting)
     while waiting:
+        check_time()
         body = pieces[waiting.pop()]
         if _ACTS.search(body):
             return True
@@ -402,12 +450,14 @@ def _extent(record: bytes) -> tuple[int, int]:
 
 
 def _listing(
-    data: bytes, start: int, size: int, encoding: str
+    data: bytes, start: int, size: int, encoding: str, check_time: Callable[[], None]
 ) -> Iterator[tuple[str, bool, int, int]]:
     """The name, kind and place of everything in one folder of a disk image."""
     folder = data[start * _SECTOR : start * _SECTOR + min(size, MAX_LIST)]
     place = 0
     while place < len(folder):
+        # also for the records that get skipped, or an image full of them never ends
+        check_time()
         length = folder[place]
         # a zero fills up the rest of the block
         if length < 34:

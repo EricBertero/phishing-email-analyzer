@@ -8,6 +8,7 @@ All files are made here. None of them does anything, the macros are only text.
 """
 
 import io
+import re
 import struct
 import time
 import zipfile
@@ -26,8 +27,10 @@ from pypdf.generic import (
 )
 
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
+from phishanalyzer.models import FileContents
 from phishanalyzer.parsing import inside
 from phishanalyzer.parsing.inside import FileReader
+from phishanalyzer.parsing.qr import QrReader
 
 LINK = "https://pages.other.example/login"
 ATTACK = 'Sub AutoOpen()\r\nCreateObject("WScript.Shell").Run "powershell -c x"\r\nEnd Sub\r\n'
@@ -289,10 +292,45 @@ def test_parts_loaded_from_somewhere_else(kind, target, bad):
 
 def test_a_template_of_the_senders_own_company():
     # make_email writes from example.com
-    hosts = {"docs.example.com": False, "example.sharepoint.com": False}
-    for host, bad in (hosts | {"other.sharepoint.com": True}).items():
-        data = office(**{"a.rels": relation("attachedTemplate", f"https://{host}/t.dotx")})
-        assert ("attachments.loads_from_outside" in scan("a.docx", data)) is bad
+    hosts = {"docs.example.com": 10, "example.sharepoint.com": 10, "other.sharepoint.com": 25}
+    files = []
+    for host, points in hosts.items():
+        link = f"https://{host}/t.dotx"
+        files.append(("a.docx", office(**{"a.rels": relation("attachedTemplate", link)})))
+        email = make_email(attachments=files[-1:])
+        assert [f.points for f in run(AttachmentAnalyzer(), email)] == [points]
+        # the sender picks their own site, so its address is looked up like any other link
+        assert [u.url for u in email.urls] == [link]
+    # a weak sign in the first file doesn't hide the strong one in the last
+    assert [f.points for f in run(AttachmentAnalyzer(), make_email(attachments=files))] == [25]
+
+
+def test_a_template_on_a_shared_folder_is_looked_up():
+    data = office(**{"a.rels": relation("attachedTemplate", r"\\files.other.example@SSL\s\t.dotm")})
+    email = make_email(attachments=[("a.docx", data)])
+    assert [u.url for u in email.urls] == ["https://files.other.example/"]
+
+
+@pytest.mark.parametrize(
+    ("server", "outside"),
+    [
+        ("OFFICE-SERVER", False),
+        ("files.local", False),
+        ("10.1.2.3", False),
+        ("172.16.0.9", False),
+        ("127.0.0.1", False),
+        ("10.evil.example", True),
+        ("192.168.evil.example", True),
+        ("172.16.evil.example", True),
+        ("127.evil.example", True),
+        ("172.32.0.9", True),
+        # 203.0.113.9 written as one number
+        ("3405803785", True),
+        ("0xCB007109", True),
+    ],
+)
+def test_only_real_office_addresses_are_skipped(server, outside):
+    assert bool(inside._outside(rf"\\{server}\share\t.dotm")) is outside
 
 
 def test_padding_in_front_of_a_link_makes_the_result_partial():
@@ -354,6 +392,177 @@ def test_a_folder_that_holds_itself_ends():
     assert FileReader().read(bytes(data)).files == []
 
 
+def test_an_image_of_empty_folders_stops_in_time():
+    # every folder is a full block of records that stand for the folder itself
+    data = bytearray(image([]))
+    empty = (data[18 * 2048 : 18 * 2048 + 34] * 60).ljust(2048, b"\0")
+    blocks, folders = 3000, b""
+    for number in range(blocks):
+        entry = bytearray(34)
+        entry[0], entry[25], entry[32], entry[33] = 34, 2, 1, 97
+        entry[2:6] = struct.pack("<I", 200 + number)
+        entry[10:14] = struct.pack("<I", 488 * 2048)
+        folders += entry
+        if len(folders) % 2048 > 2048 - 34:
+            folders = folders.ljust(-(-len(folders) // 2048) * 2048, b"\0")
+    # the main folder is bigger than one block, so its size changes too
+    data[16 * 2048 + 156 + 10 : 16 * 2048 + 156 + 14] = struct.pack("<I", len(folders))
+    data = bytes(data[: 18 * 2048]) + folders.ljust(182 * 2048, b"\0") + bytes(empty) * blocks
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 3
+
+
+def test_many_macros_with_one_name_are_quick():
+    start = time.perf_counter()
+    assert not inside._is_attack("sub a\nxxxx\n" * 180_000)
+    assert time.perf_counter() - start < 3
+    # and the pieces still count together
+    assert inside._is_attack('sub autoopen\nend sub\nsub autoopen\nshell "x"\nend sub')
+
+
+def test_macros_that_take_too_long_make_the_result_partial():
+    def stop():
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        inside._is_attack("sub a\nend sub", stop)
+
+
+def test_a_pdf_without_a_start_is_unread():
+    whole = pdf(action="/Launch")
+    broken = re.sub(rb"/Root \d+ 0 R", b"/Root 99 0 R", whole)
+    assert broken != whole
+    assert FileReader().read(broken).unread
+
+
+def packed_pdf(piece: bytes, facts: bytes = b"") -> bytes:
+    """A PDF whose first page is packed together with this piece."""
+    page = b"<< /Type /Catalog /A 2 0 R >> "
+    pack = b"1 0 2 %d " % len(page)
+    raw = zlib.compress(pack + page + piece, 9)
+    out = b"%PDF-1.7\n"
+    first = len(out)
+    out += b"10 0 obj\n<< /Type /ObjStm /N 2 /First %d /Filter /FlateDecode %s /Length %d >>" % (
+        len(pack), facts, len(raw),
+    ) + b"\nstream\n" + raw + b"\nendstream\nendobj\n"  # fmt: skip
+    # which pack a piece is in, or where it starts
+    rows = [(0, 0, 0), (2, 10, 0), (2, 10, 1), *[(0, 0, 0)] * 7, (1, first, 0), (1, len(out), 0)]
+    table = b"".join(struct.pack(">BIB", *row) for row in rows)
+    return out + (
+        b"11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 1] /Root 1 0 R /Length %d >>\nstream\n%s"
+        b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % (len(table), table, len(out))
+    )
+
+
+def test_a_small_pdf_that_unpacks_to_millions_of_numbers_is_quick():
+    launch = b"<< /S /Launch /F (cmd.exe) >>"
+    assert FileReader().read(packed_pdf(launch)).starts_program
+    data = packed_pdf(b"[" + (b"[" + b"1 " * 90_000 + b"]") * 60 + b"]")
+    assert len(data) < 20_000
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    pictures = QrReader()
+    pictures.read(data)
+    assert pictures.skipped
+    assert time.perf_counter() - start < 3
+
+
+def test_pieces_inside_each_other_are_not_read_over_and_over():
+    page = b"<< /Type /Catalog /A 2 0 R >> "
+    places = [0, *(len(page) + n for n in range(40))]
+    pack = (
+        b" ".join(b"%d %d" % (n + 1 if n < 9 else n + 20, p) for n, p in enumerate(places)) + b" "
+    )
+    raw = zlib.compress(pack + page + b"[" * 40 + b"1 " * 90_000 + b"]" * 40, 9)
+    normal = packed_pdf(b"null")
+    start = normal.index(b"10 0 obj")
+    end = normal.index(b"11 0 obj")
+    head = (
+        b"10 0 obj\n<< /Type /ObjStm /N 41 /First %d /Filter /FlateDecode /Length %d >>\nstream\n"
+    )
+    data = normal[:start] + head % (len(pack), len(raw)) + raw + b"\nendstream\nendobj\n"
+    # the last pieces moved, so the two places written at the end move too
+    table = normal[end:].replace(struct.pack(">BI", 1, end), struct.pack(">BI", 1, len(data)))
+    data += table.replace(b"startxref\n%d" % end, b"startxref\n%d" % len(data))
+    began = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - began < 3
+
+
+def test_a_pack_that_is_slow_to_undo_is_not_read():
+    data = packed_pdf(b"null", b"/DecodeParms << /Predictor 1 >>")
+    assert FileReader().read(data).unread
+
+
+def test_a_script_in_wide_letters_is_cut_out_loud():
+    code = StreamObject()
+    code._data = b"\xff\xfe" + (" " * 600_000 + "app.launchURL('x')").encode("utf-16-le")
+    found = FileContents()
+    inside._script(code, found)
+    assert found.unread
+
+
+def test_a_huge_list_of_contents_is_not_unpacked():
+    rows = zlib.compress((b"\4" + bytes(1000)) * 30_000, 9)
+    data = b"%%PDF-1.7\n11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 1] /Root 1 0 R /Length %d" % len(
+        rows
+    )
+    data += b" /Filter /FlateDecode /DecodeParms << /Predictor 14 /Columns 1000 >> >>\nstream\n"
+    data += rows + b"\nendstream\nendobj\nstartxref\n9\n%%EOF\n"
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 3
+
+
+def test_a_macro_longer_than_the_limit_is_partial(monkeypatch):
+    monkeypatch.setattr(inside, "MAX_CODE", 100)
+    data = macro_file("' only a comment\n" * 20 + "sub autoopen()")
+    assert FileReader().read(data).unread
+
+
+def test_a_pdf_with_long_lists_stops_in_time():
+    lists = (b"[" + b"1 " * 90_000 + b"]") * 60
+    data = pdf().replace(b"/Type /Catalog", b"/Type /Catalog /A [" + lists + b"]", 1)
+    assert len(data) > 10_000_000
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 4
+
+
+def test_what_comes_after_a_limit_makes_the_result_partial():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    code = StreamObject()
+    code._data = zlib.compress(b" " * inside.MAX_LIST + b"app.launchURL('https://x.example')")
+    code[NameObject("/Filter")] = NameObject("/FlateDecode")
+    writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): writer._add_object(code),
+        }
+    )
+    file = io.BytesIO()
+    writer.write(file)
+    assert FileReader().read(file.getvalue()).unread
+    # a folder that starts after the end of the image
+    data = bytearray(image(["a.exe"]))
+    data[16 * 2048 + 158 : 16 * 2048 + 162] = struct.pack("<I", 9999)
+    assert FileReader().read(bytes(data)).unread
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "file://evil%2Eexample/t.dotm",
+        r"\\?\UNC\evil.example\share\t.dotm",
+        r"https:\\evil.example\t.dotm",
+    ],
+)
+def test_other_ways_to_write_an_outside_address(target):
+    assert inside._outside(target) == "evil.example"
+
+
 def test_macro_code_of_empty_lines_is_quick():
     start = time.perf_counter()
     assert not inside._is_attack("\n" * 2_000_000)
@@ -368,10 +577,12 @@ def test_a_script_that_unpacks_to_gigabytes_is_cut():
     code = StreamObject()
     code._data = zlib.compress(b"a" * 50_000_000)
     code[NameObject("/Filter")] = NameObject("/FlateDecode")
-    assert len(inside._script(code)) == inside.MAX_LIST
+    found = FileContents()
+    assert len(inside._script(code, found)) == inside.MAX_LIST
+    assert found.unread
     # packed twice is only useful for hiding or for wasting time
     code[NameObject("/Filter")] = ArrayObject([NameObject("/FlateDecode")] * 2)
-    assert inside._script(code) is None
+    assert inside._script(code, found) is None
 
 
 def test_an_action_written_down_somewhere_else_is_found():
