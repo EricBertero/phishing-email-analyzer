@@ -177,9 +177,7 @@ class FileReader:
         elif action == "/Launch" and ("/Win" in piece or not _NEXT_FILE.match(str(target))):
             found.starts_program = True
         if "/JS" in piece:
-            code = _script(_value(piece, "/JS"))
-            # what comes after the limit was never read
-            found.unread |= len(code or "") > MAX_LIST
+            code = _script(_value(piece, "/JS"), found)
             # code that's packed in an odd way has something to hide
             found.script |= code is None or bool(_BAD_SCRIPT.search(code))
             for link in _WEB_LINK.findall(code or ""):
@@ -279,18 +277,22 @@ def _value(piece: DictionaryObject, key: str) -> object:
         return None
 
 
-def _script(code: object) -> str | None:
+def _script(code: object, found: FileContents) -> str | None:
     """The text of a script, or None when it's packed in a way nobody needs."""
     if not isinstance(code, StreamObject):
-        return code.decode("latin-1") if isinstance(code, bytes) else str(code or "")
+        text = code.decode("latin-1") if isinstance(code, bytes) else str(code or "")
+        found.unread |= len(text) > MAX_LIST
+        return text[:MAX_LIST]
     raw, packed = code._data, _value(code, "/Filter")
     if packed in ("/FlateDecode", ["/FlateDecode"]) and not _value(code, "/DecodeParms"):
         # stop at the limit, because a tiny piece can unpack to gigabytes
         raw = zlib.decompressobj().decompress(raw, MAX_LIST + 1)
     elif packed:
         return None
+    # what comes after the limit was never read
+    found.unread |= len(raw) > MAX_LIST
     wide = raw.startswith((b"\xfe\xff", b"\xff\xfe"))
-    return raw[: 2 * MAX_LIST + 2].decode("utf-16" if wide else "latin-1", errors="replace")
+    return raw[:MAX_LIST].decode("utf-16" if wide else "latin-1", errors="replace")
 
 
 def _add_link(found: FileContents, target: object) -> None:

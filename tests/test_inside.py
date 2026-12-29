@@ -27,6 +27,7 @@ from pypdf.generic import (
 )
 
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
+from phishanalyzer.models import FileContents
 from phishanalyzer.parsing import inside
 from phishanalyzer.parsing.inside import FileReader
 from phishanalyzer.parsing.qr import QrReader
@@ -467,6 +468,41 @@ def test_a_small_pdf_that_unpacks_to_millions_of_numbers_is_quick():
     assert time.perf_counter() - start < 3
 
 
+def test_pieces_inside_each_other_are_not_read_over_and_over():
+    page = b"<< /Type /Catalog /A 2 0 R >> "
+    places = [0, *(len(page) + n for n in range(40))]
+    pack = (
+        b" ".join(b"%d %d" % (n + 1 if n < 9 else n + 20, p) for n, p in enumerate(places)) + b" "
+    )
+    raw = zlib.compress(pack + page + b"[" * 40 + b"1 " * 90_000 + b"]" * 40, 9)
+    normal = packed_pdf(b"null")
+    start = normal.index(b"10 0 obj")
+    end = normal.index(b"11 0 obj")
+    head = (
+        b"10 0 obj\n<< /Type /ObjStm /N 41 /First %d /Filter /FlateDecode /Length %d >>\nstream\n"
+    )
+    data = normal[:start] + head % (len(pack), len(raw)) + raw + b"\nendstream\nendobj\n"
+    # the last pieces moved, so the two places written at the end move too
+    table = normal[end:].replace(struct.pack(">BI", 1, end), struct.pack(">BI", 1, len(data)))
+    data += table.replace(b"startxref\n%d" % end, b"startxref\n%d" % len(data))
+    began = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - began < 3
+
+
+def test_a_pack_that_is_slow_to_undo_is_not_read():
+    data = packed_pdf(b"null", b"/DecodeParms << /Predictor 1 >>")
+    assert FileReader().read(data).unread
+
+
+def test_a_script_in_wide_letters_is_cut_out_loud():
+    code = StreamObject()
+    code._data = b"\xff\xfe" + (" " * 600_000 + "app.launchURL('x')").encode("utf-16-le")
+    found = FileContents()
+    inside._script(code, found)
+    assert found.unread
+
+
 def test_a_huge_list_of_contents_is_not_unpacked():
     rows = zlib.compress((b"\4" + bytes(1000)) * 30_000, 9)
     data = b"%%PDF-1.7\n11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 1] /Root 1 0 R /Length %d" % len(
@@ -541,10 +577,12 @@ def test_a_script_that_unpacks_to_gigabytes_is_cut():
     code = StreamObject()
     code._data = zlib.compress(b"a" * 50_000_000)
     code[NameObject("/Filter")] = NameObject("/FlateDecode")
-    assert len(inside._script(code)) == inside.MAX_LIST + 1
+    found = FileContents()
+    assert len(inside._script(code, found)) == inside.MAX_LIST
+    assert found.unread
     # packed twice is only useful for hiding or for wasting time
     code[NameObject("/Filter")] = ArrayObject([NameObject("/FlateDecode")] * 2)
-    assert inside._script(code) is None
+    assert inside._script(code, found) is None
 
 
 def test_an_action_written_down_somewhere_else_is_found():
