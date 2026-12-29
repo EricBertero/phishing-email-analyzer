@@ -18,6 +18,7 @@ from googleapiclient.errors import HttpError
 
 from phishanalyzer.config import Settings
 from phishanalyzer.models import Level
+from phishanalyzer.providers.app_ids import google_client
 from phishanalyzer.providers.base import (
     AuthRequired,
     CursorExpired,
@@ -70,13 +71,15 @@ def load_credentials(credentials_path: Path, token_path: Path, interactive: bool
 
     if not interactive:
         raise AuthRequired("Gmail is not authorised. Run `phish auth` first.")
-    if not credentials_path.exists():
+    # their own credentials.json, or the IDs that came with the installer
+    client = google_client(credentials_path)
+    if client is None:
         raise AuthRequired(
             f"{credentials_path} not found. Create an OAuth client ID of type 'Desktop app' in "
             "Google Cloud Console (APIs & Services > Credentials), download its JSON and save "
             "it there."
         )
-    flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), SCOPES)
+    flow = InstalledAppFlow.from_client_config(client, SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True)
     private_file(token_path).save(creds.to_json())
     return creds

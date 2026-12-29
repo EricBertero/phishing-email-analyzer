@@ -28,11 +28,12 @@ Made by Eric on 2026-12-27.
 
 | ID | Decision | What follows |
 |---|---|---|
-| D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, so an installed app may avoid it. Google has to confirm that. |
+| D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, but don't count on avoiding it: Cyberduck, a desktop app, [had to do it in 2024](https://github.com/iterate-ch/cyberduck/issues/16192). |
 | D2 | New project, the hackathon code is only a starting point | Item 32 removes what's left of the old code. |
 | D3 | Free, reputable threat intel | Sources are picked in [THREAT_INTEL.md](THREAT_INTEL.md). Items 29 to 31 build it. |
 | D5 | First customer: a business of about 5 employees on Gmail and Outlook | Outlook moved up from phase 3. Each employee installs the app for their own mailbox, which is our assumption until Eric says otherwise. |
-| D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. If it goes private, CodeQL skips itself. |
+| D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. Admins also check our app IDs in [COMPANY_SETUP.md](COMPANY_SETUP.md), so going private means moving those to a public page. If it goes private, CodeQL skips itself. |
+| D6 | Companies connect with a sign-in button, after one approval by their admin | One app registered with Google and Microsoft, no server. A single key for all mailboxes waits until a customer of about 20 or more asks for it. |
 
 ## Phase 1: detection you can trust
 
@@ -99,7 +100,8 @@ Made by Eric on 2026-12-27.
 | 26 | Signed installer with updates | The installer is signed, so Windows doesn't warn about it, and the app updates itself. macOS follows. Signing needs a certificate from Eric. | Engineering | needs Eric |
 | 508 | Windows installer | An installer that needs no Python or admin password. The app starts with Windows, has an icon next to the clock, and keeps its data in the user's own folder. Every build is installed and tried on a real Windows machine. | Engineering | done |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. Company names and how long results are kept are done. Left: online lookups and AI summaries. | Design | todo |
-| 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
+| 19 | Setup without Google Cloud | The user clicks "Connect Gmail" or "Connect Outlook" and signs in, and a company's admin approves the app once. The app side is built. Eric registers the app and adds its IDs with [REGISTER_APPS.md](REGISTER_APPS.md). | Engineering | needs Eric |
+| 520 | Try company setup for real | One Google Workspace and one Microsoft 365 company follow [COMPANY_SETUP.md](COMPANY_SETUP.md), and we time each step. Needs item 19. | Engineering | needs Eric |
 | 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |
 | 35 | Licence keys and payment | A customer can buy, activate and cancel. Needs pricing from Eric. | Engineering | needs Eric |
 | 27 | Privacy policy, terms and data agreement | Reviewed by a lawyer and linked from the product. | Product information | needs Eric |
