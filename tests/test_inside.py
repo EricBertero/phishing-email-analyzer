@@ -490,6 +490,49 @@ def test_pieces_inside_each_other_are_not_read_over_and_over():
     assert time.perf_counter() - began < 3
 
 
+def updated_pdf(update: bytes, space: bytes = b" ") -> bytes:
+    """A PDF with its pieces in a pack, where piece 4 was replaced by a later update."""
+    pieces = [
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>",
+        b"<< /S /URI /URI (https://old.example/) >>",
+    ]
+    places, body = b"", b""
+    for number, piece in enumerate(pieces, 1):
+        places += b"%d %d " % (number, len(body))
+        body += space + piece
+
+    def table(number: int, rows: list[tuple], facts: bytes) -> bytes:
+        data = b"".join(struct.pack(">BIB", *row) for row in rows)
+        head = b"%d 0 obj\n<< /Type /XRef /W [1 4 1] %s /Root 1 0 R /Length %d >>\nstream\n"
+        return head % (number, facts, len(data)) + data + b"\nendstream\nendobj\n"
+
+    out = b"%PDF-1.5\n"
+    pack = b"5 0 obj\n<< /Type /ObjStm /N 4 /First %d /Length %d >>\nstream\n"
+    out += pack % (len(places), len(places + body)) + places + body + b"\nendstream\nendobj\n"
+    first = len(out)
+    rows = [(0, 0, 0), *[(2, 5, n) for n in range(4)], (1, 9, 0), (1, first, 0)]
+    out += table(6, rows, b"/Size 7") + b"startxref\n%d\n%%%%EOF\n" % first
+    new = len(out)
+    out += b"4 0 obj\n" + update + b"\nendobj\n"
+    last = len(out)
+    facts = b"/Size 8 /Index [4 1 7 1] /Prev %d" % first
+    out += table(7, [(1, new, 0), (1, last, 0)], facts)
+    return out + b"startxref\n%d\n%%%%EOF\n" % last
+
+
+def test_the_newest_version_of_an_updated_pdf_is_read():
+    assert FileReader().read(updated_pdf(b"<< /S /Launch /F (cmd.exe) >>")).starts_program
+    found = FileReader().read(updated_pdf(b"<< /S /URI /URI (https://new.example/) >>"))
+    assert (found.links, found.unread) == (["https://new.example/"], False)
+
+
+def test_spaces_in_front_of_a_piece_are_fine():
+    found = FileReader().read(updated_pdf(b"<< /S /Launch /F (cmd.exe) >>", b" \0\r\n  "))
+    assert (found.starts_program, found.unread) == (True, False)
+
+
 def test_a_pack_that_is_slow_to_undo_is_not_read():
     data = packed_pdf(b"null", b"/DecodeParms << /Predictor 1 >>")
     assert FileReader().read(data).unread
