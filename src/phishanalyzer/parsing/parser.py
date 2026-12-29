@@ -12,6 +12,7 @@ from pathlib import Path
 from phishanalyzer.models import Attachment, Email, Url
 from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
 from phishanalyzer.parsing.forwarded import parse_forwarded
+from phishanalyzer.parsing.inside import MAX_LINKS, FileReader
 from phishanalyzer.parsing.qr import QrReader, as_link, can_hold_qr
 from phishanalyzer.parsing.received import origin_hop, parse_received
 from phishanalyzer.parsing.urls import add_hidden_urls, extract_urls, html_to_text, images_in_html
@@ -73,6 +74,31 @@ def _read_qr_codes(email: Email, pictures: list[bytes]) -> None:
             email.urls.append(Url(url=link, source="qr"))
 
 
+def _look_in_files(email: Email) -> None:
+    """Look inside the attachments, and add their links so every link check sees them too."""
+    reader = FileReader()
+    known = {u.url for u in email.urls}
+    links: list[Url] = []
+    for att in email.attachments:
+        att.contents = reader.read(att.data)
+        if not att.contents:
+            continue
+        email.links_skipped |= att.contents.links_skipped
+        for text in att.contents.links:
+            # "mailto:" and links to another page of the same file aren't web links
+            link = unwrap(as_link(text) or "")
+            if link and link not in known:
+                known.add(link)
+                links.append(Url(url=link, source="file"))
+    if len(links) > MAX_LINKS:
+        email.links_skipped = True
+    # These go last. The checks only look at the first links of a long list, and a file full of
+    # harmless ones must not push out the links of the message.
+    add_hidden_urls(email)
+    email.urls += links[:MAX_LINKS]
+    add_hidden_urls(email, only="file")
+
+
 def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     msg: EmailMessage = message_from_bytes(raw, policy=policy.default)  # type: ignore[assignment]
     headers = _header_items(msg)
@@ -127,7 +153,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     email.urls = extract_urls(email.text_body, email.html_body)
     _read_qr_codes(email, pictures + images_in_html(email.html_body))
     # a link can carry another one, like google.com/url?q=https://bad.example
-    add_hidden_urls(email)
+    _look_in_files(email)
 
     email.received = parse_received(email.header_all("Received"))
     if origin := origin_hop(email.received):

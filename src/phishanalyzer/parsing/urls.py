@@ -220,14 +220,18 @@ MAX_HIDDEN = 1_000
 MAX_SEARCHED = 2_000_000
 
 
-def add_hidden_urls(email: Email) -> None:
-    """Add the links written inside other links, so that every link check sees them too."""
+def add_hidden_urls(email: Email, only: str | None = None) -> None:
+    """Add the links written inside other links, so that every link check sees them too.
+
+    With `only`, it looks at the links from one place, like the attached files.
+    """
     known = {u.url for u in email.urls}
     hidden: list[Url] = []
     searched = 0
     # the link as it was in the email can hold more than the one we took out of it
-    outer = [(u.wrapped, hostname_of_url(u.url)) for u in email.urls if u.wrapped]
-    outer += [(u.url, None) for u in email.urls if u.source != "form"]
+    urls = [u for u in email.urls if only in (None, u.source)]
+    outer = [(u.wrapped, hostname_of_url(u.url)) for u in urls if u.wrapped]
+    outer += [(u.url, None) for u in urls if u.source != "form"]
     for link, taken_out in outer:
         searched += min(len(link), MAX_LINK)
         if searched > MAX_SEARCHED or len(hidden) >= MAX_HIDDEN:

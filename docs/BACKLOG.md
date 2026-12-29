@@ -47,7 +47,7 @@ Made by Eric on 2026-12-27.
 | 5 | Read QR codes | Links in QR images and PDFs go through the same checks as normal links. | Detection | done |
 | 6 | Don't hide emails that failed analysis | An email that breaks the analyzer gets a visible label and a retry. Today the error is saved, the email gets no label, and it's never scanned again. | Engineering | done |
 | 7 | Check who wrote the authentication results | The top `Authentication-Results` header is trusted only if the mailbox provider's server wrote it. Uploaded `.eml` files can fake it today. | Detection | done |
-| 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | todo |
+| 31 | Stronger local attachment checks | Macro code, PDF links and scripts, and disk images are inspected on the computer, without uploading anything. | Detection | done |
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory. The app uploads nothing. The EICAR test file is flagged. | Threat intel | done |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |

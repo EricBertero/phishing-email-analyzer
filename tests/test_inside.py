@@ -1,0 +1,426 @@
+"""Code Created by: Eric Bertero
+
+2026-12-28
+* test_inside.py
+* Tests for looking inside attached PDFs, Office files and disk images.
+
+All files are made here. None of them does anything, the macros are only text.
+"""
+
+import io
+import struct
+import time
+import zipfile
+import zlib
+
+import pytest
+from conftest import make_email, run, signals
+from pypdf import PdfWriter
+from pypdf.annotations import Link
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    NameObject,
+    StreamObject,
+    TextStringObject,
+)
+
+from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
+from phishanalyzer.parsing import inside
+from phishanalyzer.parsing.inside import FileReader
+
+LINK = "https://pages.other.example/login"
+ATTACK = 'Sub AutoOpen()\r\nCreateObject("WScript.Shell").Run "powershell -c x"\r\nEnd Sub\r\n'
+
+
+def scan(filename: str, data: bytes) -> set[str]:
+    return signals(run(AttachmentAnalyzer(), make_email(attachments=[(filename, data)])))
+
+
+# ------------------------------------------------------------------ small file makers
+def pdf(link=None, script=None, action=None, opens="cmd.exe", packed=None, password=None) -> bytes:
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    if link:
+        writer.add_annotation(0, Link(rect=(0, 0, 50, 50), url=link))
+    if script:
+        writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+            {
+                NameObject("/S"): NameObject("/JavaScript"),
+                NameObject("/JS"): TextStringObject(script),
+            }
+        )
+    if action:
+        writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+            {NameObject("/S"): NameObject(action), NameObject("/F"): TextStringObject(opens)}
+        )
+    if packed:
+        writer.add_attachment(packed, b"content")
+    if password is not None:
+        writer.encrypt(password, "owner", algorithm="AES-256")
+    file = io.BytesIO()
+    writer.write(file)
+    return file.getvalue()
+
+
+def pack(code: str) -> bytes:
+    """Macro code in the packed form of Office, without using any copies."""
+    out, raw = b"\x01", code.encode("latin-1")
+    for start in range(0, len(raw), 3000):
+        piece = raw[start : start + 3000]
+        body = b"".join(b"\x00" + piece[i : i + 8] for i in range(0, len(piece), 8))
+        out += struct.pack("<H", 0xB000 | (len(body) + 2 - 3)) + body
+    return out
+
+
+def ole(streams: dict[str, bytes]) -> bytes:
+    """The smallest file of the old Office kind that holds these streams."""
+    free, end = 0xFFFFFFFF, 0xFFFFFFFE
+    # block 0 is the map of blocks, then the list of names, then the streams
+    names = 1 + (len(streams) + 4) // 4
+    table, body, entries = [0xFFFFFFFD], b"", []
+    table += [n + 1 for n in range(1, names - 1)] + [end]
+    for name, data in streams.items():
+        # shorter streams would need a second map
+        data = data.ljust(4096, b"\x00")
+        data += b"\x00" * (-len(data) % 512)
+        first, count = len(table), len(data) // 512
+        table += [*range(first + 1, first + count), end]
+        entries.append((name, 2, first, len(data)))
+        body += data
+    entries.insert(0, ("Root Entry", 5, end, 0))
+    listing = b""
+    for number, (name, kind, first, size) in enumerate(entries):
+        wide = (name + "\0").encode("utf-16-le")
+        right = number + 1 if 0 < number < len(entries) - 1 else free
+        child = 1 if number == 0 else free
+        listing += wide.ljust(64, b"\0") + struct.pack(
+            "<HBBIII", len(wide), kind, 1, free, right, child
+        )
+        listing += b"\0" * 36 + struct.pack("<IQ", first, size)
+    listing = listing.ljust((names - 1) * 512, b"\0")
+    table += [free] * (128 - len(table))
+    head = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 16
+    head += struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 6
+    head += struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, end, 0, end, 0)
+    head += struct.pack("<109I", 0, *[free] * 108)
+    return head + struct.pack("<128I", *table) + listing + body
+
+
+def macro_file(code: str) -> bytes:
+    start = 'Attribute VB_Name = "ThisDocument"\r\n'
+    return ole({"_VBA_PROJECT": b"\xcc\x61", "ThisDocument": b"junk" * 9 + pack(start + code)})
+
+
+def office(**parts: bytes) -> bytes:
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        for name, data in parts.items():
+            archive.writestr(name, data)
+    return file.getvalue()
+
+
+def relation(kind: str, target: str) -> bytes:
+    return (
+        '<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/'
+        f'officeDocument/2006/relationships/{kind}" Target="{target}" TargetMode="External"/>'
+        "</Relationships>"
+    ).encode()
+
+
+def image(names: list[str], long: bool = False) -> bytes:
+    """A disk image with these files, listed in short or in long names."""
+    encoding = "utf-16-be" if long else "latin-1"
+
+    def record(name: bytes, block: int, folder: bool) -> bytes:
+        size = 33 + len(name) + (len(name) + 1) % 2
+        out = bytes([size, 0]) + struct.pack("<I", block) + b"\0" * 4 + struct.pack("<I", 2048)
+        return (out.ljust(25, b"\0") + bytes([2 if folder else 0])).ljust(32, b"\0") + (
+            bytes([len(name)]) + name
+        ).ljust(size - 32, b"\0")
+
+    listing = record(b"\0", 18, True) + record(b"\1", 18, True)
+    listing += b"".join(record(f"{n};1".encode(encoding), 19, False) for n in names)
+    head = (bytes([2 if long else 1]) + b"CD001\1").ljust(156, b"\0") + record(b"\0", 18, True)
+    last = b"\xffCD001\1"
+    return b"\0" * 32768 + b"".join(p.ljust(2048, b"\0") for p in (head, last, listing, b"x"))
+
+
+# ------------------------------------------------------------------ PDF
+def test_a_link_in_a_pdf_is_checked_like_any_other():
+    email = make_email(attachments=[("invoice.pdf", pdf(link=LINK))])
+    assert [(u.url, u.source) for u in email.urls] == [(LINK, "file")]
+    # links inside links are found too
+    wrapped = f"https://www.google.com/url?q={LINK}"
+    email = make_email(attachments=[("invoice.pdf", pdf(link=wrapped))])
+    assert LINK in {u.url for u in email.urls}
+
+
+def test_a_link_to_write_an_email_is_not_a_web_link():
+    email = make_email(attachments=[("a.pdf", pdf(link="mailto:lena@greenacre.example"))])
+    assert email.urls == []
+
+
+@pytest.mark.parametrize(
+    ("made", "signal"),
+    [
+        ({"script": "app.launchURL('https://other.example')"}, "attachments.pdf_script"),
+        ({"action": "/Launch"}, "attachments.pdf_starts_program"),
+        ({"action": "/Launch", "opens": r"\\203.0.113.9\a.pdf"}, "attachments.pdf_starts_program"),
+        ({"packed": "invoice.pdf.exe"}, "attachments.hidden_program"),
+        ({"packed": "macro.docm"}, "attachments.hidden_program"),
+        ({"password": "secret"}, "attachments.locked"),
+        ({"script": "event.value=1;app.launchURL('x')"}, "attachments.pdf_script"),
+    ],
+)
+def test_bad_things_in_a_pdf(made, signal):
+    assert scan("invoice.pdf", pdf(**made)) == {signal}
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        {"link": LINK},
+        # a form that adds up its boxes, an electronic invoice, and a PDF locked against changes
+        {"script": 'AFSimple_Calculate("SUM", new Array("a", "b"));'},
+        {"script": "this.print(true);"},
+        {"script": "if (event.value < 1) app.alert('Too low');"},
+        {"action": "/Launch", "opens": "annex 2.pdf"},
+        {"action": "/Launch", "opens": "annexes/price-list.xlsx"},
+        {"packed": "factur-x.xml"},
+        {"password": ""},
+    ],
+)
+def test_normal_pdfs_get_no_points(made):
+    assert scan("invoice.pdf", pdf(**made)) == set()
+
+
+def test_a_pdf_locked_against_changes_is_still_read():
+    assert FileReader().read(pdf(link=LINK, password="")).links == [LINK]
+
+
+# ------------------------------------------------------------------ Office files
+def test_macros_that_start_by_themselves():
+    for name, data in [
+        ("order.doc", macro_file(ATTACK)),
+        ("order.docm", office(**{"word/vbaProject.bin": macro_file(ATTACK)})),
+    ]:
+        assert scan(name, data) == {"attachments.macro", "attachments.macro_attack"}
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # starts by itself but only shows a message
+        'Sub Workbook_Open()\r\nMsgBox "Welcome"\r\nEnd Sub\r\n',
+        # a dictionary is a normal tool in Excel
+        'Sub Workbook_Open()\r\nSet d = CreateObject("Scripting.Dictionary")\r\nEnd Sub\r\n',
+        # starts a program, but only when somebody asks for it
+        'Sub MakeReport()\r\nShell "notepad.exe"\r\nEnd Sub\r\n',
+        # opens a folder from a button, and the part that starts by itself doesn't use it
+        "Sub Workbook_Open()\r\nSheets(1).Activate\r\nEnd Sub\r\n"
+        'Sub OpenFolder()\r\nShell "explorer.exe"\r\nEnd Sub\r\n',
+        # gets the exchange rates
+        'Sub Workbook_Open()\r\nSet x = CreateObject("MSXML2.XMLHTTP")\r\nEnd Sub\r\n',
+        # only in a comment
+        'Sub Workbook_Open()\r\n\' Shell "x"\r\nEnd Sub\r\n',
+    ],
+)
+def test_normal_macros_get_only_the_macro_points(code):
+    assert scan("sheet.xls", macro_file(code)) == {"attachments.macro"}
+
+
+def test_code_with_copies_and_split_lines_is_read():
+    # the example from Microsoft's own description of the format
+    packed = bytes.fromhex(
+        "012fb00023616161626364658266007061676869"
+        "6a013808616b6c00306d6e6f7006710270041072"
+        "7374757610777879"
+        "7a003c"
+    )
+    assert inside._decompress(packed) == "#aaabcdefaaaaghijaaaaaklaaamnopqaaaaaaaaaaaarstuvwxyzaaa"
+    split = 'Sub Document_Open()\r\nCreateObject _\r\n("WScript.Shell").Run "x"\r\nEnd Sub\r\n'
+    assert "attachments.macro_attack" in scan("a.doc", macro_file(split))
+
+
+def test_macros_that_call_the_bad_part():
+    code = "Sub AutoOpen()\r\nStepOne\r\nEnd Sub\r\nSub StepOne()\r\nStepTwo\r\nEnd Sub\r\n"
+    code += 'Private Function StepTwo()\r\nShell "x.exe"\r\nEnd Function\r\n'
+    assert "attachments.macro_attack" in scan("a.doc", macro_file(code))
+
+
+def test_macros_that_call_windows_directly():
+    code = 'Private Declare PtrSafe Function Go Lib "kernel32" Alias "WinExec" (x)\r\n'
+    assert "attachments.macro_attack" not in scan("a.doc", macro_file(code))
+    code += 'Sub AutoOpen()\r\nGo "x"\r\nEnd Sub\r\n'
+    assert "attachments.macro_attack" in scan("a.doc", macro_file(code))
+
+
+def test_macros_under_another_name():
+    link = b'<R><Relationship Type="http://x/vbaProject" Target="notes.bin"/></R>'
+    data = office(**{"word/notes.bin": macro_file(ATTACK), "word/_rels/a.rels": link})
+    assert "attachments.macro_attack" in scan("a.docm", data)
+
+
+def test_old_macros_in_a_hidden_sheet():
+    assert scan("a.xlsx", office(**{"xl/macrosheets/sheet1.xml": b"<x/>"})) == {"attachments.macro"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "target", "bad"),
+    [
+        ("attachedTemplate", "https://other.example/t.dotm", True),
+        ("attachedTemplate", "&#104;ttps://other.example/t.dotm", True),
+        ("oleObject", "mhtml:https://other.example/x.html", True),
+        ("attachedTemplate", r"\\203.0.113.9\share\t.dotm", True),
+        # valid in XML, and easy to miss
+        ("attachedTemplate", "https://other.example/t.dotm?a>b", True),
+        ("attachedTemplate", r"file:///\\OFFICE-SERVER\Templates\letter.dotx", False),
+        ("oleObject", r"file:///\\192.168.1.5\Finance\figures.xlsx!Sheet1", False),
+        ("attachedTemplate", "file:///C:/Users/lena/Templates/letter.dotx", False),
+        ("image", "https://greenacre.example/logo.png", False),
+    ],
+)
+def test_parts_loaded_from_somewhere_else(kind, target, bad):
+    data = office(**{"word/_rels/settings.xml.rels": relation(kind, target)})
+    assert scan("letter.docx", data) == ({"attachments.loads_from_outside"} if bad else set())
+
+
+def test_a_template_of_the_senders_own_company():
+    # make_email writes from example.com
+    hosts = {"docs.example.com": False, "example.sharepoint.com": False}
+    for host, bad in (hosts | {"other.sharepoint.com": True}).items():
+        data = office(**{"a.rels": relation("attachedTemplate", f"https://{host}/t.dotx")})
+        assert ("attachments.loads_from_outside" in scan("a.docx", data)) is bad
+
+
+def test_padding_in_front_of_a_link_makes_the_result_partial():
+    data = office(**{"a.rels": b" " * 1_100_000 + relation("attachedTemplate", LINK)})
+    email = make_email(attachments=[("a.docx", data)])
+    findings = run(AttachmentAnalyzer(), email)
+    assert [(f.signal, f.unavailable) for f in findings] == [("attachments.unread", True)]
+
+
+def test_a_link_in_a_word_file_is_checked():
+    data = office(**{"word/_rels/document.xml.rels": relation("hyperlink", LINK)})
+    email = make_email(attachments=[("letter.docx", data)])
+    assert [u.url for u in email.urls] == [LINK]
+
+
+# ------------------------------------------------------------------ disk images
+@pytest.mark.parametrize("long", [False, True])
+def test_programs_in_a_disk_image(long):
+    data = image(["readme.txt", "Invoice 4471.pdf.exe"], long)
+    assert FileReader().read(data).files == ["readme.txt", "Invoice 4471.pdf.exe"]
+    assert "attachments.hidden_program" in scan("invoice.iso", data)
+    assert "attachments.hidden_program" not in scan("disc.iso", image(["readme.txt"], long))
+
+
+# ------------------------------------------------------------------ hostile files
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"%PDF-1.7\n" + b"1 0 obj << /A [ " * 50_000,
+        b"%PDF-1.7\n" + b"[" * 200_000,
+        ole({"_VBA_PROJECT": b"x", "a": b"\x01\xff\xb0\x00Attribut" + b"\xff" * 40_000}),
+        ole({"a": b"x"})[:700],
+        b"\0" * 32768 + b"\1CD001\1" + b"\xff" * 300_000,
+        office(**{f"{n}.rels": b"<Relationship " * 50_000 for n in range(20)}),
+        office(**{"word/vbaProject.bin": b"\0" * 30_000_000}),
+    ],
+)
+def test_strange_files_are_quick_and_do_not_crash(data):
+    start = time.perf_counter()
+    FileReader().read(data)
+    assert time.perf_counter() - start < 6
+
+
+def test_code_that_unpacks_to_a_huge_text_is_quick():
+    # one letter and then copies of it, over and over
+    chunk = b"\x00" + b"a" * 8 + (b"\xff" + b"\xff\x0f" * 8) * 200
+    packed = b"\x01" + (struct.pack("<H", 0xB000 | (len(chunk) - 1)) + chunk) * 3000
+    start = time.perf_counter()
+    assert len(inside._decompress(packed)) <= inside.MAX_CODE + 5_000_000
+    assert time.perf_counter() - start < 6
+
+
+def test_a_folder_that_holds_itself_ends():
+    data = bytearray(image(["a.txt"]))
+    # turn the file into a folder that points back to the list it's in
+    place = data.index(b"a.txt;1") - 33
+    data[place + 2 : place + 6] = struct.pack("<I", 18)
+    data[place + 25] = 2
+    assert FileReader().read(bytes(data)).files == []
+
+
+def test_macro_code_of_empty_lines_is_quick():
+    start = time.perf_counter()
+    assert not inside._is_attack("\n" * 2_000_000)
+    assert not inside._is_attack("sub a\n" * 300_000)
+    assert not inside._is_attack(" _\n" * 500_000)
+    assert time.perf_counter() - start < 6
+
+
+def test_a_script_that_unpacks_to_gigabytes_is_cut():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    code = StreamObject()
+    code._data = zlib.compress(b"a" * 50_000_000)
+    code[NameObject("/Filter")] = NameObject("/FlateDecode")
+    assert len(inside._script(code)) == inside.MAX_LIST
+    # packed twice is only useful for hiding or for wasting time
+    code[NameObject("/Filter")] = ArrayObject([NameObject("/FlateDecode")] * 2)
+    assert inside._script(code) is None
+
+
+def test_an_action_written_down_somewhere_else_is_found():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    kind = writer._add_object(NameObject("/Launch"))
+    writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+        {NameObject("/S"): kind, NameObject("/F"): TextStringObject("cmd.exe")}
+    )
+    file = io.BytesIO()
+    writer.write(file)
+    assert "attachments.pdf_starts_program" in scan("a.pdf", file.getvalue())
+
+
+def test_a_slow_file_leaves_time_for_the_next_one(monkeypatch):
+    reader = FileReader()
+    monkeypatch.setattr(inside, "MAX_FILE_SECONDS", 0)
+    assert reader.read(pdf(link=LINK)).unread
+    monkeypatch.setattr(inside, "MAX_FILE_SECONDS", 1.5)
+    assert reader.read(pdf(action="/Launch")).starts_program
+
+
+def test_links_in_a_file_do_not_push_out_the_ones_in_the_message():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    for number in range(300):
+        link = Link(rect=(0, 0, 9, 9), url=f"https://site{number}.example/")
+        writer.add_annotation(0, link)
+    file = io.BytesIO()
+    writer.write(file)
+    text = "https://www.google.com/url?q=https://other.example/login"
+    email = make_email(text=text, attachments=[("a.pdf", file.getvalue())] * 2)
+    assert [u.url for u in email.urls][:2] == [text, "https://other.example/login"]
+    assert len(email.urls) == 2 + inside.MAX_LINKS
+    assert email.links_skipped
+
+
+def test_the_same_small_sign_in_many_files_counts_once():
+    files = [(f"{n}.pdf", pdf(script="app.launchURL('x')")) for n in range(4)]
+    findings = run(AttachmentAnalyzer(), make_email(attachments=files))
+    assert [f.points for f in findings] == [15]
+
+
+def test_a_damaged_file_leaves_nothing_in_the_log(caplog):
+    with caplog.at_level(0):
+        FileReader().read(pdf(link=LINK).replace(b"/Catalog", b"/Catalog/X [SECRETWORD 5]>>\n"))
+    assert "SECRETWORD" not in caplog.text
+
+
+def test_nothing_from_a_file_is_saved():
+    email = make_email(attachments=[("a.pdf", pdf(link=LINK, packed="x.exe"))])
+    assert "contents" not in str(email.model_dump()["attachments"])

@@ -9,6 +9,7 @@ from conftest import build_eml, make_email, run, signals
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer, sniff
 from phishanalyzer.models import Email
 from phishanalyzer.parsing import parse_message
+from tests.benchmark.runner import plain_pdf
 
 attachments = AttachmentAnalyzer()
 
@@ -46,7 +47,7 @@ def test_sniff():
 
 
 def test_clean_pdf():
-    assert scan("invoice.pdf", PDF) == set()
+    assert scan("invoice.pdf", plain_pdf()) == set()
 
 
 @pytest.mark.parametrize("name", ["setup.exe", "run.JS", "photo.scr", "doc.iso", "x.lnk"])

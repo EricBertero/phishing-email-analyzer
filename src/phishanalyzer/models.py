@@ -32,6 +32,27 @@ class Level(StrEnum):
         return list(Level).index(self)
 
 
+class FileContents(BaseModel):
+    """What was found inside an attached PDF, Office file or disk image."""
+
+    links: list[str] = Field(default_factory=list)
+    # names of the files packed into it
+    files: list[str] = Field(default_factory=list)
+    # a PDF that has a script, or that starts a program
+    script: bool = False
+    starts_program: bool = False
+    # an Office file with macros, and macros that start by themselves and run or download things
+    macros: bool = False
+    macros_attack: bool = False
+    # the websites an Office file gets a part of itself from when it's opened
+    outside: list[str] = Field(default_factory=list)
+    # it needs a password to open
+    locked: bool = False
+    # damaged, too big or too slow, so something can be missing here
+    unread: bool = False
+    links_skipped: bool = False
+
+
 class Attachment(BaseModel):
     filename: str | None
     content_type: str
@@ -39,6 +60,8 @@ class Attachment(BaseModel):
     sha256: str
     # Raw bytes are needed by the analyzers and sandbox upload, but never serialised.
     data: bytes = Field(default=b"", exclude=True, repr=False)
+    # What's inside, or None for a kind of file we don't look into. Never saved.
+    contents: FileContents | None = Field(default=None, exclude=True, repr=False)
 
 
 class Url(BaseModel):
@@ -48,6 +71,7 @@ class Url(BaseModel):
     # Words on later copies of the same link
     other_texts: list[str] = Field(default_factory=list)
     # "text" | "html" (link href) | "form" (form action) | "qr" | "inside" (part of another link)
+    # | "file" (link in an attached PDF or Office file)
     source: str = "text"
     # The link as the email has it, when a security product had rewritten it
     wrapped: str | None = None
