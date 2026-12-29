@@ -19,14 +19,15 @@ import zipfile
 import zlib
 from collections import deque
 from collections.abc import Callable, Iterator
+from urllib.parse import unquote
 from xml.parsers import expat
 
 import olefile
-from pypdf import PdfReader
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 
 from phishanalyzer.models import FileContents
 from phishanalyzer.parsing.filetype import sniff
+from phishanalyzer.parsing.pdf import TimedPdf
 
 log = logging.getLogger(__name__)
 
@@ -81,9 +82,10 @@ _CODE_START = re.compile(rb"\x01..\x00?Attribut", re.S)
 # parts of a document that can bring in code, so they shouldn't come from the internet
 _LOADED = ("attachedtemplate", "oleobject", "frame", "subdocument")
 # \\server\folder, also written as a file link
-_SHARE = re.compile(r"(?:file:/*)?(?:\\\\|//)([^\\/]+)[\\/]", re.I)
+_SHARE = re.compile(r"(?:file:/*)?(?:\\\\[?.]\\UNC\\|\\\\|//)([^\\/]+)[\\/]", re.I)
 # names and addresses that only exist inside an office
-_OFFICE_NAME = re.compile(r"[^.]+|.+\.(?:local|lan|internal|corp|home|intranet)", re.I)
+# "C:" is a folder on the same computer.
+_OFFICE_NAME = re.compile(r"[\w-]+[:|]?|.+\.(?:local|lan|internal|corp|home|intranet)", re.I)
 _OFFICE_ADDRESSES = [
     ipaddress.ip_network(part)
     for part in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
@@ -128,7 +130,7 @@ class FileReader:
 
     # ------------------------------------------------------------------ PDF
     def _pdf(self, data: bytes, found: FileContents) -> None:
-        reader = PdfReader(io.BytesIO(data))
+        reader = TimedPdf(data, self._check_time)
         # many PDFs are locked against changes only, and open with an empty password
         if reader.is_encrypted and not reader.decrypt(""):
             found.locked = True
@@ -176,6 +178,8 @@ class FileReader:
             found.starts_program = True
         if "/JS" in piece:
             code = _script(_value(piece, "/JS"))
+            # what comes after the limit was never read
+            found.unread |= len(code or "") > MAX_LIST
             # code that's packed in an odd way has something to hide
             found.script |= code is None or bool(_BAD_SCRIPT.search(code))
             for link in _WEB_LINK.findall(code or ""):
@@ -222,10 +226,12 @@ class FileReader:
                 found.macros |= name == "_vba_project"
                 if name in ("_vba_project", "dir"):
                     continue
-                stream = ole.openstream(path).read(MAX_CODE)
+                stream = ole.openstream(path).read(MAX_CODE + 1)
                 if start := _CODE_START.search(stream):
                     code.append(_decompress(stream[start.start() :]))
                     size += len(code[-1])
+                    # the part after the limit could be the bad one
+                    found.unread |= size >= MAX_CODE or len(stream) > MAX_CODE
         found.macros_attack |= _is_attack("\n".join(code)[: 2 * MAX_CODE], self._check_time)
 
     # ------------------------------------------------------------------ disk images
@@ -248,6 +254,8 @@ class FileReader:
                 found.unread = True
                 return
             start, size, encoding = folders.popleft()
+            # a list that's too long or past the end of the file can't be read completely
+            found.unread |= size > MAX_LIST or start * _SECTOR + size > len(data)
             if (start, encoding) in seen:
                 continue
             seen.add((start, encoding))
@@ -278,11 +286,11 @@ def _script(code: object) -> str | None:
     raw, packed = code._data, _value(code, "/Filter")
     if packed in ("/FlateDecode", ["/FlateDecode"]) and not _value(code, "/DecodeParms"):
         # stop at the limit, because a tiny piece can unpack to gigabytes
-        raw = zlib.decompressobj().decompress(raw, MAX_LIST)
+        raw = zlib.decompressobj().decompress(raw, MAX_LIST + 1)
     elif packed:
         return None
     wide = raw.startswith((b"\xfe\xff", b"\xff\xfe"))
-    return raw[:MAX_LIST].decode("utf-16" if wide else "latin-1", errors="replace")
+    return raw[: 2 * MAX_LIST + 2].decode("utf-16" if wide else "latin-1", errors="replace")
 
 
 def _add_link(found: FileContents, target: object) -> None:
@@ -323,7 +331,7 @@ def _relations(data: bytes, found: FileContents) -> set[str]:
         elif kind in _LOADED and (host := _outside(target)):
             # the address goes through the link checks too, like the phishing lists
             web = re.sub(r"^mhtml:", "", target, flags=re.I)
-            is_web = re.match(r"https?:", web, re.I)
+            is_web = re.match(r"https?://", web, re.I)
             _add_link(found, web if is_web else f"https://{host}/")
             if len(found.outside) < MAX_LINKS:
                 found.outside.append(host)
@@ -345,11 +353,12 @@ def _relations(data: bytes, found: FileContents) -> set[str]:
 def _outside(target: str) -> str | None:
     """The computer a part is loaded from, or None when it's this one or one in the office."""
     target = re.sub(r"^mhtml:", "", target, flags=re.I)
-    if match := re.match(r"(?:https?|ftp)://([^/\\?#]+)", target, re.I):
+    if match := re.match(r"(?:https?|ftp):[/\\]{2}([^/\\?#]+)", target, re.I):
         return match.group(1).rsplit("@", 1)[-1].split(":")[0].lower()
-    share = _SHARE.match(target)
+    # Word also understands %2E for a dot, and [2001:db8::1] for a newer kind of address
+    share = _SHARE.match(unquote(target))
     # \\server@SSL\folder is a web address too
-    server = share.group(1).split("@")[0].lower() if share else ""
+    server = share.group(1).split("@")[0].strip("[]").lower() if share else ""
     return server if server and not _in_the_office(server) else None
 
 

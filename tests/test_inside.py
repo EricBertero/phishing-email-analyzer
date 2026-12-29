@@ -29,6 +29,7 @@ from pypdf.generic import (
 from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.parsing import inside
 from phishanalyzer.parsing.inside import FileReader
+from phishanalyzer.parsing.qr import QrReader
 
 LINK = "https://pages.other.example/login"
 ATTACK = 'Sub AutoOpen()\r\nCreateObject("WScript.Shell").Run "powershell -c x"\r\nEnd Sub\r\n'
@@ -434,6 +435,98 @@ def test_a_pdf_without_a_start_is_unread():
     assert FileReader().read(broken).unread
 
 
+def packed_pdf(piece: bytes, facts: bytes = b"") -> bytes:
+    """A PDF whose first page is packed together with this piece."""
+    page = b"<< /Type /Catalog /A 2 0 R >> "
+    pack = b"1 0 2 %d " % len(page)
+    raw = zlib.compress(pack + page + piece, 9)
+    out = b"%PDF-1.7\n"
+    first = len(out)
+    out += b"10 0 obj\n<< /Type /ObjStm /N 2 /First %d /Filter /FlateDecode %s /Length %d >>" % (
+        len(pack), facts, len(raw),
+    ) + b"\nstream\n" + raw + b"\nendstream\nendobj\n"  # fmt: skip
+    # which pack a piece is in, or where it starts
+    rows = [(0, 0, 0), (2, 10, 0), (2, 10, 1), *[(0, 0, 0)] * 7, (1, first, 0), (1, len(out), 0)]
+    table = b"".join(struct.pack(">BIB", *row) for row in rows)
+    return out + (
+        b"11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 1] /Root 1 0 R /Length %d >>\nstream\n%s"
+        b"\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n" % (len(table), table, len(out))
+    )
+
+
+def test_a_small_pdf_that_unpacks_to_millions_of_numbers_is_quick():
+    launch = b"<< /S /Launch /F (cmd.exe) >>"
+    assert FileReader().read(packed_pdf(launch)).starts_program
+    data = packed_pdf(b"[" + (b"[" + b"1 " * 90_000 + b"]") * 60 + b"]")
+    assert len(data) < 20_000
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    pictures = QrReader()
+    pictures.read(data)
+    assert pictures.skipped
+    assert time.perf_counter() - start < 3
+
+
+def test_a_huge_list_of_contents_is_not_unpacked():
+    rows = zlib.compress((b"\4" + bytes(1000)) * 30_000, 9)
+    data = b"%%PDF-1.7\n11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 1] /Root 1 0 R /Length %d" % len(
+        rows
+    )
+    data += b" /Filter /FlateDecode /DecodeParms << /Predictor 14 /Columns 1000 >> >>\nstream\n"
+    data += rows + b"\nendstream\nendobj\nstartxref\n9\n%%EOF\n"
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 3
+
+
+def test_a_macro_longer_than_the_limit_is_partial(monkeypatch):
+    monkeypatch.setattr(inside, "MAX_CODE", 100)
+    data = macro_file("' only a comment\n" * 20 + "sub autoopen()")
+    assert FileReader().read(data).unread
+
+
+def test_a_pdf_with_long_lists_stops_in_time():
+    lists = (b"[" + b"1 " * 90_000 + b"]") * 60
+    data = pdf().replace(b"/Type /Catalog", b"/Type /Catalog /A [" + lists + b"]", 1)
+    assert len(data) > 10_000_000
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 4
+
+
+def test_what_comes_after_a_limit_makes_the_result_partial():
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    code = StreamObject()
+    code._data = zlib.compress(b" " * inside.MAX_LIST + b"app.launchURL('https://x.example')")
+    code[NameObject("/Filter")] = NameObject("/FlateDecode")
+    writer.root_object[NameObject("/OpenAction")] = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): writer._add_object(code),
+        }
+    )
+    file = io.BytesIO()
+    writer.write(file)
+    assert FileReader().read(file.getvalue()).unread
+    # a folder that starts after the end of the image
+    data = bytearray(image(["a.exe"]))
+    data[16 * 2048 + 158 : 16 * 2048 + 162] = struct.pack("<I", 9999)
+    assert FileReader().read(bytes(data)).unread
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "file://evil%2Eexample/t.dotm",
+        r"\\?\UNC\evil.example\share\t.dotm",
+        r"https:\\evil.example\t.dotm",
+    ],
+)
+def test_other_ways_to_write_an_outside_address(target):
+    assert inside._outside(target) == "evil.example"
+
+
 def test_macro_code_of_empty_lines_is_quick():
     start = time.perf_counter()
     assert not inside._is_attack("\n" * 2_000_000)
@@ -448,7 +541,7 @@ def test_a_script_that_unpacks_to_gigabytes_is_cut():
     code = StreamObject()
     code._data = zlib.compress(b"a" * 50_000_000)
     code[NameObject("/Filter")] = NameObject("/FlateDecode")
-    assert len(inside._script(code)) == inside.MAX_LIST
+    assert len(inside._script(code)) == inside.MAX_LIST + 1
     # packed twice is only useful for hiding or for wasting time
     code[NameObject("/Filter")] = ArrayObject([NameObject("/FlateDecode")] * 2)
     assert inside._script(code) is None
