@@ -76,14 +76,15 @@ class AttachmentAnalyzer:
     name = "attachments"
 
     async def analyze(self, email: Email) -> list[Finding]:
-        findings: list[Finding] = []
-        for att in email.attachments:
-            for finding in self._check(att, domain_of_address(email.from_addr)):
-                # three invoices from the same program aren't three times as bad
-                if finding.signal in ONCE and any(f.signal == finding.signal for f in findings):
-                    continue
-                findings.append(finding)
-        return findings
+        sender = domain_of_address(email.from_addr)
+        everything = [f for att in email.attachments for f in self._check(att, sender)]
+        # Three invoices from the same program aren't three times as bad. The worst one stays, so a
+        # weak sign in one file can't hide a strong one in the next.
+        worst: dict[str, Finding] = {}
+        for finding in everything:
+            if finding.points > worst.setdefault(finding.signal, finding).points:
+                worst[finding.signal] = finding
+        return [f for f in everything if f.signal not in ONCE or f is worst[f.signal]]
 
     def _check(self, att: Attachment, sender: str | None) -> list[Finding]:
         name = att.filename or "(unnamed)"
@@ -146,11 +147,14 @@ class AttachmentAnalyzer:
                 Severity.HIGH,
                 f"The macros in '{name}' start by themselves and run or download something.",
             )
-        if any(not _is_own(host, sender) for host in inside.outside):
+        if inside.outside:
+            # Companies keep their templates on their own site. But a scammer picks their own site
+            # too, so that only makes it a weaker sign.
+            own = all(_is_own(host, sender) for host in inside.outside)
             add(
                 "attachments.loads_from_outside",
-                25,
-                Severity.HIGH,
+                10 if own else 25,
+                Severity.LOW if own else Severity.HIGH,
                 f"'{name}' loads a part of itself from another place when it's opened. That's a "
                 "way to bring in macros later.",
             )

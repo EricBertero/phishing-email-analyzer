@@ -8,6 +8,7 @@ All files are made here. None of them does anything, the macros are only text.
 """
 
 import io
+import re
 import struct
 import time
 import zipfile
@@ -289,10 +290,45 @@ def test_parts_loaded_from_somewhere_else(kind, target, bad):
 
 def test_a_template_of_the_senders_own_company():
     # make_email writes from example.com
-    hosts = {"docs.example.com": False, "example.sharepoint.com": False}
-    for host, bad in (hosts | {"other.sharepoint.com": True}).items():
-        data = office(**{"a.rels": relation("attachedTemplate", f"https://{host}/t.dotx")})
-        assert ("attachments.loads_from_outside" in scan("a.docx", data)) is bad
+    hosts = {"docs.example.com": 10, "example.sharepoint.com": 10, "other.sharepoint.com": 25}
+    files = []
+    for host, points in hosts.items():
+        link = f"https://{host}/t.dotx"
+        files.append(("a.docx", office(**{"a.rels": relation("attachedTemplate", link)})))
+        email = make_email(attachments=files[-1:])
+        assert [f.points for f in run(AttachmentAnalyzer(), email)] == [points]
+        # the sender picks their own site, so its address is looked up like any other link
+        assert [u.url for u in email.urls] == [link]
+    # a weak sign in the first file doesn't hide the strong one in the last
+    assert [f.points for f in run(AttachmentAnalyzer(), make_email(attachments=files))] == [25]
+
+
+def test_a_template_on_a_shared_folder_is_looked_up():
+    data = office(**{"a.rels": relation("attachedTemplate", r"\\files.other.example@SSL\s\t.dotm")})
+    email = make_email(attachments=[("a.docx", data)])
+    assert [u.url for u in email.urls] == ["https://files.other.example/"]
+
+
+@pytest.mark.parametrize(
+    ("server", "outside"),
+    [
+        ("OFFICE-SERVER", False),
+        ("files.local", False),
+        ("10.1.2.3", False),
+        ("172.16.0.9", False),
+        ("127.0.0.1", False),
+        ("10.evil.example", True),
+        ("192.168.evil.example", True),
+        ("172.16.evil.example", True),
+        ("127.evil.example", True),
+        ("172.32.0.9", True),
+        # 203.0.113.9 written as one number
+        ("3405803785", True),
+        ("0xCB007109", True),
+    ],
+)
+def test_only_real_office_addresses_are_skipped(server, outside):
+    assert bool(inside._outside(rf"\\{server}\share\t.dotm")) is outside
 
 
 def test_padding_in_front_of_a_link_makes_the_result_partial():
@@ -352,6 +388,50 @@ def test_a_folder_that_holds_itself_ends():
     data[place + 2 : place + 6] = struct.pack("<I", 18)
     data[place + 25] = 2
     assert FileReader().read(bytes(data)).files == []
+
+
+def test_an_image_of_empty_folders_stops_in_time():
+    # every folder is a full block of records that stand for the folder itself
+    data = bytearray(image([]))
+    empty = (data[18 * 2048 : 18 * 2048 + 34] * 60).ljust(2048, b"\0")
+    blocks, folders = 3000, b""
+    for number in range(blocks):
+        entry = bytearray(34)
+        entry[0], entry[25], entry[32], entry[33] = 34, 2, 1, 97
+        entry[2:6] = struct.pack("<I", 200 + number)
+        entry[10:14] = struct.pack("<I", 488 * 2048)
+        folders += entry
+        if len(folders) % 2048 > 2048 - 34:
+            folders = folders.ljust(-(-len(folders) // 2048) * 2048, b"\0")
+    # the main folder is bigger than one block, so its size changes too
+    data[16 * 2048 + 156 + 10 : 16 * 2048 + 156 + 14] = struct.pack("<I", len(folders))
+    data = bytes(data[: 18 * 2048]) + folders.ljust(182 * 2048, b"\0") + bytes(empty) * blocks
+    start = time.perf_counter()
+    assert FileReader().read(data).unread
+    assert time.perf_counter() - start < 3
+
+
+def test_many_macros_with_one_name_are_quick():
+    start = time.perf_counter()
+    assert not inside._is_attack("sub a\nxxxx\n" * 180_000)
+    assert time.perf_counter() - start < 3
+    # and the pieces still count together
+    assert inside._is_attack('sub autoopen\nend sub\nsub autoopen\nshell "x"\nend sub')
+
+
+def test_macros_that_take_too_long_make_the_result_partial():
+    def stop():
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        inside._is_attack("sub a\nend sub", stop)
+
+
+def test_a_pdf_without_a_start_is_unread():
+    whole = pdf(action="/Launch")
+    broken = re.sub(rb"/Root \d+ 0 R", b"/Root 99 0 R", whole)
+    assert broken != whole
+    assert FileReader().read(broken).unread
 
 
 def test_macro_code_of_empty_lines_is_quick():
