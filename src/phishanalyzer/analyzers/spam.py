@@ -69,10 +69,16 @@ def _microsoft(email: Email) -> list[Finding]:
     # there's one answer. If there are two, one of them may be the sender's.
     received = received_by_microsoft(email)
     trusted = received and len(reports) <= 1 and len(answers) <= 1
-    filters = _values(reports, "SFV")
-    allowed = trusted and len(filters) == 1 and filters[0] in _ALLOWED
-    # the highest number counts, so a second and lower one can't hide it
-    numbers = [int(n) for report in reports for n in _SCL.findall(report)]
+    # every report has to say it, so an extra one from the sender isn't enough
+    filters = [_values([report], "SFV") for report in reports]
+    allowed = (
+        received
+        and bool(filters)
+        and all(found and set(found) <= set(_ALLOWED) for found in filters)
+    )
+    # The highest number counts, so a second and lower one can't hide it. For an allowed sender
+    # the one in the report doesn't count.
+    numbers = [int(n) for report in reports if not allowed for n in _SCL.findall(report)]
     for value in email.header_all("X-MS-Exchange-Organization-SCL"):
         numbers += [int(n) for n in re.findall(r"^\s*(?:SCL:\s*)?(-?\d{1,3})\d*\s*$", value, re.I)]
     scl = max(numbers, default=None)
@@ -89,12 +95,12 @@ def _microsoft(email: Email) -> list[Finding]:
             )
         ]
     if is_spam:
-        sure = trusted and len(set(numbers)) <= 1
+        sure = trusted and len({number >= 5 for number in numbers}) <= 1
         return [
             Finding(
                 # A scammer could write "spam" into a phishing email to make it look harmless.
                 # So it only counts for the spam label when Microsoft wrote it
-                # and all the numbers agree.
+                # and no number says otherwise.
                 signal="spam.exchange_scl" if sure else "reputation.exchange_spam",
                 points=20,
                 severity=Severity.MEDIUM,

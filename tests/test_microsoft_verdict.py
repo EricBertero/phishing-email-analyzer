@@ -180,3 +180,20 @@ def test_the_highest_spam_number_counts(numbers):
     headers = [("X-MS-Exchange-Organization-SCL", numbers[0])]
     headers.append(("X-Forefront-Antispam-Report", f"SCL:{numbers[1]};"))
     assert sum(f.points for f in run(spam, make_email(headers=headers))) == 20
+
+
+def with_number(report, number):
+    headers = [("Received", EDGE), ("X-Forefront-Antispam-Report", report)]
+    headers.append(("X-MS-Exchange-Organization-SCL", number))
+    return run(spam, make_email(headers=headers, authenticated=False))
+
+
+def test_two_spam_numbers_that_agree_keep_the_label():
+    assert signals(with_number("SCL:5;SFV:SPM;CAT:SPM;", "9")) == {"spam.exchange_scl"}
+
+
+def test_an_allowed_sender_stays_allowed():
+    # an admin rule let it in, so the number inside the report doesn't count
+    assert with_number("SCL:5;SFV:SKN;CAT:NONE;", "-1") == []
+    # the same with two reports, when both say it's allowed
+    assert check("SCL:-1;SFV:SKN;", "SCL:-1;SFV:SKN;", bcl=8) == []

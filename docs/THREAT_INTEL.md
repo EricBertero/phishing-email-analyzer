@@ -57,8 +57,9 @@ These points are added to those of the other checks. "Phishing" alone is Low, an
 puts the phishing label on a Low email, so it takes a second sign to show it.
 
 Anyone can write these headers into an email. So "spam" only counts for the spam label if
-Microsoft's servers received the email and there's a single answer in it. Otherwise it still adds
-its points, and of several numbers the highest counts. Phishing always counts, because faking that only hurts the sender.
+Microsoft's servers received the email and there's a single answer in it that nothing else in the
+headers contradicts. Otherwise it still adds its points, and of several numbers the highest counts.
+Phishing always counts, because faking that only hurts the sender.
 
 - It rarely helps in a Gmail mailbox, because Gmail doesn't write its own answer into the email.
 - Microsoft moves most of what it catches to Junk or its own quarantine, and the app reads the
