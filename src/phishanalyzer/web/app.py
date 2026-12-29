@@ -345,12 +345,14 @@ def create_app(services: Services) -> FastAPI:
             return RedirectResponse("/setup", status_code=303)
         name = " ".join(clean(name).split())
         addresses = []
-        for word in emails.replace(",", " ").replace(";", " ").lower().split():
+        for word in emails.lower().translate(str.maketrans(",;<>", "    ")).split():
             # copying from a mail program often brings <brackets>, "mailto:" or a full stop
             address = word.strip("<>()[]\"'.").removeprefix("mailto:")
-            # a leftover name in front of <the address> has no @, so leave it out
             if "@" in address:
                 addresses.append(address)
+            elif "." in address:  # looks like an address with the @ missing, so say so
+                return back("/settings", "bad-person")
+            # anything else is the name in front of <the address>
         people = list(services.settings.people)
         same = next((p for p in people if p.name.casefold() == name.casefold()), None)
         if same:  # one more address for somebody already on the list

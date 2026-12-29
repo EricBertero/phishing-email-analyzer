@@ -121,7 +121,7 @@ def test_delete_everything_removes_the_names(env):  # noqa: F811
 
 
 def test_pasted_addresses_are_cleaned_up(env):  # noqa: F811
-    add(env, emails="Hannah <mailto:Hannah@Example.com>, h.cole@example.org.")
+    add(env, emails="Hannah<mailto:Hannah@Example.com>, h.cole@example.org.")
     assert env.settings.people[0].emails == ["hannah@example.com", "h.cole@example.org"]
 
 
@@ -152,3 +152,21 @@ def test_scan_eml_uses_the_saved_names(tmp_path, monkeypatch):
     mail.write_text("From: Hannah Cole <ceo.desk@example.net>\nSubject: Hi\n\nHello\n")
     out = CliRunner().invoke(app, ["scan-eml", str(mail), "--offline", "--json"]).stdout
     assert "people.name_used" in out
+
+
+def test_a_missing_at_sign_is_not_saved(env):  # noqa: F811
+    reply = add(env, emails="hannah@example.com, h.cole.example.org")
+    assert "bad-person" in reply.headers["location"]
+    assert env.settings.people == []
+
+
+def test_saving_over_a_broken_file_still_deletes_nothing(env):  # noqa: F811
+    path = choices_file(env.settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{half a fi")
+    load_choices(env.settings)
+    add(env)
+    again = Settings()
+    again.paths = env.settings.paths
+    load_choices(again)
+    assert again.keep_days == 0

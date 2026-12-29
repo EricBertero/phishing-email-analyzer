@@ -94,7 +94,7 @@ def was_set_up(settings: Settings) -> bool:
 
 def save_choices(settings: Settings, started: bool = True) -> None:
     """Remember the choices for the next time the app starts."""
-    old = _read(settings)
+    old = _current(settings)
     # keep what other parts of the Settings page saved
     data: dict = {key: old[key] for key in ("people", "keep_days") if key in old}
     data.update(mailbox=settings.mailbox.value, started=started)
@@ -108,7 +108,19 @@ def save_choices(settings: Settings, started: bool = True) -> None:
 
 def save_choice(settings: Settings, key: str, value: Any) -> None:
     """Save one setting and leave the others as they are."""
-    _write(settings, {**_read(settings), key: value})
+    _write(settings, {**_current(settings), key: value})
+
+
+def _current(settings: Settings) -> dict:
+    """What is saved now. A damaged file is replaced with what the app is using."""
+    if not _damaged(settings):
+        return _read(settings)
+    # keep_days is 0 here, so saving something else can't start deleting things later
+    return {
+        "keep_days": settings.keep_days,
+        "people": [p.model_dump() for p in settings.people],
+        "quarantine_critical": settings.quarantine_critical,
+    }
 
 
 def _write(settings: Settings, data: dict) -> None:
