@@ -19,6 +19,7 @@ from fastapi.templating import Jinja2Templates
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
+from phishanalyzer.analyzers.people import usable_name
 from phishanalyzer.config import MailboxKind, Person, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
 from phishanalyzer.intel.credits import CREDITS
@@ -60,7 +61,8 @@ KEEP_CHOICES = (30, 90, 365, 0)
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
     "saved": ("ok", "Saved."),
-    "bad-person": ("error", "Type a first and last name, and at least one email address."),
+    "bad-person": ("error", "Type a first and last name, and between 1 and 20 email addresses."),
+    "confirm-delete": ("error", "Tick the box to delete older results, or keep them longer."),
     "too-many": ("error", "The list is full."),
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
@@ -342,11 +344,19 @@ def create_app(services: Services) -> FastAPI:
         if setting_up():
             return RedirectResponse("/setup", status_code=303)
         name = " ".join(clean(name).split())
-        addresses = emails.replace(",", " ").replace(";", " ").lower().split()
+        addresses = []
+        for word in emails.replace(",", " ").replace(";", " ").lower().split():
+            # copying from a mail program often brings <brackets>, "mailto:" or a full stop
+            address = word.strip("<>()[]\"'.").removeprefix("mailto:")
+            # a leftover name in front of <the address> has no @, so leave it out
+            if "@" in address:
+                addresses.append(address)
         people = list(services.settings.people)
         same = next((p for p in people if p.name.casefold() == name.casefold()), None)
         if same:  # one more address for somebody already on the list
             name, addresses = same.name, [*(e.lower() for e in same.emails), *addresses]
+        if not addresses or not usable_name(name):
+            return back("/settings", "bad-person")
         try:
             person = Person(name=name, emails=list(dict.fromkeys(addresses)))
         except ValueError:
@@ -368,13 +378,21 @@ def create_app(services: Services) -> FastAPI:
         return save_people([p for p in services.settings.people if p.name != name])
 
     @app.post("/settings/keep")
-    def keep_for(days: Annotated[int, Form()], csrf: Annotated[str | None, Form()] = None):
+    def keep_for(
+        days: Annotated[int, Form()],
+        csrf: Annotated[str | None, Form()] = None,
+        delete_older: Annotated[bool, Form()] = False,
+    ):
         if not check_csrf(csrf):
             return back("/settings", "bad-csrf")
         if days not in (*KEEP_CHOICES, services.settings.keep_days):
             raise HTTPException(400, "Unknown choice")
         if setting_up():
             return RedirectResponse("/setup", status_code=303)
+        now = services.settings.keep_days
+        # a shorter time deletes things for good, so they have to say so
+        if days and (now == 0 or days < now) and not delete_older:
+            return back("/settings", "confirm-delete")
         try:
             save_choice(services.settings, "keep_days", days)
         except OSError:

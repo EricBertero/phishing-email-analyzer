@@ -111,6 +111,7 @@ def scan_eml(
     summary (if configured) receives the findings and a short redacted excerpt.
     """
     settings = load_settings(config_path)
+    load_choices(settings)  # the names added on the Settings page count here too
     console = Console()
     results = asyncio.run(_scan_files(files, settings, offline, report))
 

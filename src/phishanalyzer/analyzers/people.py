@@ -63,6 +63,18 @@ def _versions(text: str) -> list[list[str]]:
     return plain
 
 
+def usable_name(name: str) -> bool:
+    """True when two real words are left after titles and initials are dropped.
+
+    With only one, everybody who shares that word would be flagged.
+    """
+    words = _split(name)
+    long = [w for w in words if len(w) > 1 or not w.isascii()]
+    # Chinese, Japanese and Korean names are often written as one word
+    one_word = len(long) == 1 and len(long[0]) > 1 and long[0][0] >= "\u3040"
+    return len(long) >= 2 or one_word
+
+
 class _Name:
     """One listed person, ready to compare."""
 

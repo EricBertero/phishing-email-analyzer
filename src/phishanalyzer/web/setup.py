@@ -39,6 +39,12 @@ def _read(settings: Settings) -> dict:
     return saved if isinstance(saved, dict) else {}
 
 
+def _damaged(settings: Settings) -> bool:
+    """True if there is a choices file but we can't understand it."""
+    path = choices_file(settings)
+    return path.exists() and not _read(settings)
+
+
 def load_choices(settings: Settings) -> None:
     """Use what was picked on the setup screen.
 
@@ -46,6 +52,10 @@ def load_choices(settings: Settings) -> None:
     these, and that would silently undo what the person picked.
     """
     saved = _read(settings)
+    if _damaged(settings):
+        # we don't know how long they wanted things kept, so delete nothing
+        settings.keep_days = 0
+        log.warning("Could not read %s, so nothing old gets deleted", choices_file(settings))
     if saved.get("mailbox") in [kind.value for kind in MailboxKind]:
         settings.mailbox = MailboxKind(saved["mailbox"])
     if isinstance(saved.get("quarantine_critical"), bool):
@@ -57,7 +67,9 @@ def load_choices(settings: Settings) -> None:
                 people.append(Person.model_validate(entry))
             except ValueError:  # a damaged entry shouldn't stop the app
                 log.warning("Skipped a damaged name in the saved choices")
-        settings.people[:] = people  # changed in place, the checks read this same list
+        # if every entry is damaged, the list from config.yaml is better than nothing
+        if people or not saved["people"]:
+            settings.people[:] = people  # changed in place, the checks read this same list
     days = saved.get("keep_days")
     # a yes or no would count as a number in Python, so rule it out first
     if type(days) is int and 0 <= days <= 3650:
@@ -105,8 +117,12 @@ def _write(settings: Settings, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # write a second file and swap it in, so a crash can't leave half a list of names
     new = path.with_name(path.name + ".new")
-    new.write_text(json.dumps(data), encoding="utf-8")
-    new.replace(path)
+    try:
+        new.touch(mode=0o600)  # it holds names, so only this user may read it
+        new.write_text(json.dumps(data), encoding="utf-8")
+        new.replace(path)
+    finally:
+        new.unlink(missing_ok=True)  # only still there if something went wrong
 
 
 class MailboxSetup:

@@ -10,9 +10,11 @@ import json  # reads the saved choices file
 
 import pytest
 from test_dashboard import csrf_of, env  # noqa: F401
+from typer.testing import CliRunner
 
 from phishanalyzer.analyzers import offline_analyzers
 from phishanalyzer.cleanup import delete_everything, saved_places
+from phishanalyzer.cli import app
 from phishanalyzer.config import Settings, choices_file
 from phishanalyzer.models import Email
 from phishanalyzer.web.setup import load_choices, save_choices, was_set_up
@@ -79,6 +81,8 @@ def test_bad_form_changes_nothing(env):  # noqa: F811
         in post(env, "/settings/people", name="A B", emails="a@b.c", csrf="x").headers["location"]
     )
     assert "bad-csrf" in post(env, "/settings/keep", days="30", csrf="x").headers["location"]
+    reply = post(env, "/settings/keep", days="30")  # shorter, but the box isn't ticked
+    assert "confirm-delete" in reply.headers["location"]
     assert post(env, "/settings/keep", days="7").status_code == 400
     assert env.settings.people == [] and env.settings.keep_days == 90
 
@@ -114,3 +118,37 @@ def test_delete_everything_removes_the_names(env):  # noqa: F811
     assert choices_file(env.settings).resolve() in saved_places(env.settings)
     delete_everything(env.settings)
     assert not choices_file(env.settings).exists()
+
+
+def test_pasted_addresses_are_cleaned_up(env):  # noqa: F811
+    add(env, emails="Hannah <mailto:Hannah@Example.com>, h.cole@example.org.")
+    assert env.settings.people[0].emails == ["hannah@example.com", "h.cole@example.org"]
+
+
+@pytest.mark.parametrize("name", ["Dr Smith", "Hannah M.", "Sig Me"])
+def test_names_that_would_flag_strangers_are_refused(env, name):  # noqa: F811
+    assert "bad-person" in add(env, name).headers["location"]
+
+
+def test_shorter_keeping_time_works_when_confirmed(env):  # noqa: F811
+    post(env, "/settings/keep", days="30", delete_older="true")
+    assert env.settings.keep_days == 30
+
+
+def test_a_broken_file_deletes_nothing(env):  # noqa: F811
+    path = choices_file(env.settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{half a fi")
+    load_choices(env.settings)
+    assert env.settings.keep_days == 0
+
+
+def test_scan_eml_uses_the_saved_names(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # the command uses the data folder next to where it runs
+    (tmp_path / "data").mkdir()
+    saved = {"people": [{"name": "Hannah Cole", "emails": ["hannah@example.com"]}]}
+    (tmp_path / "data" / "choices.json").write_text(json.dumps(saved))
+    mail = tmp_path / "m.eml"
+    mail.write_text("From: Hannah Cole <ceo.desk@example.net>\nSubject: Hi\n\nHello\n")
+    out = CliRunner().invoke(app, ["scan-eml", str(mail), "--offline", "--json"]).stdout
+    assert "people.name_used" in out

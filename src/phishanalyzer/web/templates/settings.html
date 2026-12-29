@@ -56,6 +56,7 @@
         {% for d in keep_choices %}<option value="{{ d }}" {% if d == keep_days %}selected{% endif %}>{{ "Until I delete them" if d == 0 else d ~ " days" }}</option>{% endfor %}
       </select></p>
     <p class="small muted">Older ones are deleted for good, along with your answers about them. Your mail itself isn't touched.</p>
+    <p><label class="check"><input type="checkbox" name="delete_older" value="true"> <span>If I picked a shorter time, delete the older ones</span></label></p>
     <button class="btn">Save</button>
   </form>
 </div>
