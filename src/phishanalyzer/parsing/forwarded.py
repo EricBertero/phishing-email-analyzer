@@ -7,6 +7,7 @@ headers then describe the forwarder, and the interesting sender only exists as t
 from __future__ import annotations
 
 import re
+import unicodedata
 from email.utils import parseaddr
 
 from phishanalyzer.models import ForwardedHeader
@@ -20,7 +21,20 @@ _MARKER = re.compile(
 )
 # the longest sender name that gets checked
 MAX_NAME = 500
+_BLANK = "\u115f\u1160\u2800\u3164\uffa0"
 _FIELD = re.compile(r"^\s*[>*]*\s*(From|Da|Subject|Oggetto)\s*:\s*(.+?)\s*$", re.I | re.M)
+
+
+def short_name(name: str) -> str:
+    """The start and the end of a sender name, because a huge one slows down the checks."""
+    if len(name) <= MAX_NAME:
+        return name
+    # Letters that can't be seen go first, or the real name could hide behind hundreds of them.
+    # The last ones are blank but count as normal letters.
+    seen = (c for c in name if unicodedata.category(c) not in ("Mn", "Cf", "Cc"))
+    text = " ".join("".join(" " if c in _BLANK else c for c in seen).split())
+    half = MAX_NAME // 2
+    return text if len(text) <= MAX_NAME else f"{text[:half]} {text[-half:]}"
 
 
 def parse_forwarded(text: str) -> ForwardedHeader | None:
@@ -34,7 +48,7 @@ def parse_forwarded(text: str) -> ForwardedHeader | None:
         name = name.lower()
         if name in ("from", "da") and info.from_addr is None:
             display, addr = parseaddr(value.replace("*", ""))
-            info.from_display = display[:MAX_NAME] or None
+            info.from_display = short_name(display) or None
             info.from_addr = addr.lower() or None
         elif name in ("subject", "oggetto") and info.subject is None:
             info.subject = value
