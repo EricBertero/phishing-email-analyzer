@@ -260,6 +260,10 @@ PLAIN: dict[str, tuple[str, str]] = {
     "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
+    "reputation.microsoft_phishing": (OTHER, "Microsoft's filter called it an attack."),
+    "reputation.exchange_spam": (OTHER, "It's marked as spam, but Microsoft may not have done it."),
+    "auth.microsoft_spoof": (SENDER, "Microsoft's filter says the address is faked."),
+    "spam.bulk_complaints": (OTHER, "Many people complain about mass mail from this sender."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
 }

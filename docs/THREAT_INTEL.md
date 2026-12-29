@@ -38,6 +38,33 @@ DNS: [PSBL](https://psbl.org/howto/), which lists servers that recently mailed a
 Its site says "Anybody is free to use PSBL". It hasn't been tried against the live service yet,
 so run `phish doctor` with it turned on first.
 
+### What Microsoft already decided
+
+Microsoft 365 checks every email it receives and writes the answer into the
+[headers](https://learn.microsoft.com/defender-office-365/message-headers-eop-mdo). The app reads
+it from the email, so it's free and nothing is sent out. It's the only source here that says
+"spam" or "phishing" directly.
+
+| Microsoft says | Points | Counts as |
+|---|---|---|
+| Surely phishing, or a harmful file | 40 | Phishing |
+| Phishing, or pretends to be a person, brand or domain | 25 | Phishing |
+| Faked sender (`SPOOF`) | 10, or 20 if it's also rated spam | A sender problem, like a failed DMARC check. Forwarded mail can look the same |
+| Spam | 20 | Spam |
+| Mass mail with [many complaints](https://learn.microsoft.com/defender-office-365/anti-spam-bulk-complaint-level-bcl-about) | 5 or 10 | Spam |
+
+These points are added to those of the other checks. "Phishing" alone is Low, and the app never
+puts the phishing label on a Low email, so it takes a second sign to show it.
+
+Anyone can write these headers into an email. So "spam" only counts for the spam label if
+Microsoft's servers received the email and there's a single answer in it. Otherwise it still adds
+its points. Phishing always counts, because faking that only hurts the sender.
+
+- It rarely helps in a Gmail mailbox, because Gmail doesn't write its own answer into the email.
+- Microsoft moves most of what it catches to Junk or its own quarantine, and the app reads the
+  inbox. So this mostly helps with uploaded emails and companies with looser settings.
+- It's tested with made-up emails that follow Microsoft's documentation, not with real ones.
+
 ### The computer's own antivirus
 
 On Windows, attachments (up to 100 per email) are checked by the antivirus that's already installed, through
@@ -140,6 +167,11 @@ They still work for people who run the code themselves. The list is `NON_COMMERC
 | Google Safe Browsing | [Non-commercial only](https://developers.google.com/safe-browsing/reference/Appropriate.Usage) |
 | Team Cymru malware hashes | [Free for non-commercial use](https://team-cymru.com/mhr) |
 | IPsum and NetAPI's IP list | They list servers that attack websites and logins, not ones that send phishing |
+| [UCEPROTECT Level 1](https://www.uceprotect.net/en/index.php?m=13&s=0) (spam senders) | The license allows any use, but the [download](https://www.uceprotect.net/en/index.php?m=6&s=9) only works without encryption, so anyone on the network could change the list on its way. I couldn't download it to measure how many normal senders are on it. The network is also criticized for charging for faster removal |
+| [blocklist.de](https://www.blocklist.de/en/export.html) mail list (spam senders) | No license, and it's about attacks on mail servers more than spam |
+| [joewein.net](https://joewein.de/sw/bl-text.htm) (spam domains) | "for research and non-commercial use" |
+| [Mailspike](https://mailspike.io/ip_verify/usage) (spam senders) | Doesn't say if commercial use is fine. Only works by sending each IP out over DNS |
+| Spam sender lists on GitHub | The ones I found are small collections by single people, or lists of throwaway addresses and copied data |
 | Hybrid Analysis | Terms not confirmed. Treat as not allowed until they are |
 
 ## Rules for using the lists

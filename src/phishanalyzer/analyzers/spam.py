@@ -1,16 +1,117 @@
-"""Spam verdicts left by upstream filters (SpamAssassin, rspamd, Exchange Online)."""
+"""Code Created by: Eric Bertero
+
+2026-12-27
+* spam.py
+* Reads the answers other spam filters left in the email (SpamAssassin, rspamd, Microsoft).
+"""
 
 from __future__ import annotations
 
 import re
 
+from phishanalyzer.analyzers.auth import received_by_microsoft
 from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.rspamd import RspamdClient
 from phishanalyzer.models import Email, Finding, Severity
 
 _SA_SCORE = re.compile(r"score=(-?\d+(?:\.\d+)?)", re.I)
 _SA_REQUIRED = re.compile(r"required=(-?\d+(?:\.\d+)?)", re.I)
-_SCL = re.compile(r"SCL:\s*(-?\d+)", re.I)
+_SCL = re.compile(r"SCL:\s*(-?\d{1,3})", re.I)
+# the parts of Microsoft's reports that we read, like "CAT:PHSH;"
+_FIELD = re.compile(r"(?:^|;)\s*(CAT|SFV|BCL)\s*:\s*([A-Za-z0-9]{0,10})", re.I)
+
+# What Microsoft calls an attack, with the points it gets. The full list is on
+# https://learn.microsoft.com/defender-office-365/message-headers-eop-mdo
+_ATTACKS = {
+    "HPHSH": 40,  # sure it's phishing
+    "HPHISH": 40,
+    "MALW": 40,  # a harmful file
+    "AMP": 40,
+    "SAP": 40,
+    "PHSH": 25,  # phishing
+    "INTOS": 25,  # phishing from inside the company
+    "BIMP": 25,  # pretends to be a brand, a domain or a person
+    "DIMP": 25,
+    "GIMP": 25,
+    "UIMP": 25,
+}
+_JUNK = ("SPM", "HSPM")
+# the user or an admin said this sender is fine, or took the email out of quarantine
+_ALLOWED = ("SFE", "SKA", "SKI", "SKN", "SKQ")
+
+
+def _values(headers: list[str], name: str) -> list[str]:
+    """Every value of one field: `SCL:1;CAT:PHSH;` has "PHSH" for "CAT"."""
+    found = (match for header in headers for match in _FIELD.finditer(header))
+    return [match[2].upper() for match in found if match[1].upper() == name]
+
+
+def _microsoft(email: Email) -> list[Finding]:
+    """What Microsoft's own filter said about an email it received."""
+    reports = email.header_all("X-Forefront-Antispam-Report")
+    answers = _values(reports, "CAT")
+    # A sender can write these headers too. An attack counts wherever it's written, because
+    # faking that only makes the email look worse. It has more points than spam.
+    if attacks := set(answers) & _ATTACKS.keys():
+        worst = max(sorted(attacks), key=lambda name: _ATTACKS[name])
+        points = _ATTACKS[worst]
+        return [
+            Finding(
+                signal="reputation.microsoft_phishing",
+                points=points,
+                severity=Severity.HIGH if points >= 40 else Severity.MEDIUM,
+                message=f"Microsoft's filter called this message an attack ({worst}).",
+                evidence={"category": worst},
+            )
+        ]
+
+    # Anything that could help the sender only counts when Microsoft received the email and
+    # there's one answer. If there are two, one of them may be the sender's.
+    trusted = len(reports) <= 1 and len(answers) <= 1 and received_by_microsoft(email)
+    allowed = trusted and any(value in _ALLOWED for value in _values(reports, "SFV"))
+    source = email.header("X-MS-Exchange-Organization-SCL") or " ; ".join(reports)
+    numbers = _SCL.findall(source) or re.findall(r"^\s*(-?\d{1,3})\d*\s*$", source)
+    scl = max(map(int, numbers), default=None)
+    is_spam = (scl is not None and scl >= 5) or (not allowed and bool(set(answers) & set(_JUNK)))
+    if trusted and not allowed and "SPOOF" in answers:
+        return [
+            Finding(
+                # forwarded mail can look faked too, so this alone is worth little
+                signal="auth.microsoft_spoof",
+                points=20 if is_spam else 10,
+                severity=Severity.MEDIUM if is_spam else Severity.LOW,
+                message="Microsoft's filter says the sender address is faked.",
+                evidence={"scl": scl},
+            )
+        ]
+    if is_spam:
+        return [
+            Finding(
+                # A scammer could write "spam" into a phishing email to make it look harmless.
+                # So it only counts for the spam label when Microsoft wrote it.
+                signal="spam.exchange_scl" if trusted else "reputation.exchange_spam",
+                points=20,
+                severity=Severity.MEDIUM,
+                message="Microsoft Exchange rated this message spam"
+                + (f" (SCL {scl})." if scl is not None else "."),
+                evidence={"scl": scl},
+            )
+        ]
+
+    # how many people complain about this mass mailer, from 0 to 9
+    levels = _values(email.header_all("X-Microsoft-Antispam"), "BCL")
+    if not trusted or allowed or len(levels) != 1 or not re.fullmatch("[4-9]", levels[0]):
+        return []
+    level = int(levels[0])
+    return [
+        Finding(
+            signal="spam.bulk_complaints",
+            points=10 if level >= 8 else 5,
+            severity=Severity.LOW,
+            message=f"Microsoft gets complaints about mass mail from this sender (BCL {level}).",
+            evidence={"bcl": level},
+        )
+    ]
 
 
 class SpamHeaderAnalyzer:
@@ -50,24 +151,7 @@ class SpamHeaderAnalyzer:
                 )
             )
 
-        scl_source = (
-            email.header("X-MS-Exchange-Organization-SCL")
-            or email.header("X-Forefront-Antispam-Report")
-            or ""
-        )
-        scl_match = _SCL.search(scl_source) or re.fullmatch(r"\s*(-?\d+)\s*", scl_source)
-        if scl_match and int(scl_match.group(1)) >= 5:
-            findings.append(
-                Finding(
-                    signal="spam.exchange_scl",
-                    points=20,
-                    severity=Severity.MEDIUM,
-                    message=f"Microsoft Exchange rated this message spam (SCL "
-                    f"{scl_match.group(1)}).",
-                    evidence={"scl": int(scl_match.group(1))},
-                )
-            )
-        return findings
+        return findings + _microsoft(email)
 
 
 def _to_float(value: str | None) -> float | None:
