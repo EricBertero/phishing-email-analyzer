@@ -15,7 +15,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from pypdf import PdfReader, apply_configuration
-from pypdf.generic import IndirectObject, PdfObject, StreamObject, read_object
+from pypdf.generic import ArrayObject, IndirectObject, PdfObject, StreamObject, read_object
 
 # Many small pieces can be packed together. Real files keep those packs far below this.
 MAX_PACK = 1_000_000
@@ -24,19 +24,22 @@ MAX_PIECES = 10_000
 MAX_ENTRIES = 300_000
 # and how big that list can be, because unpacking it is slow
 MAX_TABLE = 3_000_000
+# the oldest ways of packing are much slower to undo
+MAX_OLD = 2_000_000
 # the normal way to pack something, the others are old and slow
 _NORMAL = (None, "/FlateDecode", ["/FlateDecode"])
 
 
 def unpack_limit(most: int) -> AbstractContextManager:
     """Inside this, the library stops when something unpacks to more than `most` bytes."""
+    old = min(most, MAX_OLD)
     return apply_configuration(
         zlib_maximum_output_length=most,
-        lzw_maximum_output_length=most,
-        run_length_maximum_output_length=most,
-        ascii85_maximum_output_length=most,
-        brotli_maximum_output_length=most,
-        jbig2_maximum_output_length=most,
+        lzw_maximum_output_length=old,
+        run_length_maximum_output_length=old,
+        ascii85_maximum_output_length=old,
+        brotli_maximum_output_length=old,
+        jbig2_maximum_output_length=old,
         # packed again and again is only useful for wasting time
         stream_filters_maximum_length=2,
     )
@@ -45,6 +48,21 @@ def unpack_limit(most: int) -> AbstractContextManager:
 def is_simple(piece: StreamObject) -> bool:
     """True when it's packed in the normal way, which is quick to undo."""
     return "/DecodeParms" not in piece and piece.get("/Filter") in _NORMAL
+
+
+def _follow(piece: object) -> object:
+    """The piece itself, also when only its place in the file is given."""
+    return piece.get_object() if isinstance(piece, IndirectObject) else piece
+
+
+def is_simple_picture(picture: StreamObject) -> bool:
+    """The same for a picture, with its mask and its list of colours. Those get unpacked too."""
+    colours = _follow(picture.get("/ColorSpace"))
+    parts = [picture, picture.get("/SMask"), picture.get("/Mask"), colours]
+    if isinstance(colours, ArrayObject):
+        parts += list.__iter__(colours)
+    parts = [_follow(part) for part in parts]
+    return all(is_simple(part) for part in parts if isinstance(part, StreamObject))
 
 
 class _TimedFile(io.BytesIO):

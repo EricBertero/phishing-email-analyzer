@@ -18,7 +18,7 @@ import zxingcpp
 from PIL import Image, ImageSequence
 
 from phishanalyzer.domains import is_ip, registrable_domain
-from phishanalyzer.parsing.pdf import TimedPdf, is_simple, unpack_limit
+from phishanalyzer.parsing.pdf import TimedPdf, is_simple_picture, unpack_limit
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 MAX_BYTES = 20_000_000
 MAX_PIXELS = 25_000_000
 MAX_PDF_PAGES = 10
-MAX_SLOW_PICTURE = 15_000_000
+MAX_SLOW_PICTURE = 5_000_000
 MAX_FRAMES = 10
 # limits for all the files of one email together
 MAX_PICTURES = 30
@@ -152,7 +152,7 @@ class QrReader:
             self.skipped = True
         else:
             # other ways of packing are slow to undo, about a second for 6 MB
-            with unpack_limit(3 * MAX_PIXELS if is_simple(item) else MAX_SLOW_PICTURE):
+            with unpack_limit(3 * MAX_PIXELS if is_simple_picture(item) else MAX_SLOW_PICTURE):
                 self._decode(item.decode_as_image())
 
 
