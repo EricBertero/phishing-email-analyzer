@@ -137,3 +137,63 @@ def test_a_sender_the_user_allowed_is_not_spam(allowed):
 def test_values_inside_other_words_are_ignored():
     # the sender picks the H: name, so it can't bring its own CAT
     assert check("CIP:8.8.8.8;H:CAT:PHSH.example;PTR:XCAT:SPM;CAT:NONE;") == []
+
+
+@pytest.mark.parametrize("extra", ["CAT:NONE;", "SFV:SKA;", "SCL:-1;CAT:NONE;SFV:SFE;"])
+def test_an_extra_report_does_not_hide_a_faked_sender(extra):
+    real = "SCL:1;CAT:SPOOF;"
+    for reports in ((real, extra), (extra, real)):
+        assert signals(check(*reports)) == {"auth.microsoft_spoof"}
+
+
+def test_allowed_needs_a_single_answer():
+    # the sender picks the text after H:, so one of these two can be theirs
+    assert signals(check("H:x;SFV:SKA;PTR:y;SFV:NSPM;CAT:SPOOF;")) == {"auth.microsoft_spoof"}
+    assert signals(check("H:x;SFV:SKA;PTR:y;SFV:SPM;CAT:SPM;")) == {"spam.exchange_scl"}
+
+
+def test_an_extra_answer_does_not_hide_complaints():
+    def both(*bcls, reports=1, received=EDGE):
+        headers = [("Received", received)]
+        headers += [("X-Forefront-Antispam-Report", "SCL:1;CAT:NONE;")] * reports
+        headers += [("X-Microsoft-Antispam", f"BCL:{bcl};") for bcl in bcls]
+        findings = run(spam, make_email(headers=headers, authenticated=False))
+        return [(f.signal, f.points) for f in findings]
+
+    # the points stay, but it's not used for the spam label
+    unsure = [("reputation.exchange_spam", 10)]
+    assert both(0, 9) == both(9, 0) == both(9, reports=2) == unsure
+    assert both(9) == [("spam.bulk_complaints", 10)]
+    # a newsletter that went through Microsoft on its way to Gmail isn't marked for it
+    assert both(9, received=GMAIL) == []
+
+
+@pytest.mark.parametrize("numbers", [("-1", "9"), ("9", "-1")])
+def test_the_highest_spam_number_counts(numbers):
+    headers = [("X-MS-Exchange-Organization-SCL", number) for number in numbers]
+    assert sum(f.points for f in run(spam, make_email(headers=headers))) == 20
+    # and two different numbers aren't used for the spam label
+    headers.append(("Received", EDGE))
+    findings = run(spam, make_email(headers=headers, authenticated=False))
+    assert signals(findings) == {"reputation.exchange_spam"}
+    # a fake number in one header doesn't hide the one in the other
+    headers = [("X-MS-Exchange-Organization-SCL", numbers[0])]
+    headers.append(("X-Forefront-Antispam-Report", f"SCL:{numbers[1]};"))
+    assert sum(f.points for f in run(spam, make_email(headers=headers))) == 20
+
+
+def with_number(report, number):
+    headers = [("Received", EDGE), ("X-Forefront-Antispam-Report", report)]
+    headers.append(("X-MS-Exchange-Organization-SCL", number))
+    return run(spam, make_email(headers=headers, authenticated=False))
+
+
+def test_two_spam_numbers_that_agree_keep_the_label():
+    assert signals(with_number("SCL:5;SFV:SPM;CAT:SPM;", "9")) == {"spam.exchange_scl"}
+
+
+def test_an_allowed_sender_stays_allowed():
+    # an admin rule let it in, so the number inside the report doesn't count
+    assert with_number("SCL:5;SFV:SKN;CAT:NONE;", "-1") == []
+    # the same with two reports, when both say it's allowed
+    assert check("SCL:-1;SFV:SKN;", "SCL:-1;SFV:SKN;", bcl=8) == []
