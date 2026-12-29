@@ -11,6 +11,7 @@ that takes. So the clock is checked each time the library asks for the next few 
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
@@ -24,9 +25,13 @@ MAX_PIECES = 10_000
 MAX_ENTRIES = 300_000
 # and how big that list can be, because unpacking it is slow
 MAX_TABLE = 3_000_000
+# About a second for 6 MB. A scanned colour page is 11 MB.
+MAX_SLOW_PICTURE = 15_000_000
+MAX_ODD_PICTURE = 5_000_000
 # the oldest ways of packing are much slower to undo
 MAX_OLD = 2_000_000
 # the normal way to pack something, the others are old and slow
+_SPACE = re.compile(rb"[\0\s]{0,100}")
 _NORMAL = (None, "/FlateDecode", ["/FlateDecode"])
 
 
@@ -55,14 +60,17 @@ def _follow(piece: object) -> object:
     return piece.get_object() if isinstance(piece, IndirectObject) else piece
 
 
-def is_simple_picture(picture: StreamObject) -> bool:
-    """The same for a picture, with its mask and its list of colours. Those get unpacked too."""
+def picture_limit(picture: StreamObject) -> int | None:
+    """How much a picture may unpack to, or None when everything about it is quick to undo."""
+    # its mask and its list of colours get unpacked too
     colours = _follow(picture.get("/ColorSpace"))
-    parts = [picture, picture.get("/SMask"), picture.get("/Mask"), colours]
+    parts = [picture.get("/SMask"), picture.get("/Mask"), colours]
     if isinstance(colours, ArrayObject):
         parts += list.__iter__(colours)
     parts = [_follow(part) for part in parts]
-    return all(is_simple(part) for part in parts if isinstance(part, StreamObject))
+    if not all(is_simple(part) for part in parts if isinstance(part, StreamObject)):
+        return MAX_ODD_PICTURE
+    return None if is_simple(picture) else MAX_SLOW_PICTURE
 
 
 class _TimedFile(io.BytesIO):
@@ -113,9 +121,12 @@ class TimedPdf(PdfReader):
         numbers = [int(n) for n in data[:first].split()[: 2 * count]]
         file = _TimedFile(data, self._check_time)
         for piece, place in zip(numbers[::2], numbers[1::2], strict=False):
-            if (0, piece) in self.resolved_objects:
+            # A PDF can be changed later by adding to its end. Then this is an old version, and
+            # the list of contents says where the new one is.
+            newest = self.xref_objStm.get(piece, (None,))[0] == number
+            if not newest or (0, piece) in self.resolved_objects:
                 continue
-            file.seek(first + place)
+            file.seek(_SPACE.match(data, first + place).end())
             self.cache_indirect_object(0, piece, read_object(file, self))
         # KeyError when the pack doesn't have the piece, so the file counts as damaged
         return self.resolved_objects[(0, indirect_reference.idnum)]

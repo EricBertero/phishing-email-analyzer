@@ -187,3 +187,32 @@ def test_a_mask_or_a_list_of_colours_cannot_waste_time(hidden):
     reader.read(file.getvalue())
     assert reader.skipped
     assert time.perf_counter() - start < 3
+
+
+def test_a_code_on_a_normal_colour_scan_is_read():
+    # one page at 200 dots per inch, packed the way most scanners do it
+    page = Image.new("RGB", (1700, 2200), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("RGB"), (300, 300))
+    raw, row = page.tobytes(), 1700 * 3
+    rows = b"".join(b"\0" + raw[at : at + row] for at in range(0, len(raw), row))
+    writer = PdfWriter()
+    paper = writer.add_blank_page(1700, 2200)
+    picture = StreamObject()
+    picture._data = zlib.compress(rows)
+    names = {"/Subtype": "/Image", "/ColorSpace": "/DeviceRGB", "/Filter": "/FlateDecode"}
+    numbers = {"/Width": 1700, "/Height": 2200, "/BitsPerComponent": 8}
+    for key, value in names.items():
+        picture[NameObject(key)] = NameObject(value)
+    for key, value in numbers.items():
+        picture[NameObject(key)] = NumberObject(value)
+    facts = {"/Predictor": 15, "/Colors": 3, "/Columns": 1700}
+    picture[NameObject("/DecodeParms")] = DictionaryObject(
+        {NameObject(key): NumberObject(value) for key, value in facts.items()}
+    )
+    pictures = DictionaryObject({NameObject("/a"): writer._add_object(picture)})
+    paper[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): pictures})
+    file = io.BytesIO()
+    writer.write(file)
+    reader = QrReader()
+    reader.read(file.getvalue())
+    assert reader.texts == [LINK]
