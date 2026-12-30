@@ -18,7 +18,7 @@ import zxingcpp
 from PIL import Image, ImageSequence
 
 from phishanalyzer.domains import is_ip, registrable_domain
-from phishanalyzer.parsing.pdf import TimedPdf, picture_limit, unpack_limit
+from phishanalyzer.parsing.pdf import TimedPdf, as_png, picture_limit, unpack_limit
 
 log = logging.getLogger(__name__)
 
@@ -149,6 +149,8 @@ class QrReader:
             self._image(item._data)
         elif int(item["/Width"]) * int(item["/Height"]) > MAX_PIXELS:
             self.skipped = True
+        elif png := as_png(item):
+            self._image(png)
         else:
             # other ways of packing are slow to undo, about a second for 6 MB
             with unpack_limit(picture_limit(item) or 3 * MAX_PIXELS):

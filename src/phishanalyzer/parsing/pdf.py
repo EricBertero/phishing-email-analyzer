@@ -12,11 +12,20 @@ from __future__ import annotations
 
 import io
 import re
+import struct
+import zlib
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
 from pypdf import PdfReader, apply_configuration
-from pypdf.generic import ArrayObject, IndirectObject, PdfObject, StreamObject, read_object
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    IndirectObject,
+    PdfObject,
+    StreamObject,
+    read_object,
+)
 
 # Many small pieces can be packed together. Real files keep those packs far below this.
 MAX_PACK = 1_000_000
@@ -62,15 +71,45 @@ def _follow(piece: object) -> object:
 
 def picture_limit(picture: StreamObject) -> int | None:
     """How much a picture may unpack to, or None when everything about it is quick to undo."""
-    # its mask and its list of colours get unpacked too
-    colours = _follow(picture.get("/ColorSpace"))
-    parts = [picture.get("/SMask"), picture.get("/Mask"), colours]
-    if isinstance(colours, ArrayObject):
-        parts += list.__iter__(colours)
-    parts = [_follow(part) for part in parts]
+    # its masks and lists of colours get unpacked too, and a mask can have colours of its own
+    masks = [_follow(picture.get(name)) for name in ("/SMask", "/Mask")]
+    parts = list(masks)
+    for owner in (picture, *masks):
+        colours = _follow(owner.get("/ColorSpace")) if isinstance(owner, StreamObject) else None
+        inside = list.__iter__(colours) if isinstance(colours, ArrayObject) else ()
+        parts += [colours, *(_follow(part) for part in inside)]
     if not all(is_simple(part) for part in parts if isinstance(part, StreamObject)):
         return MAX_ODD_PICTURE
     return None if is_simple(picture) else MAX_SLOW_PICTURE
+
+
+def as_png(picture: StreamObject) -> bytes | None:
+    """A picture packed like most scanners do it, as a PNG file. None for all other pictures.
+
+    PNG files are packed in exactly the same way, so only the start and the end are missing. The
+    picture library unpacks them much faster than the PDF library.
+    """
+    facts = _follow(picture.get("/DecodeParms"))
+    if picture.get("/Filter") != "/FlateDecode" or not isinstance(facts, DictionaryObject):
+        return None
+    if any(name in picture for name in ("/SMask", "/Mask", "/Decode", "/ImageMask")):
+        return None
+    width, height, bits = (picture.get(n) for n in ("/Width", "/Height", "/BitsPerComponent"))
+    # how many colours, and how a PNG calls that
+    kind = {("/DeviceGray", 1): 0, ("/DeviceRGB", 3): 2}.get(
+        (picture.get("/ColorSpace"), facts.get("/Colors", 1))
+    )
+    known = kind is not None and bits == 8 and facts.get("/BitsPerComponent", 8) == 8
+    sizes = isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0
+    predictor = facts.get("/Predictor", 1)
+    if not known or not sizes or facts.get("/Columns") != width or not 10 <= predictor <= 15:
+        return None
+    head = struct.pack(">IIBBBBB", width, height, 8, kind, 0, 0, 0)
+    parts = ((b"IHDR", head), (b"IDAT", picture._data), (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+        for name, data in parts
+    )
 
 
 class _TimedFile(io.BytesIO):
@@ -90,6 +129,8 @@ class TimedPdf(PdfReader):
 
     def __init__(self, data: bytes, check_time: Callable[[], None]) -> None:
         self._check_time = check_time
+        # True when the library had to guess where something is, so it can be an old version
+        self.damaged = False
         with unpack_limit(MAX_TABLE):
             super().__init__(
                 _TimedFile(data, check_time),
@@ -101,6 +142,25 @@ class TimedPdf(PdfReader):
         # a file can have many of these lists, one after the other
         self._check_time()
         return super()._read_pdf15_xref_stream(stream)
+
+    # The next four are what the library does when the lists in a file are wrong
+    def _rebuild_xref_table(self, stream) -> None:
+        self.damaged = True
+        super()._rebuild_xref_table(stream)
+
+    def _load_recovery_cache(self, data):
+        self.damaged = True
+        return super()._load_recovery_cache(data)
+
+    def _find_previous_startxref_pos(self, stream) -> int:
+        self.damaged = True
+        return super()._find_previous_startxref_pos(stream)
+
+    def _get_object_recovery_offset(self, idnum: int, generation: int) -> int | None:
+        place = super()._get_object_recovery_offset(idnum, generation)
+        # A piece that isn't listed and isn't there is just empty, and many honest files have one
+        self.damaged |= place is not None or idnum in self.xref.get(generation, {})
+        return place
 
     def _get_object_from_stream(self, indirect_reference: IndirectObject) -> PdfObject:
         """Read all the pieces of a pack. The library's own version never looks at the clock."""
@@ -119,6 +179,8 @@ class TimedPdf(PdfReader):
         if count > MAX_PIECES:
             raise ValueError("too many pieces")
         numbers = [int(n) for n in data[:first].split()[: 2 * count]]
+        # with the same number twice, other programs could show the other one
+        self.damaged |= len(set(numbers[::2])) < len(numbers[::2])
         file = _TimedFile(data, self._check_time)
         for piece, place in zip(numbers[::2], numbers[1::2], strict=False):
             # A PDF can be changed later by adding to its end. Then this is an old version, and
