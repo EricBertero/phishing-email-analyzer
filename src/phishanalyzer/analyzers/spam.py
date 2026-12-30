@@ -13,6 +13,7 @@ from phishanalyzer.analyzers.auth import received_by_microsoft
 from phishanalyzer.intel.base import IntelUnavailable
 from phishanalyzer.intel.rspamd import RspamdClient
 from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.parsing.received import origin_hop
 
 _SA_SCORE = re.compile(r"score=(-?\d+(?:\.\d+)?)", re.I)
 _SA_REQUIRED = re.compile(r"required=(-?\d+(?:\.\d+)?)", re.I)
@@ -128,44 +129,87 @@ def _microsoft(email: Email) -> list[Finding]:
     ]
 
 
-class SpamHeaderAnalyzer:
-    """Reads existing spam-filter headers.
+# Gmail and Outlook never write X-Spam headers, so in their mailboxes the sender did
+_NO_MARKS = (".google.com", ".outlook.com", ".office365.us")
 
-    Senders can forge these headers, but only to make a message look *cleaner*, so only
-    spam-positive verdicts are scored. Negative ones are ignored rather than trusted.
+
+def _own_headers(email: Email) -> list[tuple[str, str]]:
+    """The headers that the mailbox's own servers wrote.
+
+    Each server adds its lines on top. So everything below the line of the server that took in
+    the email was already there, and the sender could have written it.
+    """
+    origin = origin_hop(email.received)
+    outside = next((i for i, hop in enumerate(email.received) if hop is origin), None)
+    if outside is None or any(
+        (hop.by_host or "").endswith(_NO_MARKS) for hop in email.received[: outside + 1]
+    ):
+        return []
+    lines = [i for i, (name, _) in enumerate(email.headers) if name.lower() == "received"]
+    return email.headers[: lines[outside]]
+
+
+def _marked(headers: list[tuple[str, str]]) -> dict[str, float | None] | None:
+    """The score and limit if a filter marked the email as spam. None if it didn't."""
+    marked = None
+    status = [value for name, value in headers if name.lower() == "x-spam-status"]
+    # some servers use another limit than 5, and only write it next to the same score here
+    limits = {_number(_SA_SCORE.search(v)): _number(_SA_REQUIRED.search(v)) for v in status}
+    for name, value in headers:
+        name, value = name.lower(), value.strip()
+        score, required = None, 5.0
+        if name == "x-spam-status":
+            score = _number(_SA_SCORE.search(value))
+            required = _number(_SA_REQUIRED.search(value)) or 5.0
+            bad = value.lower().startswith("yes")
+        elif name == "x-spam-flag":
+            bad = value.lower() == "yes"
+        elif name == "x-spam-score":
+            score, bad = _to_float(value), False
+            required = limits.get(score) or 5.0
+        else:
+            continue
+        bad = bad or (score is not None and score >= required)
+        # one with a score says more than a plain "yes"
+        if bad and (marked is None or marked["score"] is None):
+            # a sender could write an endless number, which can't be saved
+            marked = {"score": None if score is None else min(score, 1000), "required": required}
+    return marked
+
+
+class SpamHeaderAnalyzer:
+    """Reads what other spam filters wrote into the email.
+
+    Senders can write these headers too. So "not spam" is ignored, and "spam" only counts for the
+    spam label when the mailbox's own server wrote it. Otherwise a scammer could make a phishing
+    email look like harmless spam.
     """
 
     name = "spam"
 
     async def analyze(self, email: Email) -> list[Finding]:
         findings: list[Finding] = []
-        status = email.header("X-Spam-Status") or ""
-        flag = (email.header("X-Spam-Flag") or "").strip().lower()
-        score_text = email.header("X-Spam-Score")
-        score_match = _SA_SCORE.search(status)
-        score = float(score_match.group(1)) if score_match else _to_float(score_text)
-        required_match = _SA_REQUIRED.search(status)
-        required = float(required_match.group(1)) if required_match else 5.0
-
-        if (
-            status.lower().startswith("yes")
-            or flag == "yes"
-            or (score is not None and score >= required)
-        ):
+        own = _marked(_own_headers(email))
+        if mark := own or _marked(email.headers):
+            score, required = mark["score"], mark["required"]
             findings.append(
                 Finding(
-                    signal="spam.filter_flagged",
+                    signal="spam.filter_flagged" if own else "reputation.spam_mark",
                     points=20,
                     severity=Severity.MEDIUM,
                     message="An upstream spam filter flagged this message as spam"
                     + (
                         f" (score {score:g}, threshold {required:g})." if score is not None else "."
                     ),
-                    evidence={"score": score, "required": required},
+                    evidence=mark,
                 )
             )
 
         return findings + _microsoft(email)
+
+
+def _number(match: re.Match[str] | None) -> float | None:
+    return float(match.group(1)) if match else None
 
 
 def _to_float(value: str | None) -> float | None:

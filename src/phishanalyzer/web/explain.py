@@ -261,6 +261,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
     "reputation.microsoft_phishing": (OTHER, "Microsoft's filter called it an attack."),
+    "reputation.spam_mark": (OTHER, "It's marked as spam, maybe by the sender."),
     "reputation.exchange_spam": (
         OTHER,
         "It's marked as spam or mass mail, but the sender may have changed that.",
