@@ -164,6 +164,8 @@ class FileReader:
                 # going over the list directly keeps the pieces that aren't loaded yet
                 waiting.extend(list.__iter__(item))
         # when the file had to be repaired, a newer version of something can be missing
+        if not reader.damaged:
+            reader.check_places()
         found.unread |= reader.damaged
 
     def _pdf_piece(self, piece: DictionaryObject, found: FileContents) -> None:

@@ -585,6 +585,50 @@ def test_a_pdf_that_can_be_read_in_two_ways_is_only_partly_checked(old, new):
     assert FileReader().read(longer).unread
 
 
+def listed_pdf(row: bytes = b"%010d 00000 n \n", end: bytes = b"") -> bytes:
+    """A PDF with the older kind of list, where piece 3 was replaced by a later update."""
+    out, places = b"%PDF-1.4\n", []
+    for number, piece in enumerate(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>",
+            b"<< /Type /Pages /Kids [] /Count 0 >>",
+            b"<< /S /URI /URI (https://old.example/) >>",
+        ],
+        1,
+    ):
+        places.append(len(out))
+        out += b"%d 0 obj\n" % number + piece + b"\nendobj\n"
+    first = len(out)
+    out += b"xref\n0 4\n0000000000 65535 f \n"
+    out += b"".join(b"%010d 00000 n \n" % place for place in places)
+    out += b"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % first
+    new = len(out)
+    out += b"3 0 obj\n<< /S /URI /URI (https://new.example/) >>\nendobj\n"
+    last = len(out)
+    out += b"xref\n3 1\n" + row % new
+    out += b"trailer\n<< /Size 4 /Root 1 0 R /Prev %d >>\n" % first
+    return out + (end or b"startxref\n%d\n%%%%EOF\n") % last
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        # rows the library skips
+        {"row": b"%010d 00000  n\n"},
+        {"row": b"%010d 00000 N \n"},
+        # the last line is odd, so the library uses the older list
+        {"end": b"%%%%EOF startxref %d\n"},
+        {"end": b"startxref %d %%\n"},
+        # the update isn't mentioned at all
+        {"end": b"%% %d\n"},
+    ],
+)
+def test_an_update_the_library_misses_is_noticed(odd):
+    good = FileReader().read(listed_pdf())
+    assert (good.links, good.unread) == (["https://new.example/"], False)
+    assert FileReader().read(listed_pdf(**odd)).unread
+
+
 def test_a_list_that_is_too_big_is_only_partly_checked():
     link = b"<< /S /URI /URI (https://new.example/) >>"
     assert not TimedPdf(updated_pdf(link, big=1000), lambda: None).damaged
