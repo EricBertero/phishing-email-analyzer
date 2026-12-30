@@ -151,30 +151,20 @@ def _own_headers(email: Email) -> list[tuple[str, str]]:
 
 def _marked(headers: list[tuple[str, str]]) -> dict[str, float | None] | None:
     """The score and limit if a filter marked the email as spam. None if it didn't."""
-    marked = None
-    status = [value for name, value in headers if name.lower() == "x-spam-status"]
-    # some servers use another limit than 5, and only write it next to the same score here
-    limits = {_number(_SA_SCORE.search(v)): _number(_SA_REQUIRED.search(v)) for v in status}
-    for name, value in headers:
-        name, value = name.lower(), value.strip()
-        score, required = None, 5.0
-        if name == "x-spam-status":
-            score = _number(_SA_SCORE.search(value))
-            required = _number(_SA_REQUIRED.search(value)) or 5.0
-            bad = value.lower().startswith("yes")
-        elif name == "x-spam-flag":
-            bad = value.lower() == "yes"
-        elif name == "x-spam-score":
-            score, bad = _to_float(value), False
-            required = limits.get(score) or 5.0
-        else:
-            continue
-        bad = bad or (score is not None and score >= required)
-        # one with a score says more than a plain "yes"
-        if bad and (marked is None or marked["score"] is None):
-            # a sender could write an endless number, which can't be saved
-            marked = {"score": None if score is None else min(score, 1000), "required": required}
-    return marked
+    # of two headers with the same name the top one counts, because it was added last
+    values = {name.lower(): value.strip() for name, value in reversed(headers)}
+    status = values.get("x-spam-status", "")
+    score = _number(_SA_SCORE.search(status))
+    if score is None:
+        # some servers round this one or write ten times the score, so it's the second choice
+        score = _to_float(values.get("x-spam-score"))
+    limit = _number(_SA_REQUIRED.search(status))
+    limit = 5.0 if limit is None else limit
+    says_so = status.lower().startswith("yes") or values.get("x-spam-flag", "").lower() == "yes"
+    if not says_so and (score is None or not score >= limit):
+        return None
+    # a sender could write an endless number, which can't be saved
+    return {"score": None if score is None else max(-1000, min(score, 1000)), "required": limit}
 
 
 class SpamHeaderAnalyzer:

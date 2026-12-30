@@ -11,6 +11,9 @@ _FROM = re.compile(r"\bfrom\s+(\S+)", re.I)
 # Hostname or bare IP: Gmail's internal hops use IPv6, e.g. "by 2002:adf:f18d::".
 _BY = re.compile(r"\bby\s+([A-Za-z0-9.:\-]+)", re.I)
 _PAREN = re.compile(r"\(([^()]*)\)")
+# The name a server gives itself: "helo=[10.0.0.1]" or "HELO 10.0.0.1". The sender picks it, so
+# an address in there isn't where the email came from.
+_HELO = re.compile(r"\b(?:helo|ehlo)[= ]\s?\S+", re.I)
 _IPV4 = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
 # An IPv6 address has at most 45 characters. Without that limit, a sender could write a very
 # long line of colons that takes minutes to check.
@@ -38,7 +41,7 @@ def parse_hop(value: str) -> ReceivedHop:
     #   (mta1.example.com. [203.0.113.5])   (unknown [203.0.113.5])
     #   (HELO x) ([203.0.113.5])            (example.com. 203.0.113.5)
     end = by.start() if by and by.start() > frm.end() else len(value)
-    groups = _PAREN.findall(value[frm.end() : end])
+    groups = [_HELO.sub(" ", group) for group in _PAREN.findall(value[frm.end() : end])]
     for group in groups:
         for pattern in (_IPV6, _BARE_IPV6, _IPV4):
             if ip := pattern.search(group):
