@@ -11,8 +11,10 @@ that takes. So the clock is checked each time the library asks for the next few 
 from __future__ import annotations
 
 import io
+import logging
 import re
 import struct
+import threading
 import zlib
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -42,6 +44,47 @@ MAX_OLD = 2_000_000
 # the normal way to pack something, the others are old and slow
 _SPACE = re.compile(rb"[\0\s]{0,100}")
 _NORMAL = (None, "/FlateDecode", ["/FlateDecode"])
+
+
+# What the library says about small things that can't change which version is read
+_HARMLESS = (
+    "Superfluous whitespace",
+    "Duplicate %%EOF",
+    "startxref on same line",
+    "EOF marker not at start",
+    "EOF marker seems truncated",
+    "invalid pdf header",
+    "/Prev=0 in the trailer",
+    "Ignoring non-string first /ID",
+    "Ignoring malformed /ID",
+    # some programs lock a file in a slightly wrong way, and the text is still complete
+    "Ignoring padding error",
+    # a link to a piece that isn't in the file, those that are listed get checked below
+    "Object %(idnum)d %(generation)d not defined",
+)
+# the notes of the PDF that each thread is reading now
+_reading = threading.local()
+
+
+class _Listener(logging.Handler):
+    """Notices when the library reports a problem.
+
+    Nothing gets written, because the messages can hold private pieces of the file.
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        problems = getattr(_reading, "problems", None)
+        # one is enough, so a file with a million mistakes doesn't fill the memory
+        if problems is not None and not str(record.msg).startswith(_HARMLESS):
+            problems[:] = [True]
+        # empty it, in case something else also listens
+        record.msg, record.args = "PDF problem", None
+
+
+_library = logging.getLogger("pypdf")
+_library.setLevel(logging.WARNING)
+_library.propagate = False
+_library.addHandler(_Listener())
 
 
 def unpack_limit(most: int) -> AbstractContextManager:
@@ -96,9 +139,17 @@ def as_png(picture: StreamObject) -> bytes | None:
         return None
     width, height, bits = (picture.get(n) for n in ("/Width", "/Height", "/BitsPerComponent"))
     # how many colours, and how a PNG calls that
-    kind = {("/DeviceGray", 1): 0, ("/DeviceRGB", 3): 2}.get(
-        (picture.get("/ColorSpace"), facts.get("/Colors", 1))
-    )
+    space = _follow(picture.get("/ColorSpace"))
+    if isinstance(space, ArrayObject):
+        # A list starts with its kind. Exact colours don't matter for a code.
+        space = "exact" if space and space[0] in ("/ICCBased", "/CalRGB", "/CalGray") else None
+    colours = facts.get("/Colors", 1)
+    kind = {
+        ("/DeviceGray", 1): 0,
+        ("/DeviceRGB", 3): 2,
+        ("exact", 1): 0,
+        ("exact", 3): 2,
+    }.get((space, colours))
     known = kind is not None and bits == 8 and facts.get("/BitsPerComponent", 8) == 8
     sizes = isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0
     predictor = facts.get("/Predictor", 1)
@@ -129,14 +180,21 @@ class TimedPdf(PdfReader):
 
     def __init__(self, data: bytes, check_time: Callable[[], None]) -> None:
         self._check_time = check_time
-        # True when the library had to guess where something is, so it can be an old version
-        self.damaged = False
+        # Gets filled when the library had to guess, so what it reads can be an old version.
+        # Each thread reads one PDF at a time.
+        self._problems: list[bool] = []
+        _reading.problems = self._problems
         with unpack_limit(MAX_TABLE):
             super().__init__(
                 _TimedFile(data, check_time),
                 xref_stream_maximum_entries=MAX_ENTRIES,
                 xref_rebuild_maximum_entries=MAX_ENTRIES,
             )
+
+    @property
+    def damaged(self) -> bool:
+        """True when the library had to repair the file or guess something."""
+        return bool(self._problems)
 
     def _read_pdf15_xref_stream(self, stream):
         # a file can have many of these lists, one after the other
@@ -145,21 +203,22 @@ class TimedPdf(PdfReader):
 
     # The next four are what the library does when the lists in a file are wrong
     def _rebuild_xref_table(self, stream) -> None:
-        self.damaged = True
+        self._problems[:] = [True]
         super()._rebuild_xref_table(stream)
 
     def _load_recovery_cache(self, data):
-        self.damaged = True
+        self._problems[:] = [True]
         return super()._load_recovery_cache(data)
 
     def _find_previous_startxref_pos(self, stream) -> int:
-        self.damaged = True
+        self._problems[:] = [True]
         return super()._find_previous_startxref_pos(stream)
 
     def _get_object_recovery_offset(self, idnum: int, generation: int) -> int | None:
         place = super()._get_object_recovery_offset(idnum, generation)
         # A piece that isn't listed and isn't there is just empty, and many honest files have one
-        self.damaged |= place is not None or idnum in self.xref.get(generation, {})
+        if place is not None or idnum in self.xref.get(generation, {}):
+            self._problems[:] = [True]
         return place
 
     def _get_object_from_stream(self, indirect_reference: IndirectObject) -> PdfObject:
@@ -180,7 +239,8 @@ class TimedPdf(PdfReader):
             raise ValueError("too many pieces")
         numbers = [int(n) for n in data[:first].split()[: 2 * count]]
         # with the same number twice, other programs could show the other one
-        self.damaged |= len(set(numbers[::2])) < len(numbers[::2])
+        if len(set(numbers[::2])) < len(numbers[::2]):
+            self._problems[:] = [True]
         file = _TimedFile(data, self._check_time)
         for piece, place in zip(numbers[::2], numbers[1::2], strict=False):
             # A PDF can be changed later by adding to its end. Then this is an old version, and

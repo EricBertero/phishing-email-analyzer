@@ -17,6 +17,7 @@ from PIL import Image
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     NameObject,
     NumberObject,
@@ -190,7 +191,7 @@ def test_a_mask_or_a_list_of_colours_cannot_waste_time(hidden):
     assert time.perf_counter() - start < 3
 
 
-def scan(pixels: Image.Image, code: int, **more) -> bytes:
+def scan(pixels: Image.Image, code: int, space=None, cut: int = 0, **more) -> bytes:
     """A PDF with one scanned page, packed the way most scanners do it."""
     colours = len(pixels.getbands())
     raw, row = pixels.tobytes(), pixels.width * colours
@@ -207,9 +208,12 @@ def scan(pixels: Image.Image, code: int, **more) -> bytes:
     writer = PdfWriter()
     paper = writer.add_blank_page(100, 100)
     picture = StreamObject()
-    picture._data = zlib.compress(b"".join(bytes([code]) + line for line in lines))
-    space = "/DeviceRGB" if colours == 3 else "/DeviceGray"
-    names = {"/Subtype": "/Image", "/ColorSpace": space, "/Filter": "/FlateDecode"}
+    packed = zlib.compress(b"".join(bytes([code]) + line for line in lines))
+    # the last 4 bytes are the check number
+    picture._data = packed[: len(packed) - cut] + bytes(cut)
+    normal = NameObject("/DeviceRGB" if colours == 3 else "/DeviceGray")
+    picture[NameObject("/ColorSpace")] = space or normal
+    names = {"/Subtype": "/Image", "/Filter": "/FlateDecode"}
     numbers = {"/Width": pixels.width, "/Height": pixels.height, "/BitsPerComponent": 8}
     for key, value in names.items():
         picture[NameObject(key)] = NameObject(value)
@@ -236,6 +240,37 @@ def test_a_code_on_a_very_sharp_scan_is_read(mode, code):
     reader.read(scan(page, code))
     assert reader.texts == [LINK]
     assert time.perf_counter() - start < 3
+
+
+def test_other_ways_to_name_the_colours_of_a_scan():
+    page = Image.new("RGB", (600, 600), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("RGB"), (100, 100))
+    profile = StreamObject()
+    profile[NameObject("/N")] = NumberObject(3)
+    space = ArrayObject([NameObject("/ICCBased"), profile])
+    # one number for each point and a list that says which colour it is
+    indexed = page.convert("L").point(lambda grey: grey > 128 and 1)
+    table = ArrayObject(
+        [
+            NameObject("/Indexed"),
+            NameObject("/DeviceGray"),
+            NumberObject(1),
+            ByteStringObject(b"\0\xff"),
+        ]
+    )
+    for pixels, colours in ((page, space), (indexed, table)):
+        reader = QrReader()
+        reader.read(scan(pixels, 0, space=colours))
+        assert reader.texts == [LINK]
+
+
+def test_a_scan_with_a_wrong_check_number_is_read():
+    # PDF programs show it anyway
+    page = Image.new("L", (600, 600), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("L"), (100, 100))
+    reader = QrReader()
+    reader.read(scan(page, 0, cut=4))
+    assert reader.texts == [LINK]
 
 
 def test_a_scan_with_wrong_facts_is_skipped():

@@ -31,9 +31,6 @@ from phishanalyzer.parsing.pdf import TimedPdf
 
 log = logging.getLogger(__name__)
 
-# this library writes pieces of a damaged file into the log, and those are private
-logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
-
 # limits so a file made to waste memory or time gets skipped
 MAX_BYTES = 20_000_000
 MAX_SECONDS = 4.0

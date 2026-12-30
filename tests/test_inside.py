@@ -13,6 +13,7 @@ import struct
 import time
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from conftest import make_email, run, signals
@@ -30,6 +31,7 @@ from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.models import FileContents
 from phishanalyzer.parsing import inside
 from phishanalyzer.parsing.inside import FileReader
+from phishanalyzer.parsing.pdf import TimedPdf
 from phishanalyzer.parsing.qr import QrReader
 
 LINK = "https://pages.other.example/login"
@@ -490,7 +492,7 @@ def test_pieces_inside_each_other_are_not_read_over_and_over():
     assert time.perf_counter() - began < 3
 
 
-def updated_pdf(update: bytes, space: bytes = b" ", twice: bool = False) -> bytes:
+def updated_pdf(update: bytes, space: bytes = b" ", twice: bool = False, big: int = 0) -> bytes:
     """A PDF with its pieces in a pack, where piece 4 was replaced by a later update."""
     pieces = [
         b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
@@ -510,6 +512,9 @@ def updated_pdf(update: bytes, space: bytes = b" ", twice: bool = False) -> byte
 
     def table(number: int, rows: list[tuple], facts: bytes) -> bytes:
         data = b"".join(struct.pack(">BIB", *row) for row in rows)
+        if big:
+            data = zlib.compress(data)
+            facts += b" /Filter /FlateDecode"
         head = b"%d 0 obj\n<< /Type /XRef /W [1 4 1] %s /Root 1 0 R /Length %d >>\nstream\n"
         return head % (number, facts, len(data)) + data + b"\nendstream\nendobj\n"
 
@@ -523,6 +528,9 @@ def updated_pdf(update: bytes, space: bytes = b" ", twice: bool = False) -> byte
     )
     first = len(out)
     rows = [(0, 0, 0), *[(2, 5, n) for n in range(4)], (1, 9, 0), (1, first, 0)]
+    if big:
+        # lots of empty lines after the real ones
+        rows += [(0, 0, 0)] * big
     out += table(6, rows, b"/Size 7") + b"startxref\n%d\n%%%%EOF\n" % first
     new = len(out)
     out += b"4 0 obj\n" + update + b"\nendobj\n"
@@ -551,6 +559,52 @@ def test_a_repaired_pdf_is_only_partly_checked():
     assert found.unread and not found.starts_program
     # the list itself isn't there
     assert FileReader().read(data[:end] + b"startxref\n3\n%%EOF\n").unread
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # the last line is missing or wrong, so the library uses the version before the update
+        (b"%%EOF\n", b""),
+        (b"%%EOF\n", b"%%EOX\n"),
+        # a comment in the number of a piece, so the library throws its place away
+        (b"4 0 obj", b"4%x\n0 obj"),
+        # the same name twice, where programs can pick another one
+        (b"/S /URI", b"/S /Launch /S /URI"),
+    ],
+)
+def test_a_pdf_that_can_be_read_in_two_ways_is_only_partly_checked(old, new):
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    start = data.rindex(old)
+    longer = data[:start] + new + data[start + len(old) :]
+    # the last list moved, so its place has to be corrected
+    table = longer.rindex(b"8 0 obj") if b"8 0 obj" in longer else longer.rindex(b"7 0 obj")
+    line = longer.rindex(b"startxref\n") + 10
+    end = longer.index(b"\n", line)
+    longer = longer[:line] + b"%d" % table + longer[end:]
+    assert FileReader().read(longer).unread
+
+
+def test_a_list_that_is_too_big_is_only_partly_checked():
+    link = b"<< /S /URI /URI (https://new.example/) >>"
+    assert not TimedPdf(updated_pdf(link, big=1000), lambda: None).damaged
+    # the older list can't be unpacked, so the pieces in it look like they don't exist
+    assert TimedPdf(updated_pdf(link, big=520_000), lambda: None).damaged
+
+
+def test_nothing_from_a_damaged_pdf_gets_into_the_log(caplog):
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    with caplog.at_level(0):
+        assert FileReader().read(data[: data.rindex(b"%%EOF")]).unread
+    assert "startxref" not in caplog.text
+
+
+def test_two_pdfs_at_the_same_time_are_kept_apart():
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    files = [data, data[: data.rindex(b"%%EOF")]] * 20
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(lambda file: FileReader().read(file).unread, files))
+    assert found == [False, True] * 20
 
 
 def test_a_number_that_is_twice_in_a_pack_is_reported():

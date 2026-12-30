@@ -149,9 +149,13 @@ class QrReader:
             self._image(item._data)
         elif int(item["/Width"]) * int(item["/Height"]) > MAX_PIXELS:
             self.skipped = True
-        elif png := as_png(item):
-            self._image(png)
         else:
+            try:
+                if png := as_png(item):
+                    self._image(png)
+                    return
+            except OSError:  # a small mistake inside, which the slow way below doesn't mind
+                self._check_time()
             # other ways of packing are slow to undo, about a second for 6 MB
             with unpack_limit(picture_limit(item) or 3 * MAX_PIXELS):
                 self._decode(item.decode_as_image())
