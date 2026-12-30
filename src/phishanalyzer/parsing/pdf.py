@@ -47,9 +47,11 @@ _NORMAL = (None, "/FlateDecode", ["/FlateDecode"])
 
 
 # space between two words, also with a short comment in it
-_GAP = rb"(?:[\0\s]|%[^\r\n]{0,50}[\r\n]){1,20}"
+_GAP = rb"(?:[\0\s]|%[^\r\n]{0,50}[\r\n]){1,50}"
 # the number and the version in front of "obj", where a piece starts
-_HEADER = re.compile(rb"(?<!\d)(\d{1,10})" + _GAP + rb"(\d{1,5})" + _GAP + rb"\Z")
+_HEADER = re.compile(rb"(?<!\d)(\d{1,20})" + _GAP + rb"(\d{1,20})" + _GAP + rb"\Z")
+# a header that's written so strangely that the line above doesn't find it
+_ODD_HEADER = re.compile(rb"(?:\d|[\0\s]{100})[\0\s]{1,100}\Z")
 # the place of the newest list, and a normal row in the older kind of list
 _START = re.compile(rb"startxref[\0\s]{0,20}(\d{1,12})(?=[\0\s%]|\Z)")
 _ROW = re.compile(rb"\d{10} \d{5} [nf]")
@@ -61,7 +63,6 @@ _HARMLESS = (
     "Duplicate %%EOF",
     "startxref on same line",
     "EOF marker not at start",
-    "invalid pdf header",
     "/Prev=0 in the trailer",
     "Ignoring non-string first /ID",
     "Ignoring malformed /ID",
@@ -189,6 +190,8 @@ class TimedPdf(PdfReader):
     def __init__(self, data: bytes, check_time: Callable[[], None]) -> None:
         self._check_time = check_time
         self._data = data
+        # where the lists themselves are, because they don't have to be in a list
+        self._lists: set[int] = set()
         # Gets filled when the library had to guess, so what it reads can be an old version.
         # Each thread reads one PDF at a time.
         self._problems: list[bool] = []
@@ -208,7 +211,14 @@ class TimedPdf(PdfReader):
     def _read_pdf15_xref_stream(self, stream):
         # a file can have many of these lists, one after the other
         self._check_time()
-        return super()._read_pdf15_xref_stream(stream)
+        # the first digit was already read
+        self._lists.add(_SPACE.match(self._data, stream.tell() - 1).end())
+        table = super()._read_pdf15_xref_stream(stream)
+        # The library remembers the list under its number. When a later save used that number for
+        # a real piece, the library would then show the list instead of the piece.
+        for place in [key for key, piece in self.resolved_objects.items() if piece is table]:
+            del self.resolved_objects[place]
+        return table
 
     def _find_startxref_pos(self, stream) -> int:
         place = super()._find_startxref_pos(stream)
@@ -235,8 +245,13 @@ class TimedPdf(PdfReader):
         at = self._data.find(b"obj")
         while at >= 0:
             self._check_time()
-            header = _HEADER.search(self._data, max(at - 60, 0), at)
-            if header:
+            header = _HEADER.search(self._data, max(at - 200, 0), at)
+            # a word like "objects" is just text
+            word = self._data[at + 3 : at + 4].isalpha()
+            if not header and not word and _ODD_HEADER.search(self._data, max(at - 200, 0), at):
+                self._problems[:] = [True]
+                return
+            if header and not word and header.start() not in self._lists:
                 newest[int(header[1]), int(header[2])] = header.start()
             at = self._data.find(b"obj", at + 3)
         for (number, version), place in newest.items():

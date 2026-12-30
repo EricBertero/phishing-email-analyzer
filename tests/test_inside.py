@@ -585,9 +585,14 @@ def test_a_pdf_that_can_be_read_in_two_ways_is_only_partly_checked(old, new):
     assert FileReader().read(longer).unread
 
 
-def listed_pdf(row: bytes = b"%010d 00000 n \n", end: bytes = b"") -> bytes:
+def listed_pdf(
+    row: bytes = b"%010d 00000 n \n",
+    end: bytes = b"",
+    head: bytes = b"3 0 obj",
+    start: bytes = b"%PDF-1.4\n",
+) -> bytes:
     """A PDF with the older kind of list, where piece 3 was replaced by a later update."""
-    out, places = b"%PDF-1.4\n", []
+    out, places = start, []
     for number, piece in enumerate(
         [
             b"<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>",
@@ -603,7 +608,7 @@ def listed_pdf(row: bytes = b"%010d 00000 n \n", end: bytes = b"") -> bytes:
     out += b"".join(b"%010d 00000 n \n" % place for place in places)
     out += b"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % first
     new = len(out)
-    out += b"3 0 obj\n<< /S /URI /URI (https://new.example/) >>\nendobj\n"
+    out += head + b"\n<< /S /URI /URI (https://new.example/) >>\nendobj\n"
     last = len(out)
     out += b"xref\n3 1\n" + row % new
     out += b"trailer\n<< /Size 4 /Root 1 0 R /Prev %d >>\n" % first
@@ -621,12 +626,34 @@ def listed_pdf(row: bytes = b"%010d 00000 n \n", end: bytes = b"") -> bytes:
         {"end": b"startxref %d %%\n"},
         # the update isn't mentioned at all
         {"end": b"%% %d\n"},
+        {"end": b"%% %d\n", "head": b"000000000003 0 obj"},
+        {"end": b"%% %d\n", "head": b"3" + b" " * 300 + b"0 obj"},
+        # the places are counted from the second start by other programs
+        {"start": b"%PDF\n" + b"%" * 400 + b"\n%PDF-1.4\n"},
     ],
 )
 def test_an_update_the_library_misses_is_noticed(odd):
     good = FileReader().read(listed_pdf())
     assert (good.links, good.unread) == (["https://new.example/"], False)
     assert FileReader().read(listed_pdf(**odd)).unread
+
+
+@pytest.mark.parametrize("data", [listed_pdf(), updated_pdf(b"<< /X 1 >>"), pdf(link=LINK)])
+def test_a_pdf_that_was_edited_and_saved_again_is_normal(data):
+    # three times, like a form that goes around the office
+    for name in "abc":
+        writer = PdfWriter(io.BytesIO(data), incremental=True)
+        writer.add_metadata({"/Title": name, "/Subject": "All 5 0 objections and 7 0 objects"})
+        file = io.BytesIO()
+        writer.write(file)
+        assert len(file.getvalue()) > len(data)
+        data = file.getvalue()
+        assert not FileReader().read(data).unread
+
+
+def test_a_list_with_the_same_number_as_a_piece_does_not_hide_it():
+    data = updated_pdf(b"<< /S /Launch /F (cmd.exe) >>").replace(b"7 0 obj", b"4 0 obj")
+    assert FileReader().read(data).starts_program
 
 
 def test_a_list_that_is_too_big_is_only_partly_checked():
