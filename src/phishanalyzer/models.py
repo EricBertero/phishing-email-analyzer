@@ -62,6 +62,8 @@ class Attachment(BaseModel):
     data: bytes = Field(default=b"", exclude=True, repr=False)
     # What's inside, or None for a kind of file we don't look into. Never saved.
     contents: FileContents | None = Field(default=None, exclude=True, repr=False)
+    # Other names a mail program could show, when the email gives more than one. Never saved.
+    other_names: list[str] = Field(default_factory=list, exclude=True, repr=False)
 
 
 class Url(BaseModel):
@@ -126,6 +128,8 @@ class Email(BaseModel):
     qr_skipped: bool = False
     # True when a link had more links inside than we look at.
     links_skipped: bool = False
+    # True when the email is built in such an odd way that we may have missed a part of it.
+    parts_unclear: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 

@@ -1,0 +1,434 @@
+"""Code Created by: Eric Bertero
+
+[2026-12-31]
+* test_careful.py
+* Checks that odd headers don't stall the scan and don't hide what's in an email.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import time
+from email.policy import default
+
+import pytest
+
+from phishanalyzer.config import Settings
+from phishanalyzer.parsing import parse_message
+from phishanalyzer.parsing.careful import MAX_NORMAL, read_long, safe_charset
+from phishanalyzer.pipeline import analyze_email
+
+PAGE = '<p>Pay now <a href="https://bad.example/x">here</a></p>'
+
+
+def email_with(*lines: str, body: str = "hi") -> bytes:
+    return "\r\n".join([*lines, "", body]).encode()
+
+
+# ------------------------------------------------------------------ slow headers
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Subject: " + "=?utf-8?q?x?= " * 4000,
+        "To: " + "(a)" * 15000,
+        "From: " + "(a)" * 15000 + " <a@b.example>",
+        "From: " + "a." * 20000 + " <a@b.example>",
+        "Content-Type: text/plain; name=" + "(a)" * 15000,
+        "Content-Disposition: attachment; filename=" + "(a)" * 15000,
+        "Content-Transfer-Encoding: " + "<" * 40000,
+        "Content-Type: " + "(" * 40000,
+    ],
+    ids=lambda header: header[:16],
+)
+def test_long_odd_header_is_read_quickly(header):
+    start = time.monotonic()
+    parse_message(email_with(header))
+    # each takes well under a second, and some took minutes before
+    assert time.monotonic() - start < 5
+
+
+def test_many_short_odd_headers_are_read_quickly():
+    lines = [f"To: {n} " + "(a)" * 320 for n in range(3000)]
+    start = time.monotonic()
+    parse_message(email_with(*lines))
+    assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("charset", ["punycode", '"punycode€"', "'punycode'"])
+def test_slow_charset_is_not_used(charset):
+    # Python takes minutes to undo this one when the text is long
+    body = "a" * 1_000_000 + "-" + "9a" * 500_000
+    start = time.monotonic()
+    email = parse_message(email_with(f"Content-Type: text/plain; charset={charset}", body=body))
+    assert time.monotonic() - start < 5
+    assert email.text_body.startswith("aaa")
+
+
+@pytest.mark.parametrize(
+    "name", ["punycode", "IDNA", "unicode_escape", "hex", "zip", "rot13", "nonsense", "a\0b", None]
+)
+def test_strange_charsets_become_utf8(name):
+    assert safe_charset(name) == "utf-8"
+
+
+def test_normal_charset_stays():
+    assert safe_charset("iso-8859-1") == "iso-8859-1"
+
+
+# ------------------------------------------------------------------ nothing gets lost
+def test_end_of_a_long_subject_is_kept():
+    email = parse_message(email_with("Subject: " + "word " * 5000 + "=?utf-8?q?gift_card?="))
+    assert email.subject.endswith("gift card")
+
+
+def test_long_sender_keeps_name_and_address():
+    name = "=?utf-8?q?PayPal=2C_Inc?= " + "x" * MAX_NORMAL
+    email = parse_message(email_with(f"From: {name} <Boss@Evil.example>"))
+    assert email.from_addr == "boss@evil.example"
+    assert email.from_display.startswith("PayPal, Inc")
+
+
+def test_address_after_thousands_of_groups_is_found():
+    email = parse_message(email_with("From: " + "a:" * 5000 + " <boss@evil.example>"))
+    assert email.from_addr == "boss@evil.example"
+
+
+def test_long_list_of_receivers_is_kept():
+    people = ", ".join(f'"Last{n}, First" <p{n}@example.com>' for n in range(300))
+    email = parse_message(email_with(f"To: {people}"))
+    assert email.to == [f"p{n}@example.com" for n in range(300)]
+
+
+def test_file_name_after_a_long_setting_is_found():
+    filler = "x=" + "y" * MAX_NORMAL
+    email = parse_message(
+        email_with(f'Content-Disposition: attachment; {filler}; filename="bill (1);a.exe"')
+    )
+    assert email.attachments[0].filename == "bill (1);a.exe"
+
+
+# ------------------------------------------------------------------ a web page stays a web page
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "text/html; charset=utf-8",
+        "text/html (a note); charset=utf-8",
+        "text/html (one; two) ; charset=utf-8",
+        "(a note) text/html",
+        "text/html ((two) notes)",
+        "text / html",
+        "TEXT/HTML",
+        "text/html charset=utf-8",
+        "text/html, charset=utf-8",
+        "text/html (never closed",
+    ],
+)
+def test_notes_do_not_hide_the_message(kind):
+    email = parse_message(email_with(f"Content-Type: {kind}", body=PAGE))
+    assert "Pay now" in email.html_body
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+
+
+@pytest.mark.parametrize(
+    "packing",
+    ["base64", "Base64 (a note)", "base64;", "base64 x", "base64/x", "base64 / x", "base64,"],
+)
+def test_packed_message_is_unpacked(packing):
+    body = base64.b64encode(PAGE.encode()).decode()
+    email = parse_message(
+        email_with("Content-Type: text/html", f"Content-Transfer-Encoding: {packing}", body=body)
+    )
+    assert email.html_body == PAGE
+
+
+@pytest.mark.parametrize("gap", ["  ", "\t", " ", ";", "/", ":", "=", "(x)"])
+def test_odd_boundary_does_not_hide_the_message(gap):
+    line = f"a{gap}b"
+    email = parse_message(
+        email_with(
+            f'Content-Type: multipart/mixed; name="x\\\\"; boundary="{line}"',
+            body=f"--{line}\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--{line}--\r\n",
+        )
+    )
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "multipart/mixed; boundary*000000=ab",
+        'multipart/"mixed"; boundary=ab',
+        "'multipart/mixed'; boundary=ab",
+        "=?utf-8?q?multipart/mixed?=; boundary=ab",
+        "multipart/mixed; boundary*0=a; boundary*1=b",
+    ],
+)
+def test_odd_type_is_still_split(kind):
+    body = f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+    email = parse_message(email_with(f"Content-Type: {kind}", body=body))
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+    assert not email.parts_unclear
+
+
+@pytest.mark.parametrize(
+    ("boundary", "line"),
+    [
+        ("; boundary=zz", "ab"),
+        ("", "ab"),
+        ("; boundary=ab/x", "ab"),
+        ("; boundary=ab==", "ab=="),
+        ('; boundary="<ab>"', "<ab>"),
+        ("; boundary='ab'", "'ab'"),
+        ('; boundary="=?utf-8?q?x?="', "=?utf-8?q?x?="),
+        ("; boundary=ab; boundary=zz", "zz"),
+        ("; boundary=zz; charset=punycode", "ab"),
+    ],
+)
+def test_wrong_boundary_is_never_fine(boundary, line):
+    packed = base64.b64encode(PAGE.encode()).decode()
+    body = (
+        f"--{line}\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        f"{packed}\r\n--{line}--\r\n"
+    )
+    email = parse_message(email_with(f"Content-Type: multipart/mixed{boundary}", body=body))
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+    verdict = asyncio.run(analyze_email(email, Settings()))
+    assert verdict.partial or email.html_body == PAGE
+
+
+@pytest.mark.parametrize("boundary", ["ab:", "ab/x", "ab=c", "ab?", "ab(x)", "ab@x", "ab[", "ab<"])
+def test_two_sets_of_parts_are_never_fine(boundary):
+    body = (
+        f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+        f"--{boundary}\r\n\r\nHello\r\n--{boundary}--\r\n"
+    )
+    email = parse_message(
+        email_with(f"Content-Type: multipart/mixed; boundary={boundary}", body=body)
+    )
+    assert email.parts_unclear
+
+
+def test_filler_does_not_push_out_the_other_boundary():
+    filler = "boundary*3=zz:b; " * 60
+    body = (
+        f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+        "--ab:\r\n\r\nHello\r\n--ab:--\r\n"
+    )
+    email = parse_message(
+        email_with(f"Content-Type: multipart/mixed; {filler}boundary=ab:", body=body)
+    )
+    assert email.parts_unclear
+
+
+def test_text_of_messages_inside_each_other_is_read_once():
+    inner = "https://bad.example/x\r\n" * 100
+    for n in range(6):
+        kind = "Content-Type: multipart/mixed; boundary=zz"
+        inner = f"--{n}\r\n{kind}\r\n\r\n{inner}\r\n--{n}--\r\n"
+    email = parse_message(email_with("Content-Type: multipart/mixed; boundary=zz", body=inner))
+    # once for the outer message, and once for the innermost one
+    assert email.text_body.count("bad.example") == 200
+
+
+def test_unsplit_message_with_accents_is_read():
+    body = f"--ab\r\nContent-Type: text/html\r\n\r\ncafé {PAGE}\r\n--ab--\r\n"
+    email = parse_message(email_with("Content-Type: multipart/mixed; boundary=zz", body=body))
+    assert "café" in email.html_body
+    assert email.parts_unclear
+
+
+def test_unsplit_message_with_a_slow_charset_is_quick():
+    kind = "Content-Type: multipart/mixed; charset=punycode; boundary=zz"
+    start = time.monotonic()
+    parse_message(email_with(kind, body="é" + "a" * 1_000_000 + "-" + "9a" * 500_000))
+    assert time.monotonic() - start < 5
+
+
+def test_text_around_a_line_of_dashes_is_kept():
+    body = "Pay now: https://bad.example/x\r\n\r\n----------\r\nCustomer service\r\n"
+    email = parse_message(email_with("Content-Type: multipart/alternative", body=body))
+    assert "https://bad.example/x" in [url.url for url in email.urls]
+    assert "Customer service" in email.text_body
+
+
+def test_space_after_a_boundary_is_fine():
+    body = "--ab\r\n\r\nHello\r\n--ab--\r\n"
+    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab "', body=body))
+    assert not email.parts_unclear
+
+
+@pytest.mark.parametrize("body", ["", "\r\n", "--ab--\r\n", "--ab\r\n"])
+def test_empty_message_is_not_called_unclear(body):
+    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab"', body=body))
+    assert not email.parts_unclear
+
+
+def test_attached_headers_of_another_message_are_not_unclear():
+    body = (
+        "--ab\r\nContent-Type: message/rfc822\r\n\r\nSubject: Hi\r\n"
+        'Content-Type: multipart/mixed; boundary="other"\r\n\r\n--ab--\r\n'
+    )
+    email = parse_message(email_with('Content-Type: multipart/report; boundary="ab"', body=body))
+    assert not email.parts_unclear
+
+
+def test_two_boundaries_mark_the_result_as_not_fully_checked():
+    body = "--ab\r\n\r\nHello\r\n--ab--\r\n--zz\r\n\r\nPay now\r\n--zz--\r\n"
+    email = parse_message(
+        email_with("Content-Type: multipart/mixed; boundary=ab; boundary=zz", body=body)
+    )
+    assert email.parts_unclear
+    assert asyncio.run(analyze_email(email, Settings())).partial
+
+
+@pytest.mark.parametrize("line", ["ab", "----=_Part_1.2", "=_abc"])
+@pytest.mark.parametrize("quote", ["", '"'])
+def test_normal_email_with_parts_is_clear(line, quote):
+    body = f"--{line}\r\n\r\nHello\r\n--{line}--\r\n"
+    kind = f"Content-Type: multipart/mixed; boundary={quote}{line}{quote}"
+    email = parse_message(email_with(kind, body=body))
+    assert not email.parts_unclear
+
+
+# ------------------------------------------------------------------ names of files
+@pytest.mark.parametrize(
+    ("setting", "name"),
+    [
+        ('filename="a  b.exe"', "a  b.exe"),
+        ('filename="a;b.exe"', "a;b.exe"),
+        ('filename="a \\"b\\".exe"', 'a "b".exe'),
+        ('filename="=?utf-8?q?bill=22=3B_x=3D?=.exe"', 'bill"; x=.exe'),
+        ("filename==?utf-8?q?bill_1.exe?=", "bill 1.exe"),
+        ('filename="a.exe",', "a.exe"),
+        ('filename="a.exe"x', "a.exe"),
+        ('filename="a.exe" x; size=3', "a.exe"),
+        ('filename="a.exe\\\\"; size=3', "a.exe"),
+        ("filename=a.exe,", "a.exe"),
+        ("filename=a.exe=", "a.exe"),
+        ("filename=a.exe)", "a.exe"),
+        ("filename='a.exe'", "a.exe"),
+        ("filename=a(1).exe", "a(1).exe"),
+        ("filename=a.exe (a note)", "a.exe"),
+        ("filename = a.exe", "a.exe"),
+        ("filename=a:b=c.exe", "a:b=c.exe"),
+        ("size=3 filename=a.exe", "a.exe"),
+        ("filename*=utf-8''r%C3%A9.exe", "ré.exe"),
+        ("filename*=hex''a%20b.exe", "a b.exe"),
+        ('filename*000000="a.exe"', "a.exe"),
+        ('filename*0="a"; filename*000001=".exe"', "a.exe"),
+        ("filename=a.exe*0", "a.exe"),
+        ("filename=請求書\u3000明細.exe", "請求書\u3000明細.exe"),
+        ("filename=Facture\u00a0mars.exe", "Facture\u00a0mars.exe"),
+        ('filename*1=".exe"; filename*0="bill"', "bill.exe"),
+        ("filename*0*=utf-8''r%C3; filename*1*=%A9.exe", "ré.exe"),
+        ('filename="a.exe"; filename*1=".txt"', "a.exe"),
+        ('filename="=?hex?q?a?=.exe"', "a.exe"),
+    ],
+)
+@pytest.mark.parametrize("padding", ["", "x=" + "y" * MAX_NORMAL + "; "], ids=["short", "long"])
+def test_file_name_is_read(setting, name, padding):
+    email = parse_message(email_with(f"Content-Disposition: attachment; {padding}{setting}"))
+    assert email.attachments[0].filename == name
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        'filename="a.txt"; filename="a.exe"',
+        'filename="a.txt"; filename*0="a.exe"',
+        'filename*0="a.txt"; filename="a.exe"',
+        "filename=\"a.txt\"; filename*=utf-8''a.exe",
+        "filename=my bill.exe",
+        "filename=a.exe:x",
+        "filename=a.exe=x",
+        "filename=a.exe[1]",
+        "filename=a.exe(x)y",
+        "filename=a.exe=?utf-8?q?b?=",
+        'filename="a.exe\0"',
+        "filename*3=a:b; " * 60 + "filename=a.exe:x",
+        'filename="a.exe ; size=3',
+        "filename=Bob's file.exe",
+    ],
+)
+def test_worst_name_of_a_file_counts(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; {setting}")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+def test_name_in_the_other_header_counts_too():
+    email = parse_message(
+        email_with(
+            'Content-Type: application/pdf; name="a.exe"',
+            'Content-Disposition: attachment; filename="a.pdf"',
+        )
+    )
+    assert email.attachments[0].filename == "a.pdf"
+    assert email.attachments[0].other_names == ["a.exe"]
+
+
+def test_file_name_without_the_word_attachment():
+    email = parse_message(email_with("Content-Disposition: filename=bill.exe"))
+    assert email.attachments[0].filename == "bill.exe"
+
+
+# ------------------------------------------------------------------ who sent it
+@pytest.mark.parametrize("padding", ["", " " * MAX_NORMAL + "(x)"], ids=["short", "long"])
+@pytest.mark.parametrize(
+    "sender",
+    [
+        "service@bank.example <evil@bad.example>",
+        "service@bank.example <>",
+        "<service@bank.example> <evil@bad.example>",
+        "service@bank.example =?utf-8?q?=3Cevil=40bad.example=3E?=",
+    ],
+)
+def test_unclear_sender_is_not_guessed(sender, padding):
+    email = parse_message(email_with(f"From: {sender}{padding}"))
+    assert email.from_addr != "service@bank.example"
+
+
+def test_unclear_sender_stays_unclear_after_many_headers():
+    filler = [f"X-{n}: " + "y" * 990 for n in range(70)]
+    email = parse_message(email_with(*filler, "From: service@bank.example <evil@bad.example>"))
+    assert email.from_addr is None
+
+
+def test_one_odd_receiver_does_not_drop_the_others():
+    people = ", ".join(f"p{n}@example.com" for n in range(100))
+    email = parse_message(email_with(f"To: {people}, Sales <sales@example.com> (x) y"))
+    assert len(email.to) == 101
+
+
+@pytest.mark.parametrize("header", ["From", "To", "Reply-To", "Return-Path"])
+def test_thousands_of_groups_do_not_crash(header):
+    parse_message(email_with(f"{header}: " + "a:" * 5000))
+
+
+# ------------------------------------------------------------------ both ways read the same
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("Subject", "Hello world"),
+        ("Subject", "=?utf-8?B?SGk=?= =?utf-8?B?IHlvdQ==?= plain =?iso-8859-1?q?caf=E9?="),
+        ("Subject", "=?utf-8?q?=C3?= =?utf-8?q?=A9?="),  # one letter split over two words
+        ("Subject", "=?utf-8?q?never_closed"),
+        ("From", "=?utf-8?q?Bob=2C_Ann?= <bob@x.example>"),
+        ("From", '"PayPal \\"x\\"" <a@b.example>'),
+        ("From", "=?utf-8?q?=3Ca=40bank=2Eexample=3E?= <bob@x.example>"),
+        ("From", "bob@x.example"),
+        ("Date", "Thu, 31 Dec 2026 00:00:00 +0000"),
+        ("Message-ID", "<a.b@c.example>"),
+    ],
+)
+def test_simple_way_gives_the_normal_text(name, value):
+    assert read_long(name, value) == str(default.header_fetch_parse(name, value))
+
+
+def test_damaged_packed_word_stays_as_it_is():
+    assert read_long("Subject", "=?utf-8?b?w?= Pay now") == "=?utf-8?b?w?= Pay now"
+
+
+def test_sender_without_an_address_keeps_its_text():
+    assert read_long("From", "=?utf-8?q?Caf=C3=A9?=") == "Café"

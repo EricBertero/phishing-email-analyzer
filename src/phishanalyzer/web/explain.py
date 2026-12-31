@@ -103,6 +103,10 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.hidden_program": (FILE, "There's a program hidden inside it."),
     "attachments.locked": (FILE, "It needs a password, so we couldn't look inside."),
     "attachments.unread": (FILE, "We couldn't check all of this file."),
+    "attachments.unclear_parts": (
+        "The email",
+        "It's put together in an odd way, so we may have missed a part of it.",
+    ),
     "attachments.html": (FILE, "It's a web page, often used to show a fake sign-in screen."),
     "attachments.archive_dangerous": (FILE, "There's a program hidden inside it."),
     "attachments.encrypted_archive": (FILE, "It's locked with a password, so it can't be checked."),
