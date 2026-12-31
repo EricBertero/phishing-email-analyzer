@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import re
 from email import message_from_bytes, policy
 from email.message import EmailMessage, Message
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
@@ -17,11 +18,28 @@ from phishanalyzer.parsing.received import origin_hop, parse_received
 from phishanalyzer.parsing.urls import add_hidden_urls, extract_urls, html_to_text, images_in_html
 from phishanalyzer.parsing.wrappers import unwrap
 
+# Mail servers and filters write these in plain text
+_FROM_SERVERS = re.compile(
+    r"received|received-spf|authentication-results|arc-.*|x-(?:spam|forefront|microsoft|ms)-.*",
+    re.I,
+)
+# control characters and unusual spaces, but not the ones that fold a long header
+_ODD = re.compile(r"[^\S \t\r\n]|[\x00-\x08\x0e-\x1f\x7f]")
+
+
+def _as_written(value: str) -> str:
+    """The text of a header a server wrote, without decoding anything in it."""
+    text = value.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
+    return _ODD.sub("?", text)
+
 
 def _header_items(msg: Message) -> list[tuple[str, str]]:
     items = []
     for name, value in msg.raw_items():
         try:
+            if _FROM_SERVERS.fullmatch(name):
+                items.append((name, " ".join(_as_written(value).split())))
+                continue
             text = str(msg.policy.header_fetch_parse(name, value))
         except Exception:  # malformed header: keep the raw text rather than dropping it
             text = str(value)

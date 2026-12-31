@@ -59,6 +59,8 @@ class ReceivedHop(BaseModel):
     from_helo: str | None = None  # name the sender announced (unverified)
     from_rdns: str | None = None  # reverse DNS of the connecting IP, as seen by the receiver
     from_ip: str | None = None
+    # the line names a sender but its address can't be read for sure
+    from_unclear: bool = False
     by_host: str | None = None
 
 

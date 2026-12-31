@@ -96,12 +96,12 @@ def _microsoft(email: Email) -> list[Finding]:
             )
         ]
     if is_spam:
-        sure = trusted and len({number >= 5 for number in numbers}) <= 1
+        sure = trusted and not allowed and len({number >= 5 for number in numbers}) <= 1
         return [
             Finding(
                 # A scammer could write "spam" into a phishing email to make it look harmless.
                 # So it only counts for the spam label when Microsoft wrote it
-                # and no number says otherwise.
+                # and nothing it wrote says otherwise.
                 signal="spam.exchange_scl" if sure else "reputation.exchange_spam",
                 points=20,
                 severity=Severity.MEDIUM,
@@ -129,6 +129,8 @@ def _microsoft(email: Email) -> list[Finding]:
     ]
 
 
+# the headers where a filter writes its answer
+_MARKS = {"x-spam-status", "x-spam-flag", "x-spam-score"}
 # Gmail and Outlook never write X-Spam headers, so in their mailboxes the sender did
 _NO_MARKS = (".google.com", ".outlook.com", ".office365.us")
 
@@ -179,8 +181,15 @@ class SpamHeaderAnalyzer:
 
     async def analyze(self, email: Email) -> list[Finding]:
         findings: list[Finding] = []
-        own = _marked(_own_headers(email))
-        if mark := own or _marked(email.headers):
+        written = [header for header in _own_headers(email) if header[0].lower() in _MARKS]
+        own = _marked(written)
+        # the own server's "no" beats what another server wrote before it
+        mark = own or _marked(email.headers)
+        if not mark and not written:
+            # Some servers add their mark at the bottom. Then a "no" from the sender stands above
+            # it, so read it from the bottom too.
+            mark = _marked(email.headers[::-1])
+        if mark:
             score, required = mark["score"], mark["required"]
             findings.append(
                 Finding(
