@@ -13,6 +13,7 @@ import struct
 import time
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from conftest import make_email, run, signals
@@ -30,6 +31,7 @@ from phishanalyzer.analyzers.attachments import AttachmentAnalyzer
 from phishanalyzer.models import FileContents
 from phishanalyzer.parsing import inside
 from phishanalyzer.parsing.inside import FileReader
+from phishanalyzer.parsing.pdf import TimedPdf
 from phishanalyzer.parsing.qr import QrReader
 
 LINK = "https://pages.other.example/login"
@@ -490,7 +492,7 @@ def test_pieces_inside_each_other_are_not_read_over_and_over():
     assert time.perf_counter() - began < 3
 
 
-def updated_pdf(update: bytes, space: bytes = b" ") -> bytes:
+def updated_pdf(update: bytes, space: bytes = b" ", twice: bool = False, big: int = 0) -> bytes:
     """A PDF with its pieces in a pack, where piece 4 was replaced by a later update."""
     pieces = [
         b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>",
@@ -503,16 +505,32 @@ def updated_pdf(update: bytes, space: bytes = b" ") -> bytes:
         places += b"%d %d " % (number, len(body))
         body += space + piece
 
+    if twice:
+        # piece 3 again, with something else in it
+        places += b"3 %d " % len(body)
+        body += b" << /S /Launch /F (cmd.exe) >>"
+
     def table(number: int, rows: list[tuple], facts: bytes) -> bytes:
         data = b"".join(struct.pack(">BIB", *row) for row in rows)
+        if big:
+            data = zlib.compress(data)
+            facts += b" /Filter /FlateDecode"
         head = b"%d 0 obj\n<< /Type /XRef /W [1 4 1] %s /Root 1 0 R /Length %d >>\nstream\n"
         return head % (number, facts, len(data)) + data + b"\nendstream\nendobj\n"
 
     out = b"%PDF-1.5\n"
-    pack = b"5 0 obj\n<< /Type /ObjStm /N 4 /First %d /Length %d >>\nstream\n"
-    out += pack % (len(places), len(places + body)) + places + body + b"\nendstream\nendobj\n"
+    pack = b"5 0 obj\n<< /Type /ObjStm /N %d /First %d /Length %d >>\nstream\n"
+    out += (
+        pack % (4 + twice, len(places), len(places + body))
+        + places
+        + body
+        + b"\nendstream\nendobj\n"
+    )
     first = len(out)
     rows = [(0, 0, 0), *[(2, 5, n) for n in range(4)], (1, 9, 0), (1, first, 0)]
+    if big:
+        # lots of empty lines after the real ones
+        rows += [(0, 0, 0)] * big
     out += table(6, rows, b"/Size 7") + b"startxref\n%d\n%%%%EOF\n" % first
     new = len(out)
     out += b"4 0 obj\n" + update + b"\nendobj\n"
@@ -526,6 +544,150 @@ def test_the_newest_version_of_an_updated_pdf_is_read():
     assert FileReader().read(updated_pdf(b"<< /S /Launch /F (cmd.exe) >>")).starts_program
     found = FileReader().read(updated_pdf(b"<< /S /URI /URI (https://new.example/) >>"))
     assert (found.links, found.unread) == (["https://new.example/"], False)
+
+
+def test_a_repaired_pdf_is_only_partly_checked():
+    data = updated_pdf(b"<< /S /Launch /F (cmd.exe) >>")
+    good = struct.pack(">BIB", 1, data.rindex(b"4 0 obj"), 0)
+    assert data.count(good) == 1
+    # the list points to the wrong place, so the library has to search
+    wrong = data.replace(good, struct.pack(">BIB", 1, 20, 0))
+    assert FileReader().read(wrong).unread
+    # the way to the newest list is damaged, so an older one gets used
+    end = data.rindex(b"startxref")
+    found = FileReader().read(data[:end] + b"xtartxref" + data[end + 9 :])
+    assert found.unread and not found.starts_program
+    # the list itself isn't there
+    assert FileReader().read(data[:end] + b"startxref\n3\n%%EOF\n").unread
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # the last line is missing or wrong, so the library uses the version before the update
+        (b"%%EOF\n", b""),
+        (b"%%EOF\n", b"%%EOX\n"),
+        # a comment in the number of a piece, so the library throws its place away
+        (b"4 0 obj", b"4%x\n0 obj"),
+        # the same name twice, where programs can pick another one
+        (b"/S /URI", b"/S /Launch /S /URI"),
+    ],
+)
+def test_a_pdf_that_can_be_read_in_two_ways_is_only_partly_checked(old, new):
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    start = data.rindex(old)
+    longer = data[:start] + new + data[start + len(old) :]
+    # the last list moved, so its place has to be corrected
+    table = longer.rindex(b"8 0 obj") if b"8 0 obj" in longer else longer.rindex(b"7 0 obj")
+    line = longer.rindex(b"startxref\n") + 10
+    end = longer.index(b"\n", line)
+    longer = longer[:line] + b"%d" % table + longer[end:]
+    assert FileReader().read(longer).unread
+
+
+def listed_pdf(
+    row: bytes = b"%010d 00000 n \n",
+    end: bytes = b"",
+    head: bytes = b"3 0 obj",
+    start: bytes = b"%PDF-1.4\n",
+) -> bytes:
+    """A PDF with the older kind of list, where piece 3 was replaced by a later update."""
+    out, places = start, []
+    for number, piece in enumerate(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>",
+            b"<< /Type /Pages /Kids [] /Count 0 >>",
+            b"<< /S /URI /URI (https://old.example/) >>",
+        ],
+        1,
+    ):
+        places.append(len(out))
+        out += b"%d 0 obj\n" % number + piece + b"\nendobj\n"
+    first = len(out)
+    out += b"xref\n0 4\n0000000000 65535 f \n"
+    out += b"".join(b"%010d 00000 n \n" % place for place in places)
+    out += b"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % first
+    new = len(out)
+    out += head + b"\n<< /S /URI /URI (https://new.example/) >>\nendobj\n"
+    last = len(out)
+    out += b"xref\n3 1\n" + row % new
+    out += b"trailer\n<< /Size 4 /Root 1 0 R /Prev %d >>\n" % first
+    return out + (end or b"startxref\n%d\n%%%%EOF\n") % last
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        # rows the library skips
+        {"row": b"%010d 00000  n\n"},
+        {"row": b"%010d 00000 N \n"},
+        # the last line is odd, so the library uses the older list
+        {"end": b"%%%%EOF startxref %d\n"},
+        {"end": b"startxref %d %%\n"},
+        # the update isn't mentioned at all
+        {"end": b"%% %d\n"},
+        {"end": b"%% %d\n", "head": b"000000000003 0 obj"},
+        {"end": b"%% %d\n", "head": b"3" + b" " * 300 + b"0 obj"},
+        # the places are counted from the second start by other programs
+        {"start": b"%PDF\n" + b"%" * 400 + b"\n%PDF-1.4\n"},
+    ],
+)
+def test_an_update_the_library_misses_is_noticed(odd):
+    good = FileReader().read(listed_pdf())
+    assert (good.links, good.unread) == (["https://new.example/"], False)
+    assert FileReader().read(listed_pdf(**odd)).unread
+
+
+@pytest.mark.parametrize("data", [listed_pdf(), updated_pdf(b"<< /X 1 >>"), pdf(link=LINK)])
+def test_a_pdf_that_was_edited_and_saved_again_is_normal(data):
+    # three times, like a form that goes around the office
+    for name in "abc":
+        writer = PdfWriter(io.BytesIO(data), incremental=True)
+        writer.add_metadata({"/Title": name, "/Subject": "All 5 0 objections and 7 0 objects"})
+        file = io.BytesIO()
+        writer.write(file)
+        assert len(file.getvalue()) > len(data)
+        data = file.getvalue()
+        assert not FileReader().read(data).unread
+
+
+def test_a_list_with_the_same_number_as_a_piece_does_not_hide_it():
+    data = updated_pdf(b"<< /S /Launch /F (cmd.exe) >>").replace(b"7 0 obj", b"4 0 obj")
+    assert FileReader().read(data).starts_program
+
+
+def test_a_list_that_is_too_big_is_only_partly_checked():
+    link = b"<< /S /URI /URI (https://new.example/) >>"
+    assert not TimedPdf(updated_pdf(link, big=1000), lambda: None).damaged
+    # the older list can't be unpacked, so the pieces in it look like they don't exist
+    assert TimedPdf(updated_pdf(link, big=520_000), lambda: None).damaged
+
+
+def test_nothing_from_a_damaged_pdf_gets_into_the_log(caplog):
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    with caplog.at_level(0):
+        assert FileReader().read(data[: data.rindex(b"%%EOF")]).unread
+    assert "startxref" not in caplog.text
+
+
+def test_two_pdfs_at_the_same_time_are_kept_apart():
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) >>")
+    files = [data, data[: data.rindex(b"%%EOF")]] * 20
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(lambda file: FileReader().read(file).unread, files))
+    assert found == [False, True] * 20
+
+
+def test_a_number_that_is_twice_in_a_pack_is_reported():
+    link = b"<< /S /URI /URI (https://new.example/) >>"
+    assert not FileReader().read(updated_pdf(link)).unread
+    assert FileReader().read(updated_pdf(link, twice=True)).unread
+
+
+def test_a_link_to_a_missing_piece_is_normal():
+    # many honest PDFs have one, and every reader treats it as empty
+    data = updated_pdf(b"<< /S /URI /URI (https://new.example/) /X 99 0 R >>")
+    assert not FileReader().read(data).unread
 
 
 def test_spaces_in_front_of_a_piece_are_fine():

@@ -73,7 +73,7 @@ Made by Eric on 2026-12-27.
 | 207 | Recognise adverts from a new mailbox | The app also says likely spam before it knows who usually writes, and when the same company writes again. Today only 2 of 40 are recognised then. | Detection | todo |
 | 208 | Learn the wording of phishing | A small word model that runs on the computer adds up to 25 points. It never causes a warning by itself or pushes an email to High or Critical, and it adds no warnings to normal test emails that nobody has read before. | Detection | done |
 | 209 | Find senders without a name | A sender whose name and address are only everyday words, like Parcel Service at parcel-redelivery.com, gets 15 points. No unread normal email gets flagged because of it. | Detection | done |
-| 210 | Damaged PDFs that hide a newer version | A PDF with a broken list of contents either has its newest version read or is marked as not fully checked. | Detection | todo |
+| 210 | Damaged PDFs that hide a newer version | A PDF with a broken list of contents either has its newest version read or is marked as not fully checked. QR codes on sharp scans of a whole page are read. | Detection | done |
 
 ## Phase 2: safe to use every day
 

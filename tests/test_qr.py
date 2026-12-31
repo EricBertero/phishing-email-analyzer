@@ -17,6 +17,7 @@ from PIL import Image
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DictionaryObject,
     NameObject,
     NumberObject,
@@ -26,6 +27,7 @@ from pypdf.generic import (
 from phishanalyzer.analyzers.urls import UrlAnalyzer
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.parsing import qr as qr_module
+from phishanalyzer.parsing.pdf import MAX_ODD_PICTURE, picture_limit
 from phishanalyzer.parsing.qr import QrReader, as_link
 from tests.benchmark.runner import qr_pdf, qr_png
 
@@ -189,23 +191,35 @@ def test_a_mask_or_a_list_of_colours_cannot_waste_time(hidden):
     assert time.perf_counter() - start < 3
 
 
-def test_a_code_on_a_normal_colour_scan_is_read():
-    # one page at 200 dots per inch, packed the way most scanners do it
-    page = Image.new("RGB", (1700, 2200), "white")
-    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("RGB"), (300, 300))
-    raw, row = page.tobytes(), 1700 * 3
-    rows = b"".join(b"\0" + raw[at : at + row] for at in range(0, len(raw), row))
+def scan(pixels: Image.Image, code: int, space=None, cut: int = 0, **more) -> bytes:
+    """A PDF with one scanned page, packed the way most scanners do it."""
+    colours = len(pixels.getbands())
+    raw, row = pixels.tobytes(), pixels.width * colours
+    lines = [raw[at : at + row] for at in range(0, len(raw), row)]
+    if code == 2:
+        # every line is saved as the difference with the one above it
+        above = [bytes(row), *lines]
+        lines = [
+            bytes((a - b) % 256 for a, b in zip(line, up, strict=True))
+            if line != up
+            else bytes(row)
+            for line, up in zip(lines, above, strict=False)
+        ]
     writer = PdfWriter()
-    paper = writer.add_blank_page(1700, 2200)
+    paper = writer.add_blank_page(100, 100)
     picture = StreamObject()
-    picture._data = zlib.compress(rows)
-    names = {"/Subtype": "/Image", "/ColorSpace": "/DeviceRGB", "/Filter": "/FlateDecode"}
-    numbers = {"/Width": 1700, "/Height": 2200, "/BitsPerComponent": 8}
+    packed = zlib.compress(b"".join(bytes([code]) + line for line in lines))
+    # the last 4 bytes are the check number
+    picture._data = packed[: len(packed) - cut] + bytes(cut)
+    normal = NameObject("/DeviceRGB" if colours == 3 else "/DeviceGray")
+    picture[NameObject("/ColorSpace")] = space or normal
+    names = {"/Subtype": "/Image", "/Filter": "/FlateDecode"}
+    numbers = {"/Width": pixels.width, "/Height": pixels.height, "/BitsPerComponent": 8}
     for key, value in names.items():
         picture[NameObject(key)] = NameObject(value)
     for key, value in numbers.items():
         picture[NameObject(key)] = NumberObject(value)
-    facts = {"/Predictor": 15, "/Colors": 3, "/Columns": 1700}
+    facts = {"/Predictor": 15, "/Colors": colours, "/Columns": pixels.width} | more
     picture[NameObject("/DecodeParms")] = DictionaryObject(
         {NameObject(key): NumberObject(value) for key, value in facts.items()}
     )
@@ -213,6 +227,64 @@ def test_a_code_on_a_normal_colour_scan_is_read():
     paper[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): pictures})
     file = io.BytesIO()
     writer.write(file)
+    return file.getvalue()
+
+
+@pytest.mark.parametrize(("mode", "code"), [("RGB", 0), ("RGB", 2), ("L", 0)])
+def test_a_code_on_a_very_sharp_scan_is_read(mode, code):
+    # a whole page at 300 dots per inch, 26 MB in colour
+    page = Image.new(mode, (2550, 3300), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert(mode), (300, 300))
     reader = QrReader()
-    reader.read(file.getvalue())
+    start = time.perf_counter()
+    reader.read(scan(page, code))
     assert reader.texts == [LINK]
+    assert time.perf_counter() - start < 3
+
+
+def test_other_ways_to_name_the_colours_of_a_scan():
+    page = Image.new("RGB", (600, 600), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("RGB"), (100, 100))
+    profile = StreamObject()
+    profile[NameObject("/N")] = NumberObject(3)
+    space = ArrayObject([NameObject("/ICCBased"), profile])
+    # one number for each point and a list that says which colour it is
+    indexed = page.convert("L").point(lambda grey: grey > 128 and 1)
+    table = ArrayObject(
+        [
+            NameObject("/Indexed"),
+            NameObject("/DeviceGray"),
+            NumberObject(1),
+            ByteStringObject(b"\0\xff"),
+        ]
+    )
+    for pixels, colours in ((page, space), (indexed, table)):
+        reader = QrReader()
+        reader.read(scan(pixels, 0, space=colours))
+        assert reader.texts == [LINK]
+
+
+def test_a_scan_with_a_wrong_check_number_is_read():
+    # PDF programs show it anyway
+    page = Image.new("L", (600, 600), "white")
+    page.paste(Image.open(io.BytesIO(qr_png(LINK))).convert("L"), (100, 100))
+    reader = QrReader()
+    reader.read(scan(page, 0, cut=4))
+    assert reader.texts == [LINK]
+
+
+def test_a_scan_with_wrong_facts_is_skipped():
+    reader = QrReader()
+    reader.read(scan(Image.new("L", (100, 100), "white"), 0, **{"/Columns": 90}))
+    reader.read(scan(Image.new("L", (100, 100), "white"), 9))
+    assert reader.skipped and not reader.texts
+
+
+def test_the_colours_of_a_mask_cannot_waste_time():
+    slow, mask, picture = StreamObject(), StreamObject(), StreamObject()
+    slow[NameObject("/DecodeParms")] = DictionaryObject()
+    colours = [NameObject("/Indexed"), NameObject("/DeviceRGB"), NumberObject(255), slow]
+    mask[NameObject("/ColorSpace")] = ArrayObject(colours)
+    assert picture_limit(picture) is None
+    picture[NameObject("/SMask")] = mask
+    assert picture_limit(picture) == MAX_ODD_PICTURE

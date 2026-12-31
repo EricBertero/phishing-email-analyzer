@@ -31,9 +31,6 @@ from phishanalyzer.parsing.pdf import TimedPdf
 
 log = logging.getLogger(__name__)
 
-# this library writes pieces of a damaged file into the log, and those are private
-logging.getLogger("pypdf").setLevel(logging.CRITICAL + 1)
-
 # limits so a file made to waste memory or time gets skipped
 MAX_BYTES = 20_000_000
 MAX_SECONDS = 4.0
@@ -166,6 +163,10 @@ class FileReader:
             elif isinstance(item, ArrayObject):
                 # going over the list directly keeps the pieces that aren't loaded yet
                 waiting.extend(list.__iter__(item))
+        # when the file had to be repaired, a newer version of something can be missing
+        if not reader.damaged:
+            reader.check_places()
+        found.unread |= reader.damaged
 
     def _pdf_piece(self, piece: DictionaryObject, found: FileContents) -> None:
         action = _value(piece, "/S")
