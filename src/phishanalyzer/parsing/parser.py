@@ -61,6 +61,10 @@ def _decode_text(part: EmailMessage) -> str:
     return text.encode("utf-8", errors="replace").decode("utf-8")
 
 
+# how often to split a message inside a message by hand
+MAX_SPLITS = 5
+
+
 def _split_by_body(body: str) -> EmailMessage | None:
     """Split a message whose header gives the wrong line between its parts."""
     # the first line that starts with "--" is most likely the one
@@ -83,7 +87,7 @@ def _lines_between_parts(raw: bytes) -> set[str]:
 
 
 def _leaves(
-    msg: EmailMessage, email: Email, lines: set[str], tries: int = 5
+    msg: EmailMessage, email: Email, lines: set[str], tries: int = MAX_SPLITS
 ) -> Iterator[EmailMessage]:
     """Every part of an email that isn't made of other parts."""
     for part in msg.walk():
@@ -91,8 +95,8 @@ def _leaves(
             # When the header can be read in two ways, and both lines are in the email, another
             # mail program can show other parts than we see
             ways = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
-            others = [way for way in ways if way != part.get_boundary()]
-            email.parts_unclear |= len(ways) > 10 or any(way.rstrip() in lines for way in others)
+            others = {way.rstrip() for way in ways} - {part.get_boundary()}
+            email.parts_unclear |= len(ways) > 10 or not others.isdisjoint(lines)
             continue
         # the text as it came in, because the library would decode it with any strange charset
         body = part._payload  # type: ignore[attr-defined]
@@ -102,6 +106,8 @@ def _leaves(
                 email.parts_unclear = True
             if tries and (split := _split_by_body(body)):
                 yield from _leaves(split, email, lines, tries - 1)
+                if tries < MAX_SPLITS:  # the text of the outer one already has this in it
+                    continue
         # the whole text gets checked too, because we could have split it at the wrong line
         yield part
 

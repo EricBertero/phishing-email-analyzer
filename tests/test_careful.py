@@ -209,6 +209,28 @@ def test_two_sets_of_parts_are_never_fine(boundary):
     assert email.parts_unclear
 
 
+def test_filler_does_not_push_out_the_other_boundary():
+    filler = "boundary*3=zz:b; " * 60
+    body = (
+        f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+        "--ab:\r\n\r\nHello\r\n--ab:--\r\n"
+    )
+    email = parse_message(
+        email_with(f"Content-Type: multipart/mixed; {filler}boundary=ab:", body=body)
+    )
+    assert email.parts_unclear
+
+
+def test_text_of_messages_inside_each_other_is_read_once():
+    inner = "https://bad.example/x\r\n" * 100
+    for n in range(6):
+        kind = "Content-Type: multipart/mixed; boundary=zz"
+        inner = f"--{n}\r\n{kind}\r\n\r\n{inner}\r\n--{n}--\r\n"
+    email = parse_message(email_with("Content-Type: multipart/mixed; boundary=zz", body=inner))
+    # once for the outer message, and once for the innermost one
+    assert email.text_body.count("bad.example") == 200
+
+
 def test_unsplit_message_with_accents_is_read():
     body = f"--ab\r\nContent-Type: text/html\r\n\r\ncafé {PAGE}\r\n--ab--\r\n"
     email = parse_message(email_with("Content-Type: multipart/mixed; boundary=zz", body=body))
@@ -228,6 +250,12 @@ def test_text_around_a_line_of_dashes_is_kept():
     email = parse_message(email_with("Content-Type: multipart/alternative", body=body))
     assert "https://bad.example/x" in [url.url for url in email.urls]
     assert "Customer service" in email.text_body
+
+
+def test_space_after_a_boundary_is_fine():
+    body = "--ab\r\n\r\nHello\r\n--ab--\r\n"
+    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab "', body=body))
+    assert not email.parts_unclear
 
 
 @pytest.mark.parametrize("body", ["", "\r\n", "--ab--\r\n", "--ab\r\n"])
@@ -318,6 +346,7 @@ def test_file_name_is_read(setting, name, padding):
         "filename=a.exe(x)y",
         "filename=a.exe=?utf-8?q?b?=",
         'filename="a.exe\0"',
+        "filename*3=a:b; " * 60 + "filename=a.exe:x",
         'filename="a.exe ; size=3',
         "filename=Bob's file.exe",
     ],

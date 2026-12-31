@@ -294,7 +294,7 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
                 start = setting.start(3)
                 readings[key].append(text[start : start + MAX_NORMAL].split(";")[0].strip(" \t'"))
         short = _SHORT.match(plain or "") if key in _KEEP_ALL else None
-        if short and len(readings[key]) < MAX_READINGS:
+        if short:  # without a limit, or a scammer could use it up before the real one
             # some programs stop at the first odd character, so "bill.exe:x" is "bill.exe" there
             readings[key].append(short[0])
         number = int(piece[2]) if piece[2] else None
