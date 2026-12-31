@@ -186,6 +186,7 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "The web address is made of everyday words, not a company name.",
     ),
+    "headers.nameless_sender": (SENDER, "Nothing says which company this really is."),
     "fraud.cancel_by_phone": (MESSAGE, "It's a charge you can only cancel by phoning them."),
     "fraud.qr_request": (QR, "It wants you to scan a code to pay or confirm something."),
     "fraud.account_ultimatum": (MESSAGE, "It threatens to close or delete something."),
