@@ -132,7 +132,9 @@ def scan_eml(
     for path, email, verdict in results:
         style = _LEVEL_STYLE[verdict.level]
         console.rule(f"[bold]{path.name}")
-        console.print(f"[dim]From:[/]    {email.from_display or ''} <{email.from_addr}>")
+        console.print(
+            f"[dim]From:[/]    {email.from_display or ''} <{email.from_addr or 'no clear address'}>"
+        )
         if email.forwarded:
             console.print(
                 f"[dim]Orig.:[/]   {email.forwarded.from_display or ''} "

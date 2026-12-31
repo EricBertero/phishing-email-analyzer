@@ -227,24 +227,33 @@ _PIECES = re.compile(r'"((?:[^"\\]|\\.)*)"|<([^<>]*)>|\\.|[^"<>()\\]+|.', re.S)
 # The start of an address in quotes it doesn't need
 _QUOTED = re.compile(r'^"([^\s<>@,;:\\"()\[\]]+)"@')
 # An "@" that belongs to an address, even one written with spaces. "Ann @ Shop" is fine.
-_LEFTOVER = re.compile(rf"@\s*[^\s@]*[.{_START}]")
+_LEFTOVER = re.compile(rf"@\s*(?:[^\s@]+\s*)?[.\u3002\uff0e\uff61{_START}]")
+# Very old mail has a list of servers in front of the address: <@a.example,@b.example:ann@c.example>
+_SERVERS = re.compile(r"^@[^\s@:,]+(?:\s*,\s*@[^\s@:,]+)*\s*:\s*")
+
+
+def _quoted(name: str) -> str:
+    # The name is unpacked last, because it can hide a comma or a "<"
+    name = " ".join(unpack(name).split()).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{name}"' if name else ""
 
 
 def _written(name: str, address: str) -> str:
-    # The name is unpacked last, because it can hide a comma or a "<"
-    name = " ".join(unpack(name).split()).replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{name}" <{address}>' if name else address
+    name = _quoted(name)
+    return f"{name} <{address}>" if name else address
 
 
 def _one_address(text: str) -> str:
     text, packed = _swap(text)
     name, address = _find_address(text, packed)
-    if not address:
+    written = _written(_swap_back(name, packed), address)
+    # The text is read once more later on, and that has to give the same address
+    if not address or first_address(written)[1] != address:
         # Nobody can tell who sent it. The whole line becomes the name, so the checks still see
         # it, and the quotes around a name make sure nothing in there is taken for the sender.
-        name = text
-    written = _written(_swap_back(name, packed), address)
-    return written if address or not written else f"{written[:-2]}<>"
+        whole = _quoted(_swap_back(text, packed))
+        return f"{whole} <>" if whole else ""
+    return written
 
 
 def _list_of_addresses(text: str) -> str:
@@ -301,7 +310,8 @@ def _find_address(text: str, packed: list[str]) -> tuple[str, str]:
             end = _note_end(text, place)
             notes.append(text[place + 1 : end - 1 if end else None])
             if not end:  # never closed, so what's behind it could be the real sender
-                bare.append(notes[-1])
+                if "@" in notes[-1]:
+                    return "", ""
                 break
             place = end
             outside.append(" ")
@@ -321,13 +331,9 @@ def _find_address(text: str, packed: list[str]) -> tuple[str, str]:
         bare.append('""' if quoted else piece[0])
 
     if in_brackets:
-        # Very old mail has a list of servers in front of the address: <@a.example:ann@b.example>
-        choices = {
-            re.sub(r"^@[^:]*:", "", _without_notes(inside).strip()).strip()
-            for inside in in_brackets
-        }
+        choices = {_SERVERS.sub("", _without_notes(inside).strip()) for inside in in_brackets}
         # People also write "ann@shop.example <ann@shop.example>"
-        choices |= {match[0] for match in _ADDRESS.finditer("".join(bare))}
+        choices |= {match[0].strip("'") for match in _ADDRESS.finditer("".join(bare))}
         rest = _ADDRESS.sub(" ", "".join(bare))
     else:
         choices = {"".join(outside).strip(" \t,;")}
