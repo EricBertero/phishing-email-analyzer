@@ -197,3 +197,8 @@ def test_an_allowed_sender_stays_allowed():
     assert with_number("SCL:5;SFV:SKN;CAT:NONE;", "-1") == []
     # the same with two reports, when both say it's allowed
     assert check("SCL:-1;SFV:SKN;", "SCL:-1;SFV:SKN;", bcl=8) == []
+
+
+def test_an_allowed_sender_never_gets_the_label():
+    # Microsoft said it's allowed, so a high number next to it may be the sender's
+    assert signals(with_number("SCL:-1;SFV:SKN;CAT:NONE;", "9")) == {"reputation.exchange_spam"}
