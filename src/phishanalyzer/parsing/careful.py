@@ -29,6 +29,7 @@ MAX_NORMAL_TOTAL = 60_000
 # These hold one address, and these a list of them
 _ONE_ADDRESS = {"from", "sender", "reply-to", "resent-from", "resent-sender"}
 _LISTS = {"to", "cc", "bcc", "resent-to", "resent-cc", "resent-bcc"}
+_ADDRESSES = _ONE_ADDRESS | _LISTS
 _KIND = "content-type"
 _USE = "content-disposition"
 _PACKING = "content-transfer-encoding"
@@ -137,6 +138,9 @@ class CarefulPolicy(EmailPolicy):
     def _read(self, name: str, value: str) -> Any:
         # The normal way misses file names, and doesn't see "text/html (a note)" as a web page
         if name.lower() in (_KIND, _USE, _PACKING):
+            return read_long(name, value)
+        # Python 3.12 shows only the first address of a sender that has two. Newer versions don't.
+        if name.lower() in _ADDRESSES:
             return read_long(name, value)
         if len(value) > MAX_NORMAL or self.notes.used >= MAX_NORMAL_TOTAL:
             return read_long(name, value)
