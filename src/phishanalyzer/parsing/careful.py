@@ -213,6 +213,15 @@ def _bytes_of(kind: str, packed: str) -> bytes | None:
 
 
 # ---------------------------------------------------------------------- addresses
+# Two characters that never belong in a header. They go around the number of a packed word.
+_START, _END = "\ue000", "\ue001"
+_NUMBER = re.compile(f"{_START}([0-9]+){_END}")
+# The start of an address in quotes it doesn't need
+_QUOTED = re.compile(r'^"([^\s<>@,;:\\"()\[\]]{1,64})"@')
+# What's between < and >. Very old mail has a list of servers in front: <@a.example:ann@b.example>
+_IN_BRACKETS = re.compile(r"<(?:\s*@[^<>:]*:)?([^<>]*)>")
+
+
 def _written(name: str, address: str) -> str:
     # The name is unpacked last, because it can hide a comma or a "<"
     name = " ".join(unpack(name).split()).replace("\\", "\\\\").replace('"', '\\"')
@@ -220,28 +229,78 @@ def _written(name: str, address: str) -> str:
 
 
 def _one_address(text: str) -> str:
-    name, address = first_address(text)
-    if _ADDRESS.fullmatch(address):
-        return _written(name, address)
-    # The library gives up on strange ones. With two different addresses in there, one of them is
-    # probably fake, so leave it unclear.
-    found = {match[0].lower() for match in _ADDRESS.finditer(text)}
-    in_brackets = {match[1].strip().lower() for match in re.finditer(r"<([^<>]*)>", text)}
-    if len(found) != 1 or in_brackets != found:
-        return unpack(text)
-    return _written(text[: text.index("<")].strip(' "'), found.pop())
+    text, packed = _swap(text)
+    name, address = _find_address(text, packed)
+    if address:
+        return _written(_swap_back(name, packed), address)
+    # Nobody can tell who sent it. Unpacking can make a fake address look real, so show nothing then
+    shown = unpack(_swap_back(text, packed))
+    return "" if "@" in first_address(shown)[1] else shown
 
 
 def _list_of_addresses(text: str) -> str:
+    text, packed = _swap(text)
     out = []
     # One strange address makes the library drop the whole list, so go through them one by one
     for part in _parts(text):
-        name, address = first_address(part)
-        if _ADDRESS.fullmatch(address):
-            out.append(_written(name, address))
+        name, address = _find_address(part, packed)
+        if address:
+            out.append(_written(_swap_back(name, packed), address))
         else:
-            out += _ADDRESS.findall(part)
-    return ", ".join(out) or unpack(text)
+            found = [_unpack_address(match, packed) for match in _ADDRESS.findall(part)]
+            out += [address for address in found if address]
+    if out:
+        return ", ".join(out)
+    shown = unpack(_swap_back(text, packed))
+    return "" if "@" in shown else shown
+
+
+def _swap(text: str) -> tuple[str, list[str]]:
+    """Put a number in place of each packed word, so nothing inside it looks like an address."""
+    packed: list[str] = []
+
+    def number(word: re.Match[str]) -> str:
+        # Not every mail program unpacks these, and the rest see a real address in there
+        if "<" in word[0] or ">" in word[0]:
+            return word[0]
+        packed.append(word[0])
+        return f"{_START}{len(packed) - 1}{_END}"
+
+    # the sender could write the two marks as well, so take those out first
+    return _PACKED.sub(number, text.replace(_START, "").replace(_END, "")), packed
+
+
+def _swap_back(text: str, packed: list[str]) -> str:
+    return _NUMBER.sub(lambda number: packed[int(number[1])], text)
+
+
+def _unpack_address(address: str, packed: list[str]) -> str:
+    """Some programs pack a domain like bücher.example. Empty when it's no address anymore."""
+    if _START in address:
+        address = unpack(_swap_back(address, packed))
+    return address if _ADDRESS.fullmatch(address) else ""
+
+
+def _find_address(text: str, packed: list[str]) -> tuple[str, str]:
+    """The name and address in a text from _swap. No address when it's unclear."""
+    name, address = first_address(text)
+    # "ann.lee"@shop.example is the same as ann.lee@shop.example
+    address = _QUOTED.sub(r"\1@", address)
+    if not _ADDRESS.fullmatch(address):
+        # The library gives up on strange ones. With two different addresses in there, one of them
+        # is probably fake, so leave it unclear.
+        found = {match[0].lower() for match in _ADDRESS.finditer(text)}
+        in_brackets = {match[1].strip().lower() for match in _IN_BRACKETS.finditer(text)}
+        if len(found) != 1:
+            return "", ""
+        if in_brackets == found:
+            name = text[: text.index("<")].strip(' "')
+        elif in_brackets or re.search(r"\w", _ADDRESS.sub("", text)):
+            return "", ""
+        else:  # only loose marks around it, like a comma
+            name = ""
+        address = found.pop()
+    return name, _unpack_address(address, packed)
 
 
 def _parts(text: str) -> Iterator[str]:
