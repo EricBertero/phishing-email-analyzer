@@ -6,12 +6,12 @@
   words and numbers.
 
 Only the "tune" emails are used, never the "fresh" ones. Made-up emails alone made the model
-suspicious of normal mail it had never seen, so it can also learn from a folder of real normal
-mail: the public SpamAssassin collection, which stays outside the repo. Words that are only in the
-real mail are left out, so nothing from it ends up in the model, only the numbers change.
+suspicious of normal mail it had never seen, so it also learns from real normal mail: the public
+SpamAssassin collection, which gets downloaded to a folder outside the repo. Words that are only
+in the real mail are left out, so nothing from it ends up in the model, only the numbers change.
 
-Run it from the repo root after changing the tune emails, with the "ham" folders unpacked:
-python -m tests.benchmark.train_wording /path/to/mail
+Run it from the repo root after changing the tune emails:
+python -m tests.benchmark.train_wording [folder]
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from pathlib import Path
 
 from phishanalyzer.analyzers.wording import features, words_of
 from phishanalyzer.parsing import parse_message
+from tests.benchmark.real_mail import FOLDER, LEARNED, real_mail
 from tests.benchmark.runner import build, load_cases
 
 MODEL = Path("src/phishanalyzer/data/wording.json")
@@ -35,9 +36,6 @@ MIN_EMAILS = 3
 ROUNDS = 60
 STEP = 0.5
 SHRINK = 0.005
-
-# how many real emails to learn from, the others are left for testing
-REAL_EMAILS = 1000
 
 Example = tuple[dict[str, float], bool]
 
@@ -51,16 +49,9 @@ def examples(cases: list[dict]) -> list[Example]:
     return found
 
 
-def real_mail(folder: Path) -> list[Path]:
-    """All the real emails in a mixed order that is always the same."""
-    files = sorted(f for f in folder.rglob("*") if f.is_file() and f.name != "cmds")
-    random.Random(1).shuffle(files)
-    return files
-
-
-def normal_examples(files: list[Path]) -> list[Example]:
+def normal_examples(emails: list[bytes]) -> list[Example]:
     """The start of each real email. They only teach the model what's normal."""
-    pieces = [p for f in files for v in words_of(parse_message(f.read_bytes())) for p in v[:2]]
+    pieces = [p for e in emails for v in words_of(parse_message(e)) for p in v[:2]]
     return [(features(piece), False) for piece in pieces]
 
 
@@ -102,9 +93,7 @@ def train(data: list[Example], extra: list[Example] | None = None) -> dict:
 
 
 def main(folder: Path) -> None:
-    extra = normal_examples(real_mail(folder)[:REAL_EMAILS])
-    if len(extra) < REAL_EMAILS:
-        sys.exit(f"Found too few emails in {folder}")
+    extra = normal_examples([data for _, data in real_mail(folder)[:LEARNED]])
     model = train(examples([c for c in load_cases() if c["set"] == "tune"]), extra)
     # one word per line, so a change is easy to read
     lines = ",\n".join(f"{json.dumps(w)}: {json.dumps(n)}" for w, n in model["words"].items())
@@ -114,4 +103,4 @@ def main(folder: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else FOLDER)
