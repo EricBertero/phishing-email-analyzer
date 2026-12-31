@@ -391,6 +391,60 @@ def test_unclear_sender_is_not_guessed(sender, padding):
     assert email.from_addr != "service@bank.example"
 
 
+@pytest.mark.parametrize("padding", ["", " " * MAX_NORMAL], ids=["short", "long"])
+@pytest.mark.parametrize(
+    "sender",
+    [
+        # unpacked, the first one has the real address inside a note
+        "=?utf-8?q?Bank_=3Cservice@bank.example=3E_=28?= <evil@bad.example>PAD(=?utf-8?q?=29?=)",
+        "=?utf-8?q?Bank_service@bank.example?=PAD<evil@bad.example>",
+        "=?utf-8?q?Bank service@bank.example?=PAD<evil@bad.example>",
+        # the marks we use ourselves
+        "\ue0000\ue001 =?utf-8?q?service@bank.example?=PAD<evil@bad.example>",
+        "Bank <@a.example,@b.example:evil@bad.example>PAD",
+        "evil@bad.example(PAD",
+        ",evil@bad.examplePAD",
+        '"evil"@bad.examplePAD',
+    ],
+)
+def test_real_address_is_found(sender, padding):
+    sender = sender.replace("PAD", padding or " ")
+    email = parse_message(email_with(f"From: {sender}", f"Reply-To: {sender}"))
+    assert (email.from_addr, email.reply_to) == ("evil@bad.example", "evil@bad.example")
+
+
+@pytest.mark.parametrize(
+    "sender",
+    [
+        "a@=?utf-8?q?bank.example=3E_=28?= <evil@bad.example>",
+        "a@=?utf-8?q?bank.example=2C?=",
+        "a@=?utf-8?q?b=40bank.example?=",
+        "=?utf-8?q?service@bank.example?=",
+        "=?utf-8?q?Bank_=3Cservice@bank.example=3E?=",
+        "=?utf-8?q?<evil@bad.example>?= <service@bank.example>",
+    ],
+)
+def test_packed_address_is_not_a_sender(sender):
+    assert parse_message(email_with(f"From: {sender}")).from_addr is None
+
+
+@pytest.mark.parametrize("name", ["", "Bob "])
+def test_packed_domain_is_read(name):
+    # Python's own library writes domains with accents this way
+    sender = f"{name}<a@=?utf-8?q?b=C3=BCcher?=.example>"
+    email = parse_message(
+        email_with(f"From: {sender}", f"Reply-To: {sender}", f"To: {sender}, c@d.example")
+    )
+    assert (email.from_addr, email.reply_to) == ("a@bücher.example", "a@bücher.example")
+    assert email.to == ["a@bücher.example", "c@d.example"]
+
+
+def test_packed_names_do_not_change_the_list():
+    line = "To: =?utf-8?q?a@b.example_=28?= <me@shop.example> (=?utf-8?q?=29?=)"
+    email = parse_message(email_with(line + ', "ann.lee"@shop.example'))
+    assert email.to == ["me@shop.example", "ann.lee@shop.example"]
+
+
 def test_name_in_a_note_is_shown():
     # an old way to write a sender that some mail still uses
     email = parse_message(email_with("From: ann@shop.example (Ann Lee)"))
