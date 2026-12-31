@@ -61,11 +61,8 @@ def _decode_text(part: EmailMessage) -> str:
     return text.encode("utf-8", errors="replace").decode("utf-8")
 
 
-def _split_by_body(part: EmailMessage) -> EmailMessage | None:
+def _split_by_body(body: str) -> EmailMessage | None:
     """Split a message whose header gives the wrong line between its parts."""
-    body = part.get_payload()
-    if not isinstance(body, str):
-        return None
     # the first line that starts with "--" is most likely the one
     lines = (line[0].rstrip()[2:] for line in re.finditer(r"^--[^\r\n]+", body, re.M))
     line = next((line for line in lines if 0 < len(line) <= 200), None)
@@ -78,19 +75,34 @@ def _split_by_body(part: EmailMessage) -> EmailMessage | None:
     return split if split.is_multipart() else None  # type: ignore[return-value]
 
 
-def _leaves(msg: EmailMessage, email: Email, tries: int = 5) -> Iterator[EmailMessage]:
+def _lines_between_parts(raw: bytes) -> set[str]:
+    """Every line in an email that could be the line between two parts, without the "--"."""
+    found = re.findall(rb"^--([^\r\n]+)", raw.replace(b"\r", b"\n"), re.M)
+    lines = {line.decode("utf-8", errors="replace").rstrip() for line in found}
+    return lines | {line.removesuffix("--") for line in lines}
+
+
+def _leaves(
+    msg: EmailMessage, email: Email, lines: set[str], tries: int = 5
+) -> Iterator[EmailMessage]:
     """Every part of an email that isn't made of other parts."""
     for part in msg.walk():
-        lines = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
         if part.is_multipart():
-            # with two different lines, another mail program can show other parts than we see
-            email.parts_unclear |= len(lines) > 1
+            # When the header can be read in two ways, and both lines are in the email, another
+            # mail program can show other parts than we see
+            ways = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
+            others = [way for way in ways if way != part.get_boundary()]
+            email.parts_unclear |= len(ways) > 10 or any(way.rstrip() in lines for way in others)
             continue
-        if part.get_content_maintype() == "multipart":
-            email.parts_unclear = True
-            if tries and (split := _split_by_body(part)):
-                yield from _leaves(split, email, tries - 1)
-                continue
+        # the text as it came in, because the library would decode it with any strange charset
+        body = part._payload  # type: ignore[attr-defined]
+        if part.get_content_maintype() == "multipart" and isinstance(body, str):
+            # an empty one has nothing we could miss
+            if re.sub(r"^--[^\r\n]*", "", body, flags=re.M).strip():
+                email.parts_unclear = True
+            if tries and (split := _split_by_body(body)):
+                yield from _leaves(split, email, lines, tries - 1)
+        # the whole text gets checked too, because we could have split it at the wrong line
         yield part
 
 
@@ -177,7 +189,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
 
     text_parts, html_parts = [], []
     pictures: list[bytes] = []  # images and PDFs that could hold a QR code
-    for part in _leaves(msg, email):
+    for part in _leaves(msg, email, _lines_between_parts(raw)):
         payload = part.get_payload(decode=True) or b""
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):

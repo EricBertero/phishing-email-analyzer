@@ -159,6 +159,7 @@ def test_odd_boundary_does_not_hide_the_message(gap):
     [
         "multipart/mixed; boundary*000000=ab",
         'multipart/"mixed"; boundary=ab',
+        "'multipart/mixed'; boundary=ab",
         "=?utf-8?q?multipart/mixed?=; boundary=ab",
         "multipart/mixed; boundary*0=a; boundary*1=b",
     ],
@@ -181,6 +182,7 @@ def test_odd_type_is_still_split(kind):
         ("; boundary='ab'", "'ab'"),
         ('; boundary="=?utf-8?q?x?="', "=?utf-8?q?x?="),
         ("; boundary=ab; boundary=zz", "zz"),
+        ("; boundary=zz; charset=punycode", "ab"),
     ],
 )
 def test_wrong_boundary_is_never_fine(boundary, line):
@@ -195,6 +197,54 @@ def test_wrong_boundary_is_never_fine(boundary, line):
     assert verdict.partial or email.html_body == PAGE
 
 
+@pytest.mark.parametrize("boundary", ["ab:", "ab/x", "ab=c", "ab?", "ab(x)", "ab@x", "ab[", "ab<"])
+def test_two_sets_of_parts_are_never_fine(boundary):
+    body = (
+        f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+        f"--{boundary}\r\n\r\nHello\r\n--{boundary}--\r\n"
+    )
+    email = parse_message(
+        email_with(f"Content-Type: multipart/mixed; boundary={boundary}", body=body)
+    )
+    assert email.parts_unclear
+
+
+def test_unsplit_message_with_accents_is_read():
+    body = f"--ab\r\nContent-Type: text/html\r\n\r\ncafé {PAGE}\r\n--ab--\r\n"
+    email = parse_message(email_with("Content-Type: multipart/mixed; boundary=zz", body=body))
+    assert "café" in email.html_body
+    assert email.parts_unclear
+
+
+def test_unsplit_message_with_a_slow_charset_is_quick():
+    kind = "Content-Type: multipart/mixed; charset=punycode; boundary=zz"
+    start = time.monotonic()
+    parse_message(email_with(kind, body="é" + "a" * 1_000_000 + "-" + "9a" * 500_000))
+    assert time.monotonic() - start < 5
+
+
+def test_text_around_a_line_of_dashes_is_kept():
+    body = "Pay now: https://bad.example/x\r\n\r\n----------\r\nCustomer service\r\n"
+    email = parse_message(email_with("Content-Type: multipart/alternative", body=body))
+    assert "https://bad.example/x" in [url.url for url in email.urls]
+    assert "Customer service" in email.text_body
+
+
+@pytest.mark.parametrize("body", ["", "\r\n", "--ab--\r\n", "--ab\r\n"])
+def test_empty_message_is_not_called_unclear(body):
+    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab"', body=body))
+    assert not email.parts_unclear
+
+
+def test_attached_headers_of_another_message_are_not_unclear():
+    body = (
+        "--ab\r\nContent-Type: message/rfc822\r\n\r\nSubject: Hi\r\n"
+        'Content-Type: multipart/mixed; boundary="other"\r\n\r\n--ab--\r\n'
+    )
+    email = parse_message(email_with('Content-Type: multipart/report; boundary="ab"', body=body))
+    assert not email.parts_unclear
+
+
 def test_two_boundaries_mark_the_result_as_not_fully_checked():
     body = "--ab\r\n\r\nHello\r\n--ab--\r\n--zz\r\n\r\nPay now\r\n--zz--\r\n"
     email = parse_message(
@@ -204,9 +254,12 @@ def test_two_boundaries_mark_the_result_as_not_fully_checked():
     assert asyncio.run(analyze_email(email, Settings())).partial
 
 
-def test_normal_email_with_parts_is_clear():
-    body = "--ab\r\n\r\nHello\r\n--ab--\r\n"
-    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab"', body=body))
+@pytest.mark.parametrize("line", ["ab", "----=_Part_1.2", "=_abc"])
+@pytest.mark.parametrize("quote", ["", '"'])
+def test_normal_email_with_parts_is_clear(line, quote):
+    body = f"--{line}\r\n\r\nHello\r\n--{line}--\r\n"
+    kind = f"Content-Type: multipart/mixed; boundary={quote}{line}{quote}"
+    email = parse_message(email_with(kind, body=body))
     assert not email.parts_unclear
 
 
@@ -259,6 +312,12 @@ def test_file_name_is_read(setting, name, padding):
         'filename*0="a.txt"; filename="a.exe"',
         "filename=\"a.txt\"; filename*=utf-8''a.exe",
         "filename=my bill.exe",
+        "filename=a.exe:x",
+        "filename=a.exe=x",
+        "filename=a.exe[1]",
+        "filename=a.exe(x)y",
+        "filename=a.exe=?utf-8?q?b?=",
+        'filename="a.exe\0"',
         'filename="a.exe ; size=3',
         "filename=Bob's file.exe",
     ],

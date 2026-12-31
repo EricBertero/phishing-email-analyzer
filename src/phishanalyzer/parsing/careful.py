@@ -40,7 +40,7 @@ _MARKS = re.compile(r'\\.|["(),]', re.S)
 _ADDRESS = re.compile(r"[^\s<>@,;:\"()\[\]]{1,64}@[^\s<>@,;:\"()=?]{1,255}")
 
 # "text/html", where spaces around the "/" are allowed, and "attachment" or "base64"
-_KIND_WORD = re.compile(r"""\s*"?([^\s;,/=\"()]+)"?\s*/\s*"?([^\s;,/=\"()]+)"?""")
+_KIND_WORD = re.compile(r"""\s*["']?([^\s;,/=\"'()]+)["']?\s*/\s*["']?([^\s;,/=\"'()]+)["']?""")
 _WORD = re.compile(r"\s*([^\s;,/=\"()]+)(?!\s*=)(?=[\s;,/\"()]|$)")
 # One setting: a name, "=", and a value with or without quotes. It also matches a word without a
 # value, so the search never has to go back. A name can hold the wide spaces that Japanese and
@@ -60,12 +60,14 @@ _SETTING = re.compile(
 )
 _IN_VALUE = re.compile(r"=\s*[^\s;=\"]+$")
 # A long value can be split in numbered pieces, and "*" at the end means it's packed with "%"
-_PIECE = re.compile(r"([^*]+)(?:\*0*(\d{1,5}))?(\*)?", re.S)
+_PIECE = re.compile(r"([^*]+)(?:\*0*(\d{1,9}))?(\*)?", re.S)
 # the number of a piece, if it's packed with "%", and its text
 _Piece = tuple[int | None, bool, str]
 # These can be read in more than one way. Mail programs don't agree on it, so keep every way
 _KEEP_ALL = {"filename", "name", "boundary"}
 MAX_READINGS = 50
+# the start of a value, up to the first character that isn't allowed without quotes
+_SHORT = re.compile(r"[^\s;,()<>@:\\\"/\[\]?=]+")
 # Python knows these, but no mail program uses them and the first two take forever on a long text
 _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "undefined"}
 
@@ -291,6 +293,10 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
             if key in _KEEP_ALL and len(readings[key]) < MAX_READINGS:
                 start = setting.start(3)
                 readings[key].append(text[start : start + MAX_NORMAL].split(";")[0].strip(" \t'"))
+        short = _SHORT.match(plain or "") if key in _KEEP_ALL else None
+        if short and len(readings[key]) < MAX_READINGS:
+            # some programs stop at the first odd character, so "bill.exe:x" is "bill.exe" there
+            readings[key].append(short[0])
         number = int(piece[2]) if piece[2] else None
         pieces.setdefault(key, []).append((number, is_packed, value))
     out = [kind]
@@ -301,7 +307,7 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         first_is_split = split and not split[0][0] and found[0][0] is not None
         ways = [split, whole[:1]] if first_is_split or not whole else [whole[:1], split]
         # nobody packs the line between the parts of an email
-        finish = str if name == "boundary" else unpack
+        finish = str if name == "boundary" else _clean
         value = finish(_put_together(ways[0]))
         if name in _KEEP_ALL:
             ways += [[piece] for piece in whole[1:MAX_READINGS]]
@@ -313,6 +319,11 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
     # each one once, in the same order
     result.readings = {name: list(dict.fromkeys(found)) for name, found in readings.items()}
     return result
+
+
+def _clean(value: str) -> str:
+    # an invisible zero character would hide the ending of a file name
+    return unpack(value).replace("\0", "")
 
 
 def _put_together(pieces: list[_Piece]) -> str:
