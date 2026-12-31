@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import re
+from collections.abc import Iterator
 from email import message_from_bytes
 from email.message import EmailMessage, Message
 from email.utils import parsedate_to_datetime
@@ -58,6 +59,48 @@ def _decode_text(part: EmailMessage) -> str:
         text = payload.decode("utf-8", errors="replace")
     # Some charsets give half characters that can't be saved and crash the checks later
     return text.encode("utf-8", errors="replace").decode("utf-8")
+
+
+def _split_by_body(part: EmailMessage) -> EmailMessage | None:
+    """Split a message whose header gives the wrong line between its parts."""
+    body = part.get_payload()
+    if not isinstance(body, str):
+        return None
+    # the first line that starts with "--" is most likely the one
+    lines = (line[0].rstrip()[2:] for line in re.finditer(r"^--[^\r\n]+", body, re.M))
+    line = next((line for line in lines if 0 < len(line) <= 200), None)
+    if line is None:
+        return None
+    body = re.sub(rf"^--{re.escape(line)}(--)?[ \t]*(?=\r?$)", r"--next-part\1", body, flags=re.M)
+    head = b"Content-Type: multipart/mixed; boundary=next-part\r\n\r\n"
+    raw = head + body.encode("ascii", errors="surrogateescape")
+    split = message_from_bytes(raw, policy=CarefulPolicy())
+    return split if split.is_multipart() else None  # type: ignore[return-value]
+
+
+def _leaves(msg: EmailMessage, email: Email, tries: int = 5) -> Iterator[EmailMessage]:
+    """Every part of an email that isn't made of other parts."""
+    for part in msg.walk():
+        lines = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
+        if part.is_multipart():
+            # with two different lines, another mail program can show other parts than we see
+            email.parts_unclear |= len(lines) > 1
+            continue
+        if part.get_content_maintype() == "multipart":
+            email.parts_unclear = True
+            if tries and (split := _split_by_body(part)):
+                yield from _leaves(split, email, tries - 1)
+                continue
+        yield part
+
+
+def _other_names(part: EmailMessage) -> list[str]:
+    """All the names a mail program could show for a file, except the one we use."""
+    names: list[str] = []
+    for header in ("Content-Disposition", "Content-Type"):
+        readings = getattr(part.get(header), "readings", {})
+        names += readings.get("filename", []) + readings.get("name", [])
+    return [name for name in dict.fromkeys(names) if name and name != part.get_filename()]
 
 
 def _is_attachment(part: EmailMessage, data: bytes) -> bool:
@@ -134,9 +177,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
 
     text_parts, html_parts = [], []
     pictures: list[bytes] = []  # images and PDFs that could hold a QR code
-    for part in msg.walk():
-        if part.is_multipart():
-            continue
+    for part in _leaves(msg, email):
         payload = part.get_payload(decode=True) or b""
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):
@@ -153,6 +194,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
                     size=len(payload),
                     sha256=hashlib.sha256(payload).hexdigest(),
                     data=payload,
+                    other_names=_other_names(part),
                 )
             )
         if named:

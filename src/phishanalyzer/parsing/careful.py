@@ -40,23 +40,32 @@ _MARKS = re.compile(r'\\.|["(),]', re.S)
 _ADDRESS = re.compile(r"[^\s<>@,;:\"()\[\]]{1,64}@[^\s<>@,;:\"()=?]{1,255}")
 
 # "text/html", where spaces around the "/" are allowed, and "attachment" or "base64"
-_KIND_WORD = re.compile(r"\s*([^\s;,/=\"()]+)\s*/\s*([^\s;,/=\"()]+)")
+_KIND_WORD = re.compile(r"""\s*"?([^\s;,/=\"()]+)"?\s*/\s*"?([^\s;,/=\"()]+)"?""")
 _WORD = re.compile(r"\s*([^\s;,/=\"()]+)(?!\s*=)(?=[\s;,/\"()]|$)")
 # One setting: a name, "=", and a value with or without quotes. It also matches a word without a
-# value, so the search never has to go back.
+# value, so the search never has to go back. A name can hold the wide spaces that Japanese and
+# French use, so only a normal space or a tab ends it.
 _SETTING = re.compile(
-    r"""([^\s;,="()]+)
-    (?:\s*=\s*(?:
+    r"""([^ \t;,="()]+)
+    (?:[ \t]*=[ \t]*(?:
         "((?:[^"\\]|\\.)*+)
-        |((?:=\?[^?\s]{1,75}\?[bq]\?[^?]*\?=|=(?=[^\s;,="()])|\([^\s;,="()]*\)|[^\s;,="()])++)
+        |((?:
+            =\?[^?\s]{1,75}\?[bq]\?[^?]*\?=
+            |=(?=[^ \t;,="()*])
+            |\([^ \t;,="()*]*\)
+            |[^ \t;,="()*]
+        )++)
     ))?""",
     re.I | re.S | re.X,
 )
 _IN_VALUE = re.compile(r"=\s*[^\s;=\"]+$")
 # A long value can be split in numbered pieces, and "*" at the end means it's packed with "%"
-_PIECE = re.compile(r"([^*]+)(?:\*(\d{1,5}))?(\*)?", re.S)
+_PIECE = re.compile(r"([^*]+)(?:\*0*(\d{1,5}))?(\*)?", re.S)
 # the number of a piece, if it's packed with "%", and its text
 _Piece = tuple[int | None, bool, str]
+# These can be read in more than one way. Mail programs don't agree on it, so keep every way
+_KEEP_ALL = {"filename", "name", "boundary"}
+MAX_READINGS = 50
 # Python knows these, but no mail program uses them and the first two take forever on a long text
 _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "undefined"}
 
@@ -134,6 +143,12 @@ class CarefulPolicy(EmailPolicy):
             return super().header_fetch_parse(name, value)
         except Exception:  # hundreds of open brackets are too much for the normal way
             return read_long(name, value)
+
+
+class Settings(str):
+    """A header like "text/html; charset=utf-8", and all the ways to read some of its values."""
+
+    readings: dict[str, list[str]]
 
 
 def read_long(name: str, value: str) -> str:
@@ -243,38 +258,65 @@ def _parts(text: str) -> Iterator[str]:
 
 
 # ---------------------------------------------------------------------- settings
-def _settings(text: str, first: re.Pattern[str]) -> str:
+def _settings(text: str, first: re.Pattern[str]) -> Settings:
     """Write a header like "text/html; charset=utf-8" down again in the cleanest way."""
-    text = _without_notes(text)
+    text = _without_notes(text).strip()
+    if packed := _PACKED.match(text):
+        text = unpack(packed[0]) + text[packed.end() :]
     word = first.match(text)
     kind = "/".join(word.groups()) if word else ""
     pieces: dict[str, list[_Piece]] = {}
+    readings: dict[str, list[str]] = {name: [] for name in _KEEP_ALL}
     for setting in _SETTING.finditer(text, word.end() if word else 0):
         name, quoted, plain = setting.groups()
         piece = _PIECE.fullmatch(name)
         if (quoted is None and plain is None) or not piece:
             continue
-        packed = bool(piece[3])
+        key = piece[1].lower()
+        is_packed = bool(piece[3])
         if quoted is not None:
             value = re.sub(r"\\(.)", r"\1", quoted, flags=re.S)
-        else:  # a "'" has a meaning of its own in a packed value
-            value = plain if packed else plain.strip("'")
+            if (
+                key in _KEEP_ALL
+                and text[setting.end(2) : setting.end(2) + 1] != '"'
+                and not readings[key]
+            ):
+                # the quote is never closed, so the name can also end at the next ";"
+                readings[key].append(value.split(";")[0].strip())
+        elif is_packed or key == "boundary":  # there a "'" has a meaning of its own
+            value = plain
+        else:
+            value = plain.strip("'")
+            # without quotes it can also go on until the next ";", like "my bill.exe"
+            if key in _KEEP_ALL and len(readings[key]) < MAX_READINGS:
+                start = setting.start(3)
+                readings[key].append(text[start : start + MAX_NORMAL].split(";")[0].strip(" \t'"))
         number = int(piece[2]) if piece[2] else None
-        pieces.setdefault(piece[1].lower(), []).append((number, packed, value))
+        pieces.setdefault(key, []).append((number, is_packed, value))
     out = [kind]
     for name, found in pieces.items():
-        value = _put_together(found)
+        # Usually the first one counts. A value in pieces needs the piece with number 0.
+        whole = [piece for piece in found if piece[0] is None]
+        split = sorted((p for p in found if p[0] is not None), key=lambda piece: piece[0] or 0)
+        first_is_split = split and not split[0][0] and found[0][0] is not None
+        ways = [split, whole[:1]] if first_is_split or not whole else [whole[:1], split]
+        # nobody packs the line between the parts of an email
+        finish = str if name == "boundary" else unpack
+        value = finish(_put_together(ways[0]))
+        if name in _KEEP_ALL:
+            ways += [[piece] for piece in whole[1:MAX_READINGS]]
+            readings[name] += [finish(_put_together(way)) for way in ways if way]
         # a "\" at the very end would confuse the library, and no file name ends with one
         value = value.rstrip("\\").replace("\\", "\\\\").replace('"', '\\"')
         out.append(f'{name}="{value}"')
-    return "; ".join(out)
+    result = Settings("; ".join(out))
+    # each one once, in the same order
+    result.readings = {name: list(dict.fromkeys(found)) for name, found in readings.items()}
+    return result
 
 
 def _put_together(pieces: list[_Piece]) -> str:
     """The value of one setting, which can be split in pieces."""
-    # one that isn't split counts more, and then the first one
-    whole = [piece for piece in pieces if piece[0] is None]
-    pieces = whole[:1] or sorted(pieces, key=lambda piece: piece[0] or 0)
     seen: set[int | None] = set()
     out: list[str] = []
     waiting, charset = bytearray(), "utf-8"
@@ -290,7 +332,7 @@ def _put_together(pieces: list[_Piece]) -> str:
         out += [_to_text(waiting, charset), value]
         waiting = bytearray()
     out.append(_to_text(waiting, charset))
-    return unpack("".join(out))
+    return "".join(out)
 
 
 def _without_notes(text: str) -> str:

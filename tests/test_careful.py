@@ -7,14 +7,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from email.policy import default
 
 import pytest
 
+from phishanalyzer.config import Settings
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.parsing.careful import MAX_NORMAL, read_long, safe_charset
+from phishanalyzer.pipeline import analyze_email
 
 PAGE = '<p>Pay now <a href="https://bad.example/x">here</a></p>'
 
@@ -151,6 +154,62 @@ def test_odd_boundary_does_not_hide_the_message(gap):
     assert [url.url for url in email.urls] == ["https://bad.example/x"]
 
 
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "multipart/mixed; boundary*000000=ab",
+        'multipart/"mixed"; boundary=ab',
+        "=?utf-8?q?multipart/mixed?=; boundary=ab",
+        "multipart/mixed; boundary*0=a; boundary*1=b",
+    ],
+)
+def test_odd_type_is_still_split(kind):
+    body = f"--ab\r\nContent-Type: text/html\r\n\r\n{PAGE}\r\n--ab--\r\n"
+    email = parse_message(email_with(f"Content-Type: {kind}", body=body))
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+    assert not email.parts_unclear
+
+
+@pytest.mark.parametrize(
+    ("boundary", "line"),
+    [
+        ("; boundary=zz", "ab"),
+        ("", "ab"),
+        ("; boundary=ab/x", "ab"),
+        ("; boundary=ab==", "ab=="),
+        ('; boundary="<ab>"', "<ab>"),
+        ("; boundary='ab'", "'ab'"),
+        ('; boundary="=?utf-8?q?x?="', "=?utf-8?q?x?="),
+        ("; boundary=ab; boundary=zz", "zz"),
+    ],
+)
+def test_wrong_boundary_is_never_fine(boundary, line):
+    packed = base64.b64encode(PAGE.encode()).decode()
+    body = (
+        f"--{line}\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        f"{packed}\r\n--{line}--\r\n"
+    )
+    email = parse_message(email_with(f"Content-Type: multipart/mixed{boundary}", body=body))
+    assert [url.url for url in email.urls] == ["https://bad.example/x"]
+    verdict = asyncio.run(analyze_email(email, Settings()))
+    assert verdict.partial or email.html_body == PAGE
+
+
+def test_two_boundaries_mark_the_result_as_not_fully_checked():
+    body = "--ab\r\n\r\nHello\r\n--ab--\r\n--zz\r\n\r\nPay now\r\n--zz--\r\n"
+    email = parse_message(
+        email_with("Content-Type: multipart/mixed; boundary=ab; boundary=zz", body=body)
+    )
+    assert email.parts_unclear
+    assert asyncio.run(analyze_email(email, Settings())).partial
+
+
+def test_normal_email_with_parts_is_clear():
+    body = "--ab\r\n\r\nHello\r\n--ab--\r\n"
+    email = parse_message(email_with('Content-Type: multipart/mixed; boundary="ab"', body=body))
+    assert not email.parts_unclear
+
+
 # ------------------------------------------------------------------ names of files
 @pytest.mark.parametrize(
     ("setting", "name"),
@@ -175,6 +234,11 @@ def test_odd_boundary_does_not_hide_the_message(gap):
         ("size=3 filename=a.exe", "a.exe"),
         ("filename*=utf-8''r%C3%A9.exe", "ré.exe"),
         ("filename*=hex''a%20b.exe", "a b.exe"),
+        ('filename*000000="a.exe"', "a.exe"),
+        ('filename*0="a"; filename*000001=".exe"', "a.exe"),
+        ("filename=a.exe*0", "a.exe"),
+        ("filename=請求書\u3000明細.exe", "請求書\u3000明細.exe"),
+        ("filename=Facture\u00a0mars.exe", "Facture\u00a0mars.exe"),
         ('filename*1=".exe"; filename*0="bill"', "bill.exe"),
         ("filename*0*=utf-8''r%C3; filename*1*=%A9.exe", "ré.exe"),
         ('filename="a.exe"; filename*1=".txt"', "a.exe"),
@@ -185,6 +249,35 @@ def test_odd_boundary_does_not_hide_the_message(gap):
 def test_file_name_is_read(setting, name, padding):
     email = parse_message(email_with(f"Content-Disposition: attachment; {padding}{setting}"))
     assert email.attachments[0].filename == name
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        'filename="a.txt"; filename="a.exe"',
+        'filename="a.txt"; filename*0="a.exe"',
+        'filename*0="a.txt"; filename="a.exe"',
+        "filename=\"a.txt\"; filename*=utf-8''a.exe",
+        "filename=my bill.exe",
+        'filename="a.exe ; size=3',
+        "filename=Bob's file.exe",
+    ],
+)
+def test_worst_name_of_a_file_counts(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; {setting}")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+def test_name_in_the_other_header_counts_too():
+    email = parse_message(
+        email_with(
+            'Content-Type: application/pdf; name="a.exe"',
+            'Content-Disposition: attachment; filename="a.pdf"',
+        )
+    )
+    assert email.attachments[0].filename == "a.pdf"
+    assert email.attachments[0].other_names == ["a.exe"]
 
 
 def test_file_name_without_the_word_attachment():
