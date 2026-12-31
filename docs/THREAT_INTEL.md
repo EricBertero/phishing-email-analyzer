@@ -61,6 +61,13 @@ Microsoft's servers received the email and there's a single answer in it that no
 headers contradicts. Otherwise it still adds its points, and of several numbers the highest counts.
 Phishing always counts, because faking that only hurts the sender.
 
+- Microsoft [renames](https://learn.microsoft.com/en-us/answers/questions/5107611/eop-headers) a
+  report that was already in the email, by adding `-Untrusted` to its name. The source is a tested
+  answer on its forum, not its documentation. The app ignores the renamed ones.
+- The same rule goes for the `X-Spam` headers of other filters. They only count for the spam label
+  if the mailbox's own server wrote them, and never in Gmail or Outlook, which don't use them.
+  Some servers write them below the sender's lines. Those can't be told from fakes, so they add
+  points but no label.
 - It rarely helps in a Gmail mailbox, because Gmail doesn't write its own answer into the email.
 - Microsoft moves most of what it catches to Junk or its own quarantine, and the app reads the
   inbox. So this mostly helps with uploaded emails and companies with looser settings.
