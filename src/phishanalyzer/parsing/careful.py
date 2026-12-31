@@ -38,7 +38,13 @@ _PACKING = "content-transfer-encoding"
 _PACKED = re.compile(r"=\?([^?\s]{1,75})\?([bq])\?([^?]*)\?=", re.I)
 # What matters when looking for notes in round brackets and for the end of an address
 _MARKS = re.compile(r'\\.|["(),]', re.S)
-_ADDRESS = re.compile(r"[^\s<>@,;:\"()\[\]]{1,64}@[^\s<>@,;:\"()=?]{1,255}")
+_NOTE_MARKS = re.compile(r"\\.|[()]", re.S)
+# It only starts where a word starts, or a long text without "@" would take minutes
+_ADDRESS = re.compile(r"(?<![^\s<>@,;:\"()\[\]])[^\s<>@,;:\"()\[\]]+@[^\s<>@,;:\"()=?]{1,255}")
+# The name in front of the "@" can be in quotes, like "ann lee"@shop.example
+_WHOLE_ADDRESS = re.compile(
+    r"(?:[^\s<>@,;:\"()\[\]]+|\"(?:[^\"\\<>\r\n]|\\[^\r\n])+\")@[^\s<>@,;:\"()=?]{1,255}"
+)
 
 # "text/html", where spaces around the "/" are allowed, and "attachment" or "base64"
 _KIND_WORD = re.compile(r"""\s*["']?([^\s;,/=\"'()]+)["']?\s*/\s*["']?([^\s;,/=\"'()]+)["']?""")
@@ -216,10 +222,12 @@ def _bytes_of(kind: str, packed: str) -> bytes | None:
 # Two characters that never belong in a header. They go around the number of a packed word.
 _START, _END = "\ue000", "\ue001"
 _NUMBER = re.compile(f"{_START}([0-9]+){_END}")
+# The next piece of a sender: something in quotes, something between < and >, one mark or words
+_PIECES = re.compile(r'"((?:[^"\\]|\\.)*)"|<([^<>]*)>|\\.|[^"<>()\\]+|.', re.S)
 # The start of an address in quotes it doesn't need
-_QUOTED = re.compile(r'^"([^\s<>@,;:\\"()\[\]]{1,64})"@')
-# What's between < and >. Very old mail has a list of servers in front: <@a.example:ann@b.example>
-_IN_BRACKETS = re.compile(r"<(?:\s*@[^<>:]*:)?([^<>]*)>")
+_QUOTED = re.compile(r'^"([^\s<>@,;:\\"()\[\]]+)"@')
+# An "@" that belongs to an address, even one written with spaces. "Ann @ Shop" is fine.
+_LEFTOVER = re.compile(rf"@\s*[^\s@]*[.{_START}]")
 
 
 def _written(name: str, address: str) -> str:
@@ -231,17 +239,18 @@ def _written(name: str, address: str) -> str:
 def _one_address(text: str) -> str:
     text, packed = _swap(text)
     name, address = _find_address(text, packed)
-    if address:
-        return _written(_swap_back(name, packed), address)
-    # Nobody can tell who sent it. Unpacking can make a fake address look real, so show nothing then
-    shown = unpack(_swap_back(text, packed))
-    return "" if "@" in first_address(shown)[1] else shown
+    if not address:
+        # Nobody can tell who sent it. The whole line becomes the name, so the checks still see
+        # it, and the quotes around a name make sure nothing in there is taken for the sender.
+        name = text
+    written = _written(_swap_back(name, packed), address)
+    return written if address or not written else f"{written[:-2]}<>"
 
 
 def _list_of_addresses(text: str) -> str:
     text, packed = _swap(text)
     out = []
-    # One strange address makes the library drop the whole list, so go through them one by one
+    # One strange address must not hide the others, so go through them one by one
     for part in _parts(text):
         name, address = _find_address(part, packed)
         if address:
@@ -278,29 +287,73 @@ def _unpack_address(address: str, packed: list[str]) -> str:
     """Some programs pack a domain like bücher.example. Empty when it's no address anymore."""
     if _START in address:
         address = unpack(_swap_back(address, packed))
-    return address if _ADDRESS.fullmatch(address) else ""
+    return address if _WHOLE_ADDRESS.fullmatch(address) else ""
 
 
 def _find_address(text: str, packed: list[str]) -> tuple[str, str]:
     """The name and address in a text from _swap. No address when it's unclear."""
-    name, address = first_address(text)
+    # "outside" is everything that isn't in brackets, and "bare" is that without what's in quotes
+    name, outside, bare = [], [], []
+    notes, in_brackets = [], []
+    place = 0
+    while place < len(text):
+        if text[place] == "(":
+            end = _note_end(text, place)
+            notes.append(text[place + 1 : end - 1 if end else None])
+            if not end:  # never closed, so what's behind it could be the real sender
+                bare.append(notes[-1])
+                break
+            place = end
+            outside.append(" ")
+            bare.append(" ")
+            continue
+        piece = _PIECES.match(text, place)
+        assert piece  # it always takes at least one character
+        place = piece.end()
+        if piece[2] is not None:
+            in_brackets.append(piece[2])
+            name.append(" ")
+            bare.append(" ")
+            continue
+        quoted = piece[1] is not None
+        name.append(re.sub(r"\\(.)", r"\1", piece[1], flags=re.S) if quoted else piece[0])
+        outside.append(piece[0])
+        bare.append('""' if quoted else piece[0])
+
+    if in_brackets:
+        # Very old mail has a list of servers in front of the address: <@a.example:ann@b.example>
+        choices = {
+            re.sub(r"^@[^:]*:", "", _without_notes(inside).strip()).strip()
+            for inside in in_brackets
+        }
+        # People also write "ann@shop.example <ann@shop.example>"
+        choices |= {match[0] for match in _ADDRESS.finditer("".join(bare))}
+        rest = _ADDRESS.sub(" ", "".join(bare))
+    else:
+        choices = {"".join(outside).strip(" \t,;")}
+        rest = ""
+    # With two different addresses one of them is probably fake, so leave it unclear
+    if len({choice.lower() for choice in choices}) != 1 or _LEFTOVER.search(rest):
+        return "", ""
     # "ann.lee"@shop.example is the same as ann.lee@shop.example
-    address = _QUOTED.sub(r"\1@", address)
-    if not _ADDRESS.fullmatch(address):
-        # The library gives up on strange ones. With two different addresses in there, one of them
-        # is probably fake, so leave it unclear.
-        found = {match[0].lower() for match in _ADDRESS.finditer(text)}
-        in_brackets = {match[1].strip().lower() for match in _IN_BRACKETS.finditer(text)}
-        if len(found) != 1:
-            return "", ""
-        if in_brackets == found:
-            name = text[: text.index("<")].strip(' "')
-        elif in_brackets or re.search(r"\w", _ADDRESS.sub("", text)):
-            return "", ""
-        else:  # only loose marks around it, like a comma
-            name = ""
-        address = found.pop()
-    return name, _unpack_address(address, packed)
+    address = _QUOTED.sub(r"\1@", choices.pop())
+    if not _WHOLE_ADDRESS.fullmatch(address):
+        return "", ""
+    note = " ".join(notes)
+    shown = "".join(name).strip(" \t,;") if in_brackets else ""
+    if shown and note.strip():
+        note = f" ({note})"
+    return shown + note, _unpack_address(address, packed)
+
+
+def _note_end(text: str, place: int) -> int | None:
+    """Where the note that starts here ends. Notes can have other notes inside."""
+    depth = 0
+    for mark in _NOTE_MARKS.finditer(text, place):
+        depth += {"(": 1, ")": -1}.get(mark[0], 0)
+        if not depth:
+            return mark.end()
+    return None
 
 
 def _parts(text: str) -> Iterator[str]:

@@ -405,6 +405,9 @@ def test_unclear_sender_is_not_guessed(sender, padding):
         "evil@bad.example(PAD",
         ",evil@bad.examplePAD",
         '"evil"@bad.examplePAD',
+        "evil@bad.example <Evil@bad.example>PAD",
+        "(Bank <service@bank.example>) evil@bad.examplePAD",
+        '"Bank <service@bank.example>" <evil@bad.example>PAD',
     ],
 )
 def test_real_address_is_found(sender, padding):
@@ -426,6 +429,49 @@ def test_real_address_is_found(sender, padding):
 )
 def test_packed_address_is_not_a_sender(sender):
     assert parse_message(email_with(f"From: {sender}")).from_addr is None
+
+
+NOTE = "=?utf-8?q?Bank_<service=40bank.example>_=28?= <evil@bad.example> (=?utf-8?q?=29?=)"
+
+
+@pytest.mark.parametrize("padding", ["", " " * MAX_NORMAL], ids=["short", "long"])
+@pytest.mark.parametrize(
+    "sender",
+    [
+        # a strange space at the end once made the second look at the line see something else
+        NOTE + " =?utf-8?q?=C2=A0?=",
+        NOTE + "\x0c",
+        NOTE + "\u00a0",
+        "a:" * 985 + "=?utf-8?q?Bank_=3Cservice@bank.example=3E?=",
+        "=?utf-8?q?Bank_<service@bank.example>?= <evil@bad.example>",
+        '"evil"@bad.example <service@bank.example>',
+        "evil @ bad.example <service@bank.example>",
+        "evil@=?utf-8?q?bad.example?= <service@bank.example>",
+        "(evil@bad.example <service@bank.example>",
+        "evil@bad.example, <service@bank.example>",
+        "<evil@bad.example> <service@bank.example>",
+    ],
+)
+def test_unclear_sender_has_no_address(sender, padding):
+    email = parse_message(email_with(f"From: {sender}{padding}", f"Reply-To: {sender}{padding}"))
+    assert (email.from_addr, email.reply_to) == (None, None)
+    # the checks still get to see the name
+    assert email.from_display
+
+
+def test_unclear_sender_with_a_brand_is_still_checked():
+    raw = email_with("From: =?utf-8?q?PayPal_<service@paypal.com>?= <evil@bad.example>")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    signals = {finding.signal for finding in verdict.findings}
+    assert {"headers.unclear_sender", "headers.brand_impersonation"} <= signals
+
+
+@pytest.mark.parametrize("start", ["x" * 65, "reply+" + "a" * 300, '"ann lee"', '"a, b"'])
+def test_unusual_start_of_an_address_is_kept(start):
+    address = f"{start}@shop.example"
+    email = parse_message(email_with(f"From: Ann <{address}>", f"To: {address}, b@d.example"))
+    assert (email.from_addr, email.from_display) == (address, "Ann")
+    assert email.to == [address, "b@d.example"]
 
 
 @pytest.mark.parametrize("name", ["", "Bob "])
@@ -498,4 +544,5 @@ def test_damaged_packed_word_stays_as_it_is():
 
 
 def test_sender_without_an_address_keeps_its_text():
-    assert read_long("From", "=?utf-8?q?Caf=C3=A9?=") == "Café"
+    email = parse_message(email_with("From: =?utf-8?q?Caf=C3=A9_Rosa?="))
+    assert (email.from_addr, email.from_display) == (None, "Café Rosa")
