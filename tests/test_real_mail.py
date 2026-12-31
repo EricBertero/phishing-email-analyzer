@@ -8,6 +8,8 @@
 import hashlib
 import io
 import tarfile
+import traceback
+from pathlib import Path
 
 import httpx
 import pytest
@@ -78,10 +80,33 @@ def test_a_changed_file_on_the_disk_is_noticed(site, tmp_path):
 def test_the_emails_are_scored_like_the_app_does():
     email = make_email(text="Lunch at noon?", subject="Lunch")
     raw = f"From: {email.from_addr}\nSubject: Lunch\n\nLunch at noon?\n".encode()
-    (verdict,) = real_mail.score([raw])
+    (verdict,) = real_mail.score([("mail/1", raw)])
     assert verdict.level == Level.CLEAN
     # the sender counts as new
     assert "history.first_time_sender" in {f.signal for f in verdict.findings}
+
+
+def test_a_problem_shows_the_file_name_and_nothing_from_the_email(monkeypatch, caplog):
+    def broken(*_):
+        raise RuntimeError("SECRETWORD")
+
+    raw = b"From: a@example.com\nMessage-ID: <SECRETWORD@example.com>\n\nSECRETWORD"
+    # a check that fails gets logged
+    with monkeypatch.context() as patch:
+        patch.setattr("phishanalyzer.analyzers.urls.UrlAnalyzer.analyze", broken)
+        real_mail.score([("mail/1", raw)])
+    assert "mail/1" in caplog.text and "<SECRETWORD" not in caplog.text
+    # and an email that can't be read at all stops the command
+    monkeypatch.setattr(real_mail, "parse_message", broken)
+    with pytest.raises(ValueError, match="mail/1") as error:
+        real_mail.score([("mail/1", raw)])
+    assert "SECRETWORD" not in "".join(traceback.format_exception(error.value))
+
+
+def test_the_emails_are_never_saved_inside_the_repo(site):
+    with pytest.raises(ValueError, match="outside the repo"):
+        real_mail.real_mail(Path(real_mail.__file__).parent / "mail")
+    assert not site
 
 
 def test_the_summary_counts_and_shows_nothing_from_the_emails(monkeypatch):

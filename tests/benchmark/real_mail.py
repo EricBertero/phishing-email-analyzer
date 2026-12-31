@@ -28,7 +28,7 @@ import httpx
 
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.config import Secrets, Settings
-from phishanalyzer.models import Verdict
+from phishanalyzer.models import Email, Verdict
 from phishanalyzer.parsing import parse_message
 from phishanalyzer.pipeline import analyze_email
 from tests.benchmark.runner import FLAG_LEVEL, busy_mailbox
@@ -45,12 +45,16 @@ FILES = {
 MAX_BYTES = 20_000_000
 # where the downloads are kept
 FOLDER = Path.home() / ".cache" / "phishanalyzer-benchmark"
+# and where they must never be
+REPO = Path(__file__).resolve().parents[2]
 # the word model learns from this many of them, see train_wording.py
 LEARNED = 1000
 
 
 def download(folder: Path) -> None:
     """Get the files that aren't in the folder yet, and stop when one isn't the expected file."""
+    if folder.resolve().is_relative_to(REPO):
+        raise ValueError("choose a folder outside the repo, these are real people's emails")
     folder.mkdir(parents=True, exist_ok=True)
     for name, fingerprint in FILES.items():
         file = folder / f"{name}.tar.bz2"
@@ -90,12 +94,22 @@ def real_mail(folder: Path) -> list[tuple[str, bytes]]:
     return emails
 
 
-def score(emails: list[bytes]) -> list[Verdict]:
+def _parse(name: str, data: bytes) -> Email:
+    try:
+        email = parse_message(data)
+    except Exception as exc:  # the error itself could show a piece of the email
+        raise ValueError(f"could not read {name}: {type(exc).__name__}") from None
+    # a check that fails writes this into the log
+    email.message_id = name
+    return email
+
+
+def score(emails: list[tuple[str, bytes]]) -> list[Verdict]:
     """Score a few emails offline, like the app does in a mailbox where every sender is new."""
     settings = Settings(secrets=Secrets(_env_file=None))
     analyzers = build_analyzers(settings, None, busy_mailbox(), "gmail")
     return [
-        asyncio.run(analyze_email(parse_message(email), settings, analyzers)) for email in emails
+        asyncio.run(analyze_email(_parse(name, data), settings, analyzers)) for name, data in emails
     ]
 
 
@@ -120,7 +134,7 @@ def summary(names: list[str], verdicts: list[Verdict]) -> str:
 def main(folder: Path) -> None:
     emails = real_mail(folder)
     print(f"Scoring {len(emails)} real normal emails, this takes about a minute")
-    groups = [[data for _, data in emails[at : at + 100]] for at in range(0, len(emails), 100)]
+    groups = [emails[at : at + 100] for at in range(0, len(emails), 100)]
     # use all the processors
     with ProcessPoolExecutor() as pool:
         verdicts = [verdict for group in pool.map(score, groups) for verdict in group]
