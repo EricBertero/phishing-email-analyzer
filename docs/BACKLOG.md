@@ -115,6 +115,7 @@ Made by Eric on 2026-12-27.
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
 | 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. The count is saved, so a restart goes on counting too. | Engineering | done |
 | 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts, using the fonts on the computer. A character no font has shows as a question mark, with a note that the HTML report has it. | Engineering | done |
+| 512 | Odd headers can't stop the scan | An email with very long or oddly written headers is read about as fast as any other, and nothing in it is left out of the checks. | Engineering | done |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails, reports and scan requests, and the uploaded files. The upload page explains Outlook too. | Engineering | done |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |

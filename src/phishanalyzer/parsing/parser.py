@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import re
-from email import message_from_bytes, policy
+from email import message_from_bytes
 from email.message import EmailMessage, Message
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
+from phishanalyzer.parsing.careful import CarefulPolicy, safe_charset
 from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
 from phishanalyzer.parsing.forwarded import parse_forwarded, short_name
 from phishanalyzer.parsing.inside import MAX_LINKS, FileReader
@@ -49,13 +50,17 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 
 
 def _decode_text(part: EmailMessage) -> str:
+    charset = part.get_content_charset()
     try:
+        # a few charsets take minutes to undo, and no real mail uses them
+        if charset and safe_charset(charset) != charset:
+            raise LookupError("strange charset")
         text = part.get_content()
     except Exception:
         # Unknown or lying charset: decode bytes leniently instead of losing the body.
         payload = part.get_payload(decode=True) or b""
         try:
-            text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+            text = payload.decode(safe_charset(charset), errors="replace")
         except (LookupError, ValueError):  # some charsets fail even with errors="replace"
             text = payload.decode("utf-8", errors="replace")
     # Some charsets give half characters that can't be saved and crash the checks later
@@ -118,7 +123,7 @@ def _look_in_files(email: Email) -> None:
 
 
 def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
-    msg: EmailMessage = message_from_bytes(raw, policy=policy.default)  # type: ignore[assignment]
+    msg: EmailMessage = message_from_bytes(raw, policy=CarefulPolicy())  # type: ignore[assignment]
     headers = _header_items(msg)
     email = Email(provider_id=provider_id, headers=headers, raw=raw)
 
