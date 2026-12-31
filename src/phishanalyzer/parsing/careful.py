@@ -14,39 +14,49 @@ from __future__ import annotations
 import binascii
 import codecs
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from email.policy import EmailPolicy
-from email.utils import getaddresses
+from email.utils import getaddresses, parseaddr
 from typing import Any
+from urllib.parse import unquote_to_bytes
 
 # Headers up to this many characters are read the normal way
 MAX_NORMAL = 1_000
 # and only until this many characters were read that way in one email
 MAX_NORMAL_TOTAL = 60_000
 
-# These hold names and addresses
-_ADDRESSES = {
-    "from",
-    "to",
-    "cc",
-    "bcc",
-    "sender",
-    "reply-to",
-    "resent-from",
-    "resent-to",
-    "resent-cc",
-    "resent-bcc",
-    "resent-sender",
-}
-# These start with one word, and more settings can follow after a ";"
-_SETTINGS = {"content-type", "content-disposition", "content-transfer-encoding"}
+# These hold one address, and these a list of them
+_ONE_ADDRESS = {"from", "sender", "reply-to", "resent-from", "resent-sender"}
+_LISTS = {"to", "cc", "bcc", "resent-to", "resent-cc", "resent-bcc"}
+_KIND = "content-type"
+_USE = "content-disposition"
+_PACKING = "content-transfer-encoding"
+
 # Text that's packed because it has special letters: =?utf-8?q?Caf=C3=A9?=
 _PACKED = re.compile(r"=\?([^?\s]{1,75})\?([bq])\?([^?]*)\?=", re.I)
-# "base64", or "text/html" where spaces around the "/" are allowed
-_FIRST_WORD = re.compile(r"[^\s;,/=]+(?: ?/ ?[^\s;,/=]+)?")
-# What matters when looking for notes in round brackets
-_MARKS = re.compile(r'\\.|["()]', re.S)
-_ADDRESS = re.compile(r"[^\s<>@,;:\"()\[\]]{1,64}@[^\s<>@,;:\"()]{1,255}")
+# What matters when looking for notes in round brackets and for the end of an address
+_MARKS = re.compile(r'\\.|["(),]', re.S)
+_ADDRESS = re.compile(r"[^\s<>@,;:\"()\[\]]{1,64}@[^\s<>@,;:\"()=?]{1,255}")
+
+# "text/html", where spaces around the "/" are allowed, and "attachment" or "base64"
+_KIND_WORD = re.compile(r"\s*([^\s;,/=\"()]+)\s*/\s*([^\s;,/=\"()]+)")
+_WORD = re.compile(r"\s*([^\s;,/=\"()]+)(?!\s*=)(?=[\s;,/\"()]|$)")
+# One setting: a name, "=", and a value with or without quotes. It also matches a word without a
+# value, so the search never has to go back.
+_SETTING = re.compile(
+    r"""([^\s;,="()]+)
+    (?:\s*=\s*(?:
+        "((?:[^"\\]|\\.)*+)
+        |((?:=\?[^?\s]{1,75}\?[bq]\?[^?]*\?=|=(?=[^\s;,="()])|\([^\s;,="()]*\)|[^\s;,="()])++)
+    ))?""",
+    re.I | re.S | re.X,
+)
+_IN_VALUE = re.compile(r"=\s*[^\s;=\"]+$")
+# A long value can be split in numbered pieces, and "*" at the end means it's packed with "%"
+_PIECE = re.compile(r"([^*]+)(?:\*(\d{1,5}))?(\*)?", re.S)
+# the number of a piece, if it's packed with "%", and its text
+_Piece = tuple[int | None, bool, str]
 # Python knows these, but no mail program uses them and the first two take forever on a long text
 _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "undefined"}
 
@@ -54,10 +64,36 @@ _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "un
 def safe_charset(name: str | None) -> str:
     """The name of an alphabet that Python can read quickly, or utf-8 when it's a strange one."""
     try:
-        known = codecs.lookup(name or "utf-8").name.replace("-", "_")
+        found = codecs.lookup(name or "utf-8")
     except (LookupError, ValueError):  # a name can hold characters that aren't allowed
         return "utf-8"
-    return "utf-8" if known in _NOT_FOR_MAIL else str(name or "utf-8")
+    # Python calls some things an alphabet that aren't one, like "hex" and "zip"
+    real = getattr(found, "_is_text_encoding", True)
+    if not real or found.name.replace("-", "_") in _NOT_FOR_MAIL:
+        return "utf-8"
+    return str(name or "utf-8")
+
+
+def _to_text(data: bytes, charset: str) -> str:
+    try:
+        return data.decode(safe_charset(charset), errors="replace")
+    except (LookupError, ValueError):  # a few fail even with errors="replace"
+        return data.decode("utf-8", errors="replace")
+
+
+def first_address(text: str | None) -> tuple[str, str]:
+    """The name and address in a header, both empty when it's too strange to tell."""
+    try:
+        return parseaddr(text or "")
+    except RecursionError:  # thousands of groups inside each other
+        return "", ""
+
+
+def all_addresses(texts: list[str]) -> list[str]:
+    try:
+        return [address for _, address in getaddresses(texts) if address]
+    except RecursionError:
+        return []
 
 
 @dataclass
@@ -88,29 +124,34 @@ class CarefulPolicy(EmailPolicy):
         return self.notes.known[key]
 
     def _read(self, name: str, value: str) -> Any:
-        # The normal way doesn't see "text/html (a note)" as a web page, so nobody would read it
-        if name.lower() in _SETTINGS:
+        # The normal way misses file names, and doesn't see "text/html (a note)" as a web page
+        if name.lower() in (_KIND, _USE, _PACKING):
             return read_long(name, value)
-        if len(value) <= MAX_NORMAL and self.notes.used < MAX_NORMAL_TOTAL:
-            self.notes.used += len(value)
-            try:
-                return super().header_fetch_parse(name, value)
-            except Exception:  # hundreds of open brackets are too much for the normal way
-                return read_long(name, value)
-        return read_long(name, value)
+        if len(value) > MAX_NORMAL or self.notes.used >= MAX_NORMAL_TOTAL:
+            return read_long(name, value)
+        self.notes.used += len(value)
+        try:
+            return super().header_fetch_parse(name, value)
+        except Exception:  # hundreds of open brackets are too much for the normal way
+            return read_long(name, value)
 
 
 def read_long(name: str, value: str) -> str:
     """The text of a header, read in a simple way that stays fast."""
     # bytes that aren't plain letters are kept in a special way, so turn them into text first
     text = value.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
-    text = " ".join(text.split())
-    if name.lower() in _ADDRESSES:
-        return _addresses(text)
-    if name.lower() in _SETTINGS:
-        kind = _settings(text)
-        # how the content is packed has no settings, and the library wants only the word
-        return kind.split(";")[0] if name.lower() == "content-transfer-encoding" else kind
+    # a long header goes on in the next line
+    text = re.sub(r"[\r\n]+", "", text)
+    name = name.lower()
+    if name in _ONE_ADDRESS:
+        return _one_address(text)
+    if name in _LISTS:
+        return _list_of_addresses(text)
+    if name in (_KIND, _USE):
+        return _settings(text, _KIND_WORD if name == _KIND else _WORD)
+    if name == _PACKING:
+        word = re.match(r"[^\s;,/=\"()]*", _without_notes(text).strip())
+        return word[0] if word else ""
     return unpack(text)
 
 
@@ -127,7 +168,7 @@ def unpack(text: str) -> str:
         if data is None:  # damaged, so it stays as it is
             continue
         if waiting_charset and (between.strip() or charset != waiting_charset):
-            out.append(waiting.decode(waiting_charset, errors="replace"))
+            out.append(_to_text(waiting, waiting_charset))
             waiting = bytearray()
         if not waiting_charset or between.strip():
             out.append(between)
@@ -135,7 +176,7 @@ def unpack(text: str) -> str:
         waiting_charset = charset
         place = word.end()
     if waiting_charset:
-        out.append(waiting.decode(waiting_charset, errors="replace"))
+        out.append(_to_text(waiting, waiting_charset))
     out.append(text[place:])
     return "".join(out)
 
@@ -150,35 +191,106 @@ def _bytes_of(kind: str, packed: str) -> bytes | None:
         return None
 
 
-def _addresses(text: str) -> str:
-    """Names and addresses. Take them apart before unpacking, a name can hide a comma or "<"."""
-    try:
-        pairs = getaddresses([text])
-    except RecursionError:  # thousands of groups inside each other
-        pairs = []
-    if not any("@" in address for _, address in pairs):
-        # the library gives up on strange ones, but a mail program still shows something
-        found = _ADDRESS.search(text)
-        if not found:
-            return unpack(text)
-        pairs = [(text[: found.start()].strip(' <"'), found[0])]
-    out = []
-    for name, address in pairs:
-        name = unpack(name).replace("\\", "\\\\").replace('"', '\\"')
-        out.append(f'"{name}" <{address}>' if name else address)
-    return ", ".join(out)
+# ---------------------------------------------------------------------- addresses
+def _written(name: str, address: str) -> str:
+    # The name is unpacked last, because it can hide a comma or a "<"
+    name = " ".join(unpack(name).split()).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{name}" <{address}>' if name else address
 
 
-def _settings(text: str) -> str:
-    """One word like "text/html", and then the settings without the notes in brackets."""
-    text = _without_notes(text).strip()
-    word = _FIRST_WORD.match(text)
-    if not word:
+def _one_address(text: str) -> str:
+    name, address = first_address(text)
+    if _ADDRESS.fullmatch(address):
+        return _written(name, address)
+    # The library gives up on strange ones. With two different addresses in there, one of them is
+    # probably fake, so leave it unclear.
+    found = {match[0].lower() for match in _ADDRESS.finditer(text)}
+    in_brackets = {match[1].strip().lower() for match in re.finditer(r"<([^<>]*)>", text)}
+    if len(found) != 1 or in_brackets != found:
         return unpack(text)
-    # some mail forgets the ";", then what follows is still a setting
-    rest = text[word.end() :].lstrip(" ,;")
-    kind = "".join(word[0].split())
-    return f"{kind}; {unpack(rest)}" if rest else kind
+    return _written(text[: text.index("<")].strip(' "'), found.pop())
+
+
+def _list_of_addresses(text: str) -> str:
+    out = []
+    # One strange address makes the library drop the whole list, so go through them one by one
+    for part in _parts(text):
+        name, address = first_address(part)
+        if _ADDRESS.fullmatch(address):
+            out.append(_written(name, address))
+        else:
+            out += _ADDRESS.findall(part)
+    return ", ".join(out) or unpack(text)
+
+
+def _parts(text: str) -> Iterator[str]:
+    """Split a list at the commas that aren't in quotes or brackets."""
+    place = depth = 0
+    quoted = False
+    for mark in _MARKS.finditer(text):
+        if mark[0] == '"' and not depth:
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif mark[0] == "(":
+            depth += 1
+        elif mark[0] == ")":
+            depth = max(depth - 1, 0)
+        elif mark[0] == "," and not depth:
+            yield text[place : mark.start()]
+            place = mark.end()
+    yield text[place:]
+
+
+# ---------------------------------------------------------------------- settings
+def _settings(text: str, first: re.Pattern[str]) -> str:
+    """Write a header like "text/html; charset=utf-8" down again in the cleanest way."""
+    text = _without_notes(text)
+    word = first.match(text)
+    kind = "/".join(word.groups()) if word else ""
+    pieces: dict[str, list[_Piece]] = {}
+    for setting in _SETTING.finditer(text, word.end() if word else 0):
+        name, quoted, plain = setting.groups()
+        piece = _PIECE.fullmatch(name)
+        if (quoted is None and plain is None) or not piece:
+            continue
+        packed = bool(piece[3])
+        if quoted is not None:
+            value = re.sub(r"\\(.)", r"\1", quoted, flags=re.S)
+        else:  # a "'" has a meaning of its own in a packed value
+            value = plain if packed else plain.strip("'")
+        number = int(piece[2]) if piece[2] else None
+        pieces.setdefault(piece[1].lower(), []).append((number, packed, value))
+    out = [kind]
+    for name, found in pieces.items():
+        value = _put_together(found)
+        # a "\" at the very end would confuse the library, and no file name ends with one
+        value = value.rstrip("\\").replace("\\", "\\\\").replace('"', '\\"')
+        out.append(f'{name}="{value}"')
+    return "; ".join(out)
+
+
+def _put_together(pieces: list[_Piece]) -> str:
+    """The value of one setting, which can be split in pieces."""
+    # one that isn't split counts more, and then the first one
+    whole = [piece for piece in pieces if piece[0] is None]
+    pieces = whole[:1] or sorted(pieces, key=lambda piece: piece[0] or 0)
+    seen: set[int | None] = set()
+    out: list[str] = []
+    waiting, charset = bytearray(), "utf-8"
+    for number, packed, value in pieces:
+        if number in seen:  # the first one counts
+            continue
+        seen.add(number)
+        if packed and not out and not waiting and value.count("'") >= 2:
+            charset, _, value = value.split("'", 2)
+        if packed:
+            waiting += unquote_to_bytes(value)
+            continue
+        out += [_to_text(waiting, charset), value]
+        waiting = bytearray()
+    out.append(_to_text(waiting, charset))
+    return unpack("".join(out))
 
 
 def _without_notes(text: str) -> str:
@@ -192,6 +304,9 @@ def _without_notes(text: str) -> str:
         elif mark[0] == "(" and not quoted:
             if not depth:
                 opened = mark.start()
+                # "name=bill(1).pdf" is a name and not a note
+                if _IN_VALUE.search(text, max(place, opened - 300), opened):
+                    continue
             depth += 1
         elif mark[0] == ")" and depth:
             depth -= 1

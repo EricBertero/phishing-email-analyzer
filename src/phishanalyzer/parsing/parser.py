@@ -7,11 +7,11 @@ import hashlib
 import re
 from email import message_from_bytes
 from email.message import EmailMessage, Message
-from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
-from phishanalyzer.parsing.careful import CarefulPolicy, safe_charset
+from phishanalyzer.parsing.careful import CarefulPolicy, all_addresses, first_address, safe_charset
 from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
 from phishanalyzer.parsing.forwarded import parse_forwarded, short_name
 from phishanalyzer.parsing.inside import MAX_LINKS, FileReader
@@ -50,19 +50,12 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 
 
 def _decode_text(part: EmailMessage) -> str:
-    charset = part.get_content_charset()
+    # The library can do this too, but it takes minutes with a few strange charsets
+    payload = part.get_payload(decode=True) or b""
     try:
-        # a few charsets take minutes to undo, and no real mail uses them
-        if charset and safe_charset(charset) != charset:
-            raise LookupError("strange charset")
-        text = part.get_content()
-    except Exception:
-        # Unknown or lying charset: decode bytes leniently instead of losing the body.
-        payload = part.get_payload(decode=True) or b""
-        try:
-            text = payload.decode(safe_charset(charset), errors="replace")
-        except (LookupError, ValueError):  # some charsets fail even with errors="replace"
-            text = payload.decode("utf-8", errors="replace")
+        text = payload.decode(safe_charset(part.get_content_charset()), errors="replace")
+    except (LookupError, ValueError):  # some charsets fail even with errors="replace"
+        text = payload.decode("utf-8", errors="replace")
     # Some charsets give half characters that can't be saved and crash the checks later
     return text.encode("utf-8", errors="replace").decode("utf-8")
 
@@ -79,7 +72,7 @@ def _is_attachment(part: EmailMessage, data: bytes) -> bool:
 def _addr(value: str | None) -> str | None:
     if not value:
         return None
-    return parseaddr(value)[1].strip("<>").lower() or None
+    return first_address(value)[1].strip("<>").lower() or None
 
 
 def _read_qr_codes(email: Email, pictures: list[bytes]) -> None:
@@ -129,12 +122,12 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
 
     email.message_id = (email.header("Message-ID") or "").strip() or None
     email.subject = email.header("Subject") or ""
-    display, addr = parseaddr(email.header("From") or "")
+    display, addr = first_address(email.header("From"))
     email.from_display = short_name(display) or None
     email.from_addr = addr.lower() or None
     email.reply_to = _addr(email.header("Reply-To"))
     email.return_path = _addr(email.header("Return-Path"))
-    email.to = [a.lower() for _, a in getaddresses(email.header_all("To")) if a]
+    email.to = [a.lower() for a in all_addresses(email.header_all("To"))]
     if date := email.header("Date"):
         with contextlib.suppress(TypeError, ValueError):
             email.date = parsedate_to_datetime(date)
