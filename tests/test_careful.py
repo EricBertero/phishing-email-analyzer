@@ -48,8 +48,10 @@ def test_long_odd_header_is_read_quickly(header):
     assert time.monotonic() - start < 5
 
 
-def test_many_short_odd_headers_are_read_quickly():
-    lines = [f"To: {n} " + "(a)" * 320 for n in range(3000)]
+@pytest.mark.parametrize(("name", "count"), [("To", 800), ("MIME-Version", 3000)])
+def test_many_short_odd_headers_are_read_quickly(name, count):
+    # the library alone needs 7 seconds or more for this many
+    lines = [f"{name}: {n} " + "(a)" * 320 for n in range(count)]
     start = time.monotonic()
     parse_message(email_with(*lines))
     assert time.monotonic() - start < 5
@@ -387,6 +389,17 @@ def test_file_name_without_the_word_attachment():
 def test_unclear_sender_is_not_guessed(sender, padding):
     email = parse_message(email_with(f"From: {sender}{padding}"))
     assert email.from_addr != "service@bank.example"
+
+
+def test_name_in_a_note_is_shown():
+    # an old way to write a sender that some mail still uses
+    email = parse_message(email_with("From: ann@shop.example (Ann Lee)"))
+    assert (email.from_addr, email.from_display) == ("ann@shop.example", "Ann Lee")
+
+
+def test_packed_name_in_a_note_is_shown():
+    email = parse_message(email_with("From: ann@shop.example (=?utf-8?q?Ann_L=C3=A9e?=)"))
+    assert (email.from_addr, email.from_display) == ("ann@shop.example", "Ann Lée")
 
 
 def test_unclear_sender_stays_unclear_after_many_headers():
