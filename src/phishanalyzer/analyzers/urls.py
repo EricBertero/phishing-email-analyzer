@@ -50,6 +50,24 @@ _URLISH_TEXT = re.compile(
 )
 
 
+# a whole word of the path that means "sign in", in a few languages
+SIGN_IN_PAGE = re.compile(
+    r"(?:^|[/.=&])(?:log-?in|sign-?in|logon|auth|authenticate|sso|password|verify"
+    r"|verification|validate|kyc|connexion|identification|acceso|iniciar-sesion|accedi|accesso"
+    r"|verifica|anmelden|anmeldung|bestaetigen)(?:$|[/.?=&])",
+    re.I,
+)
+# how much of a link and of its path to look at
+MAX_URL = 5000
+_LONG = 500
+
+
+def link_path(url: str) -> str:
+    # %6C is just a hidden "l"; a long path is cut in the middle, so padding hides nothing
+    path = unquote(split_url(url[:MAX_URL])[1])
+    return path if len(path) <= 2 * _LONG else f"{path[:_LONG]} {path[-_LONG:]}"
+
+
 def on_abused_hosting(host: str) -> bool:
     # Google's blogs exist with the ending of many countries, like blogspot.hr
     if re.search(r"\.blogspot(?:\.[a-z]{2,3}){1,2}$", host):
