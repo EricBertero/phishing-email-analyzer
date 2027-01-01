@@ -377,3 +377,16 @@ def test_lists_show_email_text_as_it_is(tmp_path, monkeypatch):
         assert result.exit_code == 0, result.output
         assert "[/y]" in result.output and "[/z]@b.example" in result.output
         assert "\x1b" not in result.output
+
+
+def test_long_sender_does_not_fill_the_lists(tmp_path, monkeypatch):
+    from phishanalyzer.models import Email, Verdict
+
+    monkeypatch.chdir(tmp_path)
+    store = _sandbox_config(tmp_path)
+    store.enqueue_job("gmail", "m3", "sha3", "b" * 999 + ".exe", 9, JobStatus.AWAITING_APPROVAL)
+    email = Email(provider_id="m3", from_addr="a" * 999 + "@bad.example")
+    store.save_result("gmail", email, Verdict(score=0, level=Level.CLEAN, findings=[]))
+    for command in (["sandbox", "list"], ["recent"]):
+        result = runner.invoke(app, command, env={"COLUMNS": "200"})
+        assert "@bad.example" in result.output and len(result.output.splitlines()) < 15

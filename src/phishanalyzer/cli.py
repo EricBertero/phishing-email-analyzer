@@ -94,6 +94,11 @@ def _plain(text: str | None, style: str = "", limit: int = 1000) -> Text:
     return Text(clean(text or "", limit=limit), style=style)
 
 
+def _ending(text: str | None) -> Text:
+    """For the lists: the end of a long address or file name, which is the part that matters."""
+    return Text(clean(text or "", keep_end=True, limit=100))
+
+
 @app.command("scan-eml")
 def scan_eml(
     files: Annotated[
@@ -668,10 +673,10 @@ def sandbox_list(
         table.add_row(
             str(job.id),
             job.status.value,
-            _plain(job.filename or job.sha256[:12]),
+            _ending(job.filename or job.sha256[:12]),
             f"{job.size / 1024:.0f} KB",
             f"{job.verdict} ({job.threat_score})" if job.verdict else "",
-            _plain(row.from_addr if row else ""),
+            _ending(row.from_addr if row else ""),
             _plain(row.subject if row else "", limit=50),
         )
     Console().print(table)
@@ -746,7 +751,7 @@ def recent(
             if lvl
             else "[red]error[/]",
             "" if row.score is None else str(row.score),
-            _plain(row.from_addr),
+            _ending(row.from_addr),
             _plain(row.subject or row.error, limit=70),
         )
     Console().print(table if rows else "No scanned emails yet. Run `phish run` first.")
