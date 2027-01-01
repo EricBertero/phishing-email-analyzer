@@ -13,35 +13,24 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from urllib.parse import unquote
 
 from phishanalyzer.analyzers.fraud import CLICK_TRACKERS
 from phishanalyzer.analyzers.headers import load_brands
-from phishanalyzer.analyzers.urls import on_abused_hosting
+from phishanalyzer.analyzers.urls import MAX_URL, SIGN_IN_PAGE, link_path, on_abused_hosting
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
     is_webmail,
     registrable_domain,
     same_org,
-    split_url,
 )
 from phishanalyzer.models import Email, Finding, Severity
 
-# a whole word of the path that means "sign in", in a few languages
-_SIGN_IN_PAGE = re.compile(
-    r"(?:^|[/.=&])(?:log-?in|sign-?in|logon|auth|authenticate|sso|password|verify"
-    r"|verification|validate|kyc|connexion|identification|acceso|iniciar-sesion|accedi|accesso"
-    r"|verifica|anmelden|anmeldung|bestaetigen)(?:$|[/.?=&])",
-    re.I,
-)
 # WordPress folders that only hold pictures, documents and program parts. A page that runs from
 # there was put in by somebody who broke in.
 _HACKED_PAGE = re.compile(r"/wp-(?:content|includes)/[^?#]{0,1000}\.php\d?(?:[?#/]|$)", re.I)
-# how many different links to look at, and how much of each path
+# how many different links to look at
 _MANY = 200
-_MAX_URL = 5000
-_LONG = 500
 
 
 @dataclass(frozen=True)
@@ -57,23 +46,17 @@ class ForeignLink:
         return full // 2 if self.typed_sender else full
 
 
-def _path(url: str) -> str:
-    # %6C is just a hidden "l"; a long path is cut in the middle, so padding hides nothing
-    path = unquote(split_url(url[:_MAX_URL])[1])
-    return path if len(path) <= 2 * _LONG else f"{path[:_LONG]} {path[-_LONG:]}"
-
-
 def foreign_links(email: Email) -> list[ForeignLink]:
     known = set().union(*load_brands().values()) | CLICK_TRACKERS
     outer = domain_of_address(email.from_addr)
     typed = domain_of_address(email.forwarded.from_addr) if email.forwarded else None
     links: dict[tuple[str, str], ForeignLink] = {}
     for url in email.urls:
-        host = hostname_of_url(url.url[:_MAX_URL])
+        host = hostname_of_url(url.url[:MAX_URL])
         # links to the sender's own site don't count, so they can't push out the others
         if not host or same_org(host, outer):
             continue
-        path = _path(url.url)
+        path = link_path(url.url)
         domain = registrable_domain(host)
         # google.com/url sends you on to any other site, and free hosting is open to anyone
         sends_on = domain == "google.com" and re.match(r"/url(?:[?#]|$)", path)
@@ -99,7 +82,7 @@ def link_signs(email: Email, links: list[ForeignLink]) -> list[Finding]:
             )
         )
 
-    page = next((link for link in links if _SIGN_IN_PAGE.search(link.path)), None)
+    page = next((link for link in links if SIGN_IN_PAGE.search(link.path)), None)
     if page:
         # shared folders and staff portals look like this too, so it needs a second sign
         add(
@@ -121,13 +104,13 @@ def link_signs(email: Email, links: list[ForeignLink]) -> list[Finding]:
         )
     # the sender's own site can be the hacked one, so this looks at every link
     for url in email.urls[:2000]:
-        if "wp" in url.url[:_MAX_URL].lower() and _HACKED_PAGE.search(_path(url.url)):
+        if "wp" in url.url[:MAX_URL].lower() and _HACKED_PAGE.search(link_path(url.url)):
             add(
                 "hacked_site",
                 25,
                 "The link opens a page from a folder of a website where no page belongs. Hacked "
                 "websites are used like this, also those of real companies.",
-                hostname_of_url(url.url[:_MAX_URL]) or "",
+                hostname_of_url(url.url[:MAX_URL]) or "",
             )
             break
     return findings

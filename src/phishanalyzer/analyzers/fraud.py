@@ -22,7 +22,7 @@ from collections.abc import Iterator
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
-from phishanalyzer.analyzers.urls import on_abused_hosting
+from phishanalyzer.analyzers.urls import MAX_URL, SIGN_IN_PAGE, link_path, on_abused_hosting
 from phishanalyzer.domains import (
     domain_of_address,
     hostname_of_url,
@@ -31,7 +31,7 @@ from phishanalyzer.domains import (
     same_org,
     split_url,
 )
-from phishanalyzer.models import Email, Finding, Severity
+from phishanalyzer.models import Email, Finding, Severity, Url
 from phishanalyzer.parsing.qr import can_hold_qr
 from phishanalyzer.parsing.text import message_text, normalise
 
@@ -246,6 +246,14 @@ _DIRECT_ASK = any_of(
 
 _CURRENCY = r"(?:usd|eur|gbp|cad|dollars?|euros?|pounds?|[$\u20ac\u00a3])"
 _AMOUNT = rf"(?:{_CURRENCY} ?\d|\d[\d.,]{{2,12}} ?{_CURRENCY})"
+# The same, but all of it. At most 9 digits before the cents, so a card number doesn't fit.
+_NUMBER = (
+    r"(?<![\d.,])(?:\d{1,3}(?:[.,' ]\d{3}){1,2}|\d{1,9})(?:[.,]\d{1,2})?(?![.,' ]?\d)"
+    r"(?: ?(?:k|m|thousand|million)\b)?"
+)
+# "eur" alone, and not the start of "euros"
+_UNIT = rf"(?<![a-z]){_CURRENCY}(?![a-z])"
+_WHOLE_AMOUNT = re.compile(rf"{_UNIT} ?{_NUMBER}(?: ?{_UNIT})?|{_NUMBER} ?{_UNIT}", re.I)
 _PAYMENT_ASK = any_of(
     r"\b(?:process|make|send|initiate|arrange|complete|release|set up|approve|need)\b"
     r"[^.?!\n]{0,50}\b(?:wire|bank transfer|transfer|payment|funds)\b",
@@ -553,7 +561,7 @@ class FraudAnalyzer:
                     Severity.HIGH,
                     "The message asks for a payment and tries to stop you from checking it with "
                     "someone else.",
-                    phrase=payment.group(0),
+                    phrase=with_amount(payment, 40),
                     pressure=dodge.group(0),
                 )
             )
@@ -625,7 +633,7 @@ class FraudAnalyzer:
             )
 
         # QR links have their own check below
-        links = [u.url for u in email.urls if u.source in ("html", "text")]
+        links = [u for u in email.urls if u.source in ("html", "text")]
         # a scammer can own the sending domain too, so look for the usual tricks around it
         if links and (consequence := _OR_ELSE.search(text)):
             findings.append(
@@ -642,7 +650,7 @@ class FraudAnalyzer:
         serious = [
             m.group(0) for m in CREDENTIAL_REQUEST.finditer(text) if not _EVERYDAY.match(m.group(0))
         ]
-        foreign = [u for u in links if self._is_foreign(email, u)]
+        foreign = [u for u in links if self._is_foreign(email, u.url)]
         # a web page sent as an attachment does the same job as a link
         page = any(
             (a.filename or "").lower().endswith((".html", ".htm")) or a.content_type == "text/html"
@@ -667,8 +675,8 @@ class FraudAnalyzer:
         if not _LOGIN.search(text):
             return []
         findings: list[Finding] = []
-        links = [u.url for u in email.urls if u.source == "qr"]
-        foreign = [u for u in links if self._is_foreign(email, u, trackers=False)]
+        links = [u for u in email.urls if u.source == "qr"]
+        foreign = [u for u in links if self._is_foreign(email, u.url, trackers=False)]
         if foreign:
             findings.append(
                 make_finding(
@@ -723,6 +731,15 @@ def short_phrase(text: str) -> str:
 
     The words in between can be private, and message text must not be saved.
     """
+    amount = _WHOLE_AMOUNT.search(text)
+    if amount:
+        # the amount is what the reader has to see, so it's never cut or hidden
+        before, after = text[: amount.start()], text[amount.end() :]
+        return f"{_shorten(before)}{amount.group(0)}{_shorten(after)}"
+    return _shorten(text)
+
+
+def _shorten(text: str) -> str:
     # a phone, card or account number
     text = re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text)
     words = text.split()
@@ -731,6 +748,35 @@ def short_phrase(text: str) -> str:
     return text
 
 
-def _hosts(urls: list[str]) -> list[str]:
+def with_amount(match: re.Match[str], room: int = 0) -> str:
+    """The matched words up to the end of the amount, because a pattern can stop inside of it.
+
+    With `room`, the amount can also start a bit later in the same sentence.
+    """
+    text = match.string
+    rest = re.split(r"[?!\n]|\.(?!\d)", text[match.end() : match.end() + room + 40])[0]
+    for amount in _WHOLE_AMOUNT.finditer(text, match.start(), match.end() + len(rest)):
+        if amount.end() >= match.end() and amount.start() <= match.end() + room:
+            return text[match.start() : amount.end()]
+    return match.group(0)
+
+
+def _hosts(links: list[Url]) -> list[str]:
+    """The sites of the links. The one where you would sign in comes first."""
+    best: dict[str, int] = {}
+    for link in links:
+        host = hostname_of_url(link.url)
+        if not host:
+            continue
+        # an email can have lots of harmless links around the real one
+        words = " ".join(filter(None, [link.display_text, *link.other_texts]))[:500]
+        signs = (
+            SIGN_IN_PAGE.search(link_path(link.url[:MAX_URL])),
+            _LOGIN.search(normalise(words)),
+            CREDENTIAL_REQUEST.search(normalise(words)),
+            on_abused_hosting(host),
+            _bait_words(host),
+        )
+        best[host] = max(best.get(host, 0), sum(bool(sign) for sign in signs))
     # save only the site name, because the rest of a link can hold a secret token
-    return sorted({host for u in urls if (host := hostname_of_url(u))})[:5]
+    return sorted(best, key=lambda host: (-best[host], host))[:5]

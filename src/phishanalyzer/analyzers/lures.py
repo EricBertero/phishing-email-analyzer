@@ -29,6 +29,7 @@ from phishanalyzer.analyzers.fraud import (
     find_requests,
     make_finding,
     split_quotes,
+    with_amount,
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
 from phishanalyzer.analyzers.nameless import PLAIN_WORDS, nameless_words
@@ -690,7 +691,7 @@ class LureAnalyzer:
 
         def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
-            words = phrase.group(0).split()
+            words = (phrase.group(0) if signal in _SECRETS else with_amount(phrase, 15)).split()
             # what sits between "enter" and "password" could be a real password
             if signal in _SECRETS and len(words) > 2:
                 words = [words[0], "...", words[-1]]

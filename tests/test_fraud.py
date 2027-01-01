@@ -278,3 +278,62 @@ def test_repeated_words_do_not_freeze_the_scanner(words):
     asyncio.run(analyze_email(make_email(text=text), Settings(secrets=Secrets(_env_file=None))))
     # it takes well under a second, the rest is room for a slow test computer
     assert time.monotonic() - start < 5
+
+
+def evidence(signal: str, **kwargs) -> dict:
+    """What gets saved for one scam sign."""
+    email = make_email(**kwargs)
+    return next(f.evidence for f in run(fraud, email) + run(lures, email) if f.signal == signal)
+
+
+DECOYS = "".join(f'<a href="https://a{n}.example/news">More</a>' for n in range(30))
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        '<a href="https://zz-real.example/login">here</a>',
+        '<a href="https://zz-real.example/x7">Sign in</a>',
+        '<a href="https://verify-zz-real.example/x7">here</a>',
+        '<a href="https://zz-real.pages.dev/x7">here</a>',
+    ],
+)
+def test_the_sign_in_site_is_saved_between_many_other_links(link):
+    html = f"<p>Your account has been suspended. Verify your identity.</p>{DECOYS}{link}{DECOYS}"
+    saved = evidence("fraud.account_threat_link", from_=COMPANY, html=html)
+    assert "zz-real" in saved["hosts"][0] and len(saved["hosts"]) == 5
+
+
+@pytest.mark.parametrize(
+    ("text", "amount"),
+    [
+        ("Please process a wire transfer of 48,500 EUR this morning.", "48,500 EUR"),
+        ("Please make a wire transfer of $24,500 today.", "$24,500"),
+        ("Please send a payment to our new partner for USD 1,250,000.00.", "USD 1,250,000.00"),
+        ("Please arrange the transfer of 12 345,67 euros today.", "12 345,67 euros"),
+        ("Please approve the payment of $4.5 million today.", "$4.5 million"),
+        ("Please approve the payment of \u20ac1234567 today.", "\u20ac1234567"),
+    ],
+)  # fmt: skip
+def test_the_whole_amount_is_saved(text, amount):
+    saved = evidence("fraud.secret_payment", from_=COMPANY, text=text + " Keep this confidential.")
+    assert saved["phrase"].endswith(amount)
+
+
+def test_account_and_card_numbers_are_never_saved():
+    for number in ("4111 1111 1111 1111", "4111111111111111", "12345678901234567"):
+        text = f"Please process a wire transfer of EUR {number} today. Keep this confidential."
+        phrase = evidence("fraud.secret_payment", from_=COMPANY, text=text)["phrase"]
+        assert "1111" not in phrase and "4567" not in phrase
+
+
+def test_an_amount_in_another_sentence_is_not_the_one_asked_for():
+    text = "Please process a wire transfer today. We made $5,000 last week. Keep this confidential."
+    assert "5,000" not in evidence("fraud.secret_payment", from_=COMPANY, text=text)["phrase"]
+
+
+def test_the_amount_of_a_parcel_fee_is_complete():
+    text = "Your parcel is on hold. Pay the customs fee of $2.95: https://track.example/x"
+    refund = "You are due a tax refund of $1,482.35. Claim it: https://track.example/x"
+    assert "fraud.small_fee" in found(from_=COMPANY, text=text)
+    assert evidence("fraud.refund_lure", from_=COMPANY, text=refund)["phrase"].endswith("$1,482.35")
