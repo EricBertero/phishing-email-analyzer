@@ -49,6 +49,9 @@ CLICK_TRACKERS = {
     "rs6.net", "createsend.com", "postmarkapp.com", "pstmrk.it", "customeriomail.com",
 }  # fmt: skip
 
+# how many sites to save with a warning
+MAX_HOSTS = 20
+
 # Words scammers put in domains they register, like mailbox-notice or secure-bank-help
 _BAIT = {
     "access", "account", "accounts", "alert", "alerts", "auth", "bank", "banca", "banco",
@@ -246,14 +249,24 @@ _DIRECT_ASK = any_of(
 
 _CURRENCY = r"(?:usd|eur|gbp|cad|dollars?|euros?|pounds?|[$\u20ac\u00a3])"
 _AMOUNT = rf"(?:{_CURRENCY} ?\d|\d[\d.,]{{2,12}} ?{_CURRENCY})"
-# The same, but all of it. At most 9 digits before the cents, so a card number doesn't fit.
-_NUMBER = (
-    r"(?<![\d.,])(?:\d{1,3}(?:[.,' ]\d{3}){1,2}|\d{1,9})(?:[.,]\d{1,2})?(?![.,' ]?\d)"
-    r"(?: ?(?:k|m|thousand|million)\b)?"
+# The same, but all of it, and with more kinds of money. Only saved and never used for the score.
+_UNIT = (
+    r"(?<![a-z])(?:(?:us|ca|c|au|a|nz|hk|s)?\$|[\u20ac\u00a3\u00a5]|usd|eur|gbp|cad|aud|nzd|chf|sek"
+    r"|nok|dkk|pln|dollars?|euros?|pounds?|francs?)(?![a-z])"
 )
-# "eur" alone, and not the start of "euros"
-_UNIT = rf"(?<![a-z]){_CURRENCY}(?![a-z])"
-_WHOLE_AMOUNT = re.compile(rf"{_UNIT} ?{_NUMBER}(?: ?{_UNIT})?|{_NUMBER} ?{_UNIT}", re.I)
+_CENTS = r"(?:[.,]\d{1,2})?(?![-.,'/ ]?\d)"
+_TIMES = (
+    r"(?: ?(?:k|m|mio|mrd|thousand|(?:m|b)illions?|mille|mila|mil|milion[ei]|millones|tausend"
+    r"|millionen)\b)?"
+)
+# A long number without dots can be a bank account, so only a short one counts as an amount.
+# It also can't be the end of a longer number.
+_GROUPS = r"\d{1,3}(?:[.,']\d{3}){1,3}|\d{1,3}(?: \d{3}){1,2}"
+_WHOLE_AMOUNT = re.compile(
+    rf"{_UNIT} ?(?:{_GROUPS}|\d{{1,7}}){_CENTS}{_TIMES}(?: ?{_UNIT})?"
+    rf"|(?<!\d)(?<!\d[-.,'/ ])(?:{_GROUPS}|\d{{1,6}}){_CENTS}{_TIMES} ?{_UNIT}",
+    re.I,
+)
 _PAYMENT_ASK = any_of(
     r"\b(?:process|make|send|initiate|arrange|complete|release|set up|approve|need)\b"
     r"[^.?!\n]{0,50}\b(?:wire|bank transfer|transfer|payment|funds)\b",
@@ -341,6 +354,18 @@ _SCAN_CODE = any_of(
     r"\bscan\w*\b[^.?!\n]{0,40}\b(?:code|square|image|picture)\b",
     r"\bqr[- ]?code\b",
     r"\b(?:codice|codigo) qr\b",
+)
+# the end of a sentence, but not the dot in 1.50 or in "approx."
+_SENTENCE_END = re.compile(r"[?!\n]|(?<!approx)(?<!\bca)\.(?!\d)", re.I)
+# what the button to a fake page often says
+_BUTTON = any_of(
+    r"\b(?:log|sign)(?:ging|ning)?[- ]?(?:in|on)\b",
+    r"\b(?:continue|proceed|open|view|review|confirm|verify|validate|update|unlock|restore|keep"
+    r"|renew|upgrade|download|activate|access|pay|claim|click)\b",
+    r"\b(?:connecter|connexion|continuer|ouvrir|voir|confirmer|verifier|valider|payer)\b",
+    r"\b(?:iniciar sesion|acceder|continuar|abrir|ver|confirmar|verificar|pagar)\b",
+    r"\b(?:accedi|continua|apri|visualizza|conferma|verifica|paga)\b",
+    r"\b(?:anmelden|einloggen|weiter|offnen|ansehen|bestatigen|prufen|bezahlen)\b",
 )
 # what happens if you don't obey
 _OR_ELSE = any_of(
@@ -561,7 +586,7 @@ class FraudAnalyzer:
                     Severity.HIGH,
                     "The message asks for a payment and tries to stop you from checking it with "
                     "someone else.",
-                    phrase=with_amount(payment, 40),
+                    phrase=with_amount(payment, 80),
                     pressure=dodge.group(0),
                 )
             )
@@ -734,8 +759,8 @@ def short_phrase(text: str) -> str:
     amount = _WHOLE_AMOUNT.search(text)
     if amount:
         # the amount is what the reader has to see, so it's never cut or hidden
-        before, after = text[: amount.start()], text[amount.end() :]
-        return f"{_shorten(before)}{amount.group(0)}{_shorten(after)}"
+        parts = (_shorten(text[: amount.start()]), amount.group(0), _shorten(text[amount.end() :]))
+        return " ".join(part.strip() for part in parts if part.strip())
     return _shorten(text)
 
 
@@ -753,11 +778,16 @@ def with_amount(match: re.Match[str], room: int = 0) -> str:
 
     With `room`, the amount can also start a bit later in the same sentence.
     """
-    text = match.string
-    rest = re.split(r"[?!\n]|\.(?!\d)", text[match.end() : match.end() + room + 40])[0]
-    for amount in _WHOLE_AMOUNT.finditer(text, match.start(), match.end() + len(rest)):
-        if amount.end() >= match.end() and amount.start() <= match.end() + room:
-            return text[match.start() : amount.end()]
+    text, start, end = match.string, match.start(), match.end()
+    after = _SENTENCE_END.split(text[end : end + room + 40])[0]
+    for amount in _WHOLE_AMOUNT.finditer(text, start, end + len(after)):
+        if amount.end() >= end and amount.start() <= end + room:
+            return text[start : amount.end()]
+    # "for 500 EUR please send a transfer" has it in front
+    if room and not _WHOLE_AMOUNT.search(match.group(0)):
+        before = len(_SENTENCE_END.split(text[max(0, start - room) : start])[-1])
+        if amount := _WHOLE_AMOUNT.search(text, start - before, start):
+            return text[amount.start() : end]
     return match.group(0)
 
 
@@ -768,15 +798,18 @@ def _hosts(links: list[Url]) -> list[str]:
         host = hostname_of_url(link.url)
         if not host:
             continue
-        # an email can have lots of harmless links around the real one
-        words = " ".join(filter(None, [link.display_text, *link.other_texts]))[:500]
+        # An email can have lots of harmless links around the real one. A button has few words, so
+        # the start and the end of a long text are enough.
+        texts = [t for t in (link.display_text, *link.other_texts[:3]) if t]
+        words = normalise(" | ".join(t if len(t) < 100 else f"{t[:50]} {t[-50:]}" for t in texts))
         signs = (
             SIGN_IN_PAGE.search(link_path(link.url[:MAX_URL])),
-            _LOGIN.search(normalise(words)),
-            CREDENTIAL_REQUEST.search(normalise(words)),
+            _BUTTON.search(words),
+            CREDENTIAL_REQUEST.search(words),
             on_abused_hosting(host),
             _bait_words(host),
         )
         best[host] = max(best.get(host, 0), sum(bool(sign) for sign in signs))
-    # save only the site name, because the rest of a link can hold a secret token
-    return sorted(best, key=lambda host: (-best[host], host))[:5]
+    # Save only the site name, because the rest of a link can hold a secret token. Sites that look
+    # the same stay in the order of the email.
+    return sorted(best, key=lambda host: -best[host])[:MAX_HOSTS]

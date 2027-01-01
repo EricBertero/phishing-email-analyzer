@@ -14,9 +14,10 @@ import pytest
 from conftest import make_email, run, signals
 from reportlab.pdfgen.canvas import Canvas
 
-from phishanalyzer.analyzers.fraud import FraudAnalyzer
+from phishanalyzer.analyzers.fraud import FraudAnalyzer, _hosts, short_phrase
 from phishanalyzer.analyzers.lures import LureAnalyzer
 from phishanalyzer.config import Secrets, Settings
+from phishanalyzer.models import Url
 from phishanalyzer.pipeline import analyze_email
 from tests.benchmark.runner import qr_pdf, qr_png
 
@@ -295,13 +296,15 @@ DECOYS = "".join(f'<a href="https://a{n}.example/news">More</a>' for n in range(
         '<a href="https://zz-real.example/login">here</a>',
         '<a href="https://zz-real.example/x7">Sign in</a>',
         '<a href="https://verify-zz-real.example/x7">here</a>',
-        '<a href="https://zz-real.pages.dev/x7">here</a>',
+        '<a href="https://zz-real.pages.dev/x7">-</a>',
+        '<a href="https://zz-real.example/x7">Continue</a>',
+        '<a href="https://zz-real.example/x7">Jetzt anmelden</a>',
     ],
 )
 def test_the_sign_in_site_is_saved_between_many_other_links(link):
     html = f"<p>Your account has been suspended. Verify your identity.</p>{DECOYS}{link}{DECOYS}"
     saved = evidence("fraud.account_threat_link", from_=COMPANY, html=html)
-    assert "zz-real" in saved["hosts"][0] and len(saved["hosts"]) == 5
+    assert "zz-real" in saved["hosts"][0] and len(saved["hosts"]) == 20
 
 
 @pytest.mark.parametrize(
@@ -313,6 +316,10 @@ def test_the_sign_in_site_is_saved_between_many_other_links(link):
         ("Please arrange the transfer of 12 345,67 euros today.", "12 345,67 euros"),
         ("Please approve the payment of $4.5 million today.", "$4.5 million"),
         ("Please approve the payment of \u20ac1234567 today.", "\u20ac1234567"),
+        ("Please make a wire transfer of CA$4,500 today.", "CA$4,500"),
+        ("Please make a wire transfer of CHF 12'500.50 today.", "CHF 12'500.50"),
+        ("Please make a wire transfer of \u20ac2,5 Mio today.", "\u20ac2,5 Mio"),
+        ("Please make a wire transfer of approx. 48.500,00 \u20ac today.", "48.500,00 \u20ac"),
     ],
 )  # fmt: skip
 def test_the_whole_amount_is_saved(text, amount):
@@ -320,11 +327,44 @@ def test_the_whole_amount_is_saved(text, amount):
     assert saved["phrase"].endswith(amount)
 
 
-def test_account_and_card_numbers_are_never_saved():
-    for number in ("4111 1111 1111 1111", "4111111111111111", "12345678901234567"):
-        text = f"Please process a wire transfer of EUR {number} today. Keep this confidential."
-        phrase = evidence("fraud.secret_payment", from_=COMPANY, text=text)["phrase"]
-        assert "1111" not in phrase and "4567" not in phrase
+@pytest.mark.parametrize(
+    "number",
+    [
+        "4111 1111 1111 1111",
+        "EUR 4111111111111111",
+        "account 12345678 $",
+        "account 12345678 $500",
+        "60-16-13 31926819",
+        "123 456 789 012",
+        "123-456-789",
+        "555-1234567$",
+        "123456 789012345 $",
+        "078051120 $",
+    ],
+)
+def test_account_and_card_numbers_are_never_saved(number):
+    text = f"Please process a wire transfer to {number} EUR today. Keep this confidential."
+    phrase = evidence("fraud.secret_payment", from_=COMPANY, text=text)["phrase"]
+    digits = "".join(c for c in phrase if c.isdigit())
+    assert digits in ("", "500")
+
+
+def test_an_amount_in_front_of_the_request_is_saved():
+    text = "For EUR 48,500 please arrange a bank transfer. Keep this confidential."
+    assert "EUR 48,500" in evidence("fraud.secret_payment", from_=COMPANY, text=text)["phrase"]
+
+
+def test_a_long_phrase_keeps_its_spaces():
+    text = "a transfer to our new partner in the other office of 5,000 EUR"
+    assert short_phrase(text) == "a transfer ... office of 5,000 EUR"
+
+
+def test_thousands_of_links_with_long_words_stay_fast():
+    words = "sign verify your account update " * 14
+    links = [Url(url=f"https://a{n}.example/x", display_text=f"{n} {words}") for n in range(8000)]
+    start = time.perf_counter()
+    assert len(_hosts(links)) == 20
+    assert time.perf_counter() - start < 3
 
 
 def test_an_amount_in_another_sentence_is_not_the_one_asked_for():
