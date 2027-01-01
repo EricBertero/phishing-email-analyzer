@@ -268,8 +268,8 @@ _WHOLE_AMOUNT = re.compile(
 )
 # A number after these is a bank account, a phone number or a code, also with a $ next to it
 _NOT_MONEY = re.compile(
-    r"\b(?:account|acct|a/c|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card|number"
-    r"|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
+    r"\b(?:account|acct|a/c|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card"
+    r"|number|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
     re.I,
 )
 _PAYMENT_ASK = any_of(
