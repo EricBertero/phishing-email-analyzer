@@ -1,7 +1,12 @@
+import json
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from phishanalyzer import __version__
 from phishanalyzer.cli import app
+from phishanalyzer.models import Level
+from phishanalyzer.storage import JobStatus
 
 runner = CliRunner()
 
@@ -203,3 +208,91 @@ def test_dashboard_port_in_use_is_a_clear_error(settings):
         port = blocker.getsockname()[1]
         with pytest.raises(RuntimeError, match="port in use"):
             asyncio.run(_dashboard_runner(FastAPI(), settings, port)(asyncio.Event()))
+
+
+def _eml(path, sender, subject="hi", body="hello"):
+    path.write_bytes(f"From: {sender}\r\nSubject: {subject}\r\n\r\n{body}".encode())
+    return str(path)
+
+
+def test_scan_eml_shows_email_text_as_it_is(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    file = _eml(tmp_path / "[x] a.eml", '"[/x] Bank [red]Ltd" <a@bad.example>', "[/b] :smile: [1]")
+    result = runner.invoke(app, ["scan-eml", file, "--offline", "-v"])
+    assert result.exit_code == 0, result.output
+    assert "[/x] Bank [red]Ltd <a@bad.example>" in result.output
+    assert "[/b] :smile: [1]" in result.output
+    assert "[x] a.eml" in result.output
+
+
+def test_scan_eml_shows_email_text_inside_the_reasons(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    file = _eml(tmp_path / "a.eml", '"PayPal [/x]" <a@bad.example>')
+    result = runner.invoke(app, ["scan-eml", file, "--offline"])
+    assert result.exit_code == 0, result.output
+    assert "calls itself 'PayPal [/x]'" in " ".join(result.output.split())
+
+
+def test_email_text_cannot_control_the_terminal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # a color, a new window title, and a mark that turns the text around
+    file = _eml(
+        tmp_path / "a.eml", '"PayPal \x1b[31m" <a@bad.example>', "a\x1b]0;b\x07c\u202ed\x9be"
+    )
+    result = runner.invoke(app, ["scan-eml", file, "--offline", "-v"])
+    assert result.exit_code == 0, result.output
+    assert not {"\x1b", "\x07", "\x9b", "\u202e"} & set(result.output)
+
+
+def _too_deep(path):
+    """An email with more parts inside each other than Python's reader can handle."""
+    parts = [f'Content-Type: multipart/mixed; boundary="b{n}"\r\n\r\n--b{n}' for n in range(3000)]
+    path.write_bytes("\r\n".join(["From: a@b.example", "Subject: hi", *parts, "", "x"]).encode())
+    return str(path)
+
+
+def test_scan_eml_goes_on_after_a_file_it_cannot_check(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    files = [
+        _too_deep(tmp_path / "deep.eml"),
+        _eml(tmp_path / "ok.eml", "a@b.example", "the second"),
+    ]
+    result = runner.invoke(app, ["scan-eml", *files, "--offline"])
+    # not the code for "all good", so a script notices it too
+    assert result.exit_code == 1
+    assert "NOT CHECKED" in result.output and "RecursionError" in result.output
+    assert "the second" in result.output
+
+    result = runner.invoke(app, ["scan-eml", *files, "--offline", "--json"])
+    assert result.exit_code == 1
+    first, second = json.loads(result.output)
+    assert first["error"].startswith("RecursionError") and "level" not in first
+    assert second["subject"] == "the second"
+
+
+def test_report_says_when_an_email_cannot_be_checked(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.chdir(tmp_path)
+    _sandbox_config(tmp_path)
+    raw = Path(_too_deep(tmp_path / "deep.eml")).read_bytes()
+    mailbox = SimpleNamespace(name="gmail", mailbox=lambda: "gmail", get_raw=lambda _: raw)
+    monkeypatch.setattr("phishanalyzer.cli._connect", lambda *_, **__: mailbox)
+    result = runner.invoke(app, ["report", "m1"])
+    assert result.exit_code == 1
+    assert "We couldn't check this email: RecursionError" in result.output
+
+
+def test_lists_show_email_text_as_it_is(tmp_path, monkeypatch):
+    from phishanalyzer.models import Email, Verdict
+
+    monkeypatch.chdir(tmp_path)
+    store = _sandbox_config(tmp_path)
+    store.enqueue_job("gmail", "m3", "sha3", "[/x]\x1b[31m.pdf", 9, JobStatus.AWAITING_APPROVAL)
+    email = Email(provider_id="m3", subject="[/y]\x1b]0;b\x07", from_addr="[/z]@b.example")
+    store.save_result("gmail", email, Verdict(score=0, level=Level.CLEAN, findings=[]))
+    for command in (["sandbox", "list"], ["recent"]):
+        result = runner.invoke(app, command, env={"COLUMNS": "200"})
+        assert result.exit_code == 0, result.output
+        assert "[/y]" in result.output and "[/z]@b.example" in result.output
+        assert "\x1b" not in result.output

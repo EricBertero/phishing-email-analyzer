@@ -575,12 +575,22 @@ def create_app(services: Services) -> FastAPI:
         if not raw.strip():
             return fail("That file is empty.")
         provider_id = hashlib.sha256(raw).hexdigest()[:16]
-        email = parse_message(raw, provider_id=provider_id)
-        known = {"from", "to", "subject", "date", "message-id", "received"}
-        if not any(name.lower() in known for name, _ in email.headers):
-            return fail("That doesn't look like an email (.eml) file.")
-        analyzers = offline_analyzers(services.settings) if offline else services.upload_analyzers
-        verdict = await analyze_email(email, services.settings, analyzers)
+        email = None
+        try:
+            email = parse_message(raw, provider_id=provider_id)
+            known = {"from", "to", "subject", "date", "message-id", "received"}
+            if not any(name.lower() in known for name, _ in email.headers):
+                return fail("That doesn't look like an email (.eml) file.")
+            analyzers = (
+                offline_analyzers(services.settings) if offline else services.upload_analyzers
+            )
+            verdict = await analyze_email(email, services.settings, analyzers)
+        except Exception as exc:
+            # Same as for the mailbox: save it as not checked, and never show it as safe
+            error = describe_error(exc)
+            log.error("Failed to analyse an uploaded file: %s", error)
+            row = store.save_error("upload", provider_id, error, email=email)
+            return RedirectResponse(f"/emails/{row.id}", status_code=303)
         # A local check leaves out the online ones, so it can't clear an earlier warning
         row = store.save_result("upload", email, verdict, incomplete=offline)
         if report and services.reporter:
