@@ -268,7 +268,7 @@ _WHOLE_AMOUNT = re.compile(
 )
 # A number after these is a bank account, a phone number or a code, also with a $ next to it
 _NOT_MONEY = re.compile(
-    r"\b(?:account|acct|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card|number"
+    r"\b(?:account|acct|a/c|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card|number"
     r"|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
     re.I,
 )
@@ -366,7 +366,7 @@ _SENTENCE_END = re.compile(r"[?!\n]|(?<!approx)(?<!\bca)\.(?!\d)", re.I)
 _BUTTON = any_of(
     r"\b(?:log|sign)(?:ging|ning)?[- ]?(?:in|on)\b",
     r"\b(?:continue|proceed|open|view|review|confirm|verify|validate|update|unlock|restore|keep"
-    r"|renew|upgrade|download|activate|access|pay|claim|click)\b",
+    r"|renew|upgrade|download|activate|access|pay|claim|click|here)\b",
     r"\b(?:connecter|connexion|continuer|ouvrir|voir|confirmer|verifier|valider|payer)\b",
     r"\b(?:iniciar sesion|acceder|continuar|abrir|ver|confirmar|verificar|pagar)\b",
     r"\b(?:accedi|continua|apri|visualizza|conferma|verifica|paga)\b",
@@ -784,7 +784,9 @@ def amounts(text: str, start: int = 0, end: int | None = None) -> Iterator[re.Ma
         before = text[max(0, amount.start() - 20) : amount.start()]
         # the end of a longer number, like (555) 123456
         rest = amount.group(0)[0].isdigit() and re.search(r"\d\W{0,4}$", before)
-        if not rest and not _NOT_MONEY.search(before):
+        # nobody writes an account number like €48,500
+        clear = not amount.group(0)[0].isdigit() and re.search(r"\d[.,']\d{3}", amount.group(0))
+        if not rest and (clear or not _NOT_MONEY.search(before)):
             yield amount
 
 
