@@ -19,7 +19,8 @@ async def _run(analyzer: Analyzer, email: Email) -> list[Finding]:
         return await analyzer.analyze(email)
     except Exception as exc:  # one broken check must never lose the whole verdict
         error = describe_error(exc)
-        log.error("analyzer %s failed on %s: %s", analyzer.name, email.message_id, error)
+        # our own id, because the sender can write anything in the Message-ID
+        log.error("analyzer %s failed on %s: %s", analyzer.name, email.provider_id, error)
         return [
             Finding(
                 signal=f"{analyzer.name}.error",

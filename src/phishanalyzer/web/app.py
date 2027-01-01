@@ -22,8 +22,8 @@ from phishanalyzer.analyzers import Analyzer, offline_analyzers
 from phishanalyzer.config import MailboxKind, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
 from phishanalyzer.intel.credits import CREDITS
-from phishanalyzer.models import Level
-from phishanalyzer.parsing import parse_message
+from phishanalyzer.models import Email, Level, Verdict
+from phishanalyzer.parsing import is_email, parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.providers import AuthRequired, MessageGone, ProviderError
 from phishanalyzer.reporting.reporter import Reporter
@@ -64,6 +64,7 @@ NOTICES = {
     "marked-not-moved": ("error", "Saved, but we couldn't move it back to your inbox."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
+    "no-report": ("error", "The result is saved, but the report couldn't be written."),
     "uploads-off": ("info", "Attachment scanning is turned off, so nothing can be sent."),
     "approved": ("ok", "Approved. If it isn't sent in a few minutes, restart the app."),
     "rejected": ("ok", "Upload declined."),
@@ -377,6 +378,16 @@ def create_app(services: Services) -> FastAPI:
             can_restore=can_restore(row),
         )
 
+    async def save_report(provider: str, email: Email, verdict: Verdict) -> bool:
+        """False when the report couldn't be written. The verdict is already saved by then."""
+        assert services.reporter
+        try:
+            await services.reporter.report(provider, email, verdict)
+        except Exception as exc:
+            log.error("Failed to write a report: %s", describe_error(exc))
+            return False
+        return True
+
     async def _reanalyse(row_id: int, write_report: bool) -> str:
         row = find_email(row_id)
         if row.provider == "upload":
@@ -397,7 +408,8 @@ def create_app(services: Services) -> FastAPI:
                     error = describe_error(exc)
                     store.save_error(row.provider, row.provider_id, error, row.rechecks)
                     return "unchecked"
-                await services.reporter.report(row.provider, email, verdict)
+                if not await save_report(row.provider, email, verdict):
+                    return "no-report"
             else:
                 # Starts the count of automatic rechecks again, because the user asked for this one
                 scanned = await scanner.scan_message(row.provider_id)
@@ -575,16 +587,25 @@ def create_app(services: Services) -> FastAPI:
         if not raw.strip():
             return fail("That file is empty.")
         provider_id = hashlib.sha256(raw).hexdigest()[:16]
-        email = parse_message(raw, provider_id=provider_id)
-        known = {"from", "to", "subject", "date", "message-id", "received"}
-        if not any(name.lower() in known for name, _ in email.headers):
-            return fail("That doesn't look like an email (.eml) file.")
-        analyzers = offline_analyzers(services.settings) if offline else services.upload_analyzers
-        verdict = await analyze_email(email, services.settings, analyzers)
-        # A local check leaves out the online ones, so it can't clear an earlier warning
-        row = store.save_result("upload", email, verdict, incomplete=offline)
-        if report and services.reporter:
-            await services.reporter.report("upload", email, row.verdict())
+        email = None
+        try:
+            email = parse_message(raw, provider_id=provider_id)
+            if not is_email(email):
+                return fail("That doesn't look like an email (.eml) file.")
+            analyzers = (
+                offline_analyzers(services.settings) if offline else services.upload_analyzers
+            )
+            verdict = await analyze_email(email, services.settings, analyzers)
+            # A local check leaves out the online ones, so it can't clear an earlier warning
+            row = store.save_result("upload", email, verdict, incomplete=offline)
+        except Exception as exc:
+            # Same as for the mailbox: save it as not checked, and never show it as safe
+            error = describe_error(exc)
+            log.error("Failed to analyse an uploaded file: %s", error)
+            row = store.save_error("upload", provider_id, error, email=email)
+            return RedirectResponse(f"/emails/{row.id}", status_code=303)
+        if report and services.reporter and not await save_report("upload", email, row.verdict()):
+            return back(f"/emails/{row.id}", "no-report")
         return RedirectResponse(f"/emails/{row.id}", status_code=303)
 
     def _report_file(report_id: int, pdf: bool) -> Path:

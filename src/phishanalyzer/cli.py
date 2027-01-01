@@ -17,15 +17,17 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
+from rich.text import Text
 
 from phishanalyzer import __version__, notify
 from phishanalyzer.analyzers import build_analyzers
 from phishanalyzer.cleanup import delete_everything, saved_places
 from phishanalyzer.config import Settings
 from phishanalyzer.config import load_settings as read_settings
+from phishanalyzer.errors import describe_error
 from phishanalyzer.intel import Intel
-from phishanalyzer.models import Kind, Level
-from phishanalyzer.parsing import parse_file, parse_message
+from phishanalyzer.models import Email, Kind, Level, Verdict
+from phishanalyzer.parsing import is_email, parse_file, parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.providers import (
     AuthRequired,
@@ -39,6 +41,7 @@ from phishanalyzer.reporting.reporter import Reporter
 from phishanalyzer.sandbox_worker import SandboxWorker
 from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import ACTIVE_JOB_STATUSES, JobStatus, Store
+from phishanalyzer.web.explain import clean
 from phishanalyzer.web.setup import is_half_done, load_choices, was_set_up
 
 app = typer.Typer(help="Phishing Email Analyzer", no_args_is_help=True)
@@ -82,6 +85,20 @@ _KIND_WORDS = {
 }
 
 
+def _plain(text: str | None, style: str = "", limit: int = 1000) -> Text:
+    """Text from an email, shown as plain text.
+
+    Rich reads things like [red] in a normal string as formatting, and a terminal follows
+    hidden control characters. An email must not be able to use either.
+    """
+    return Text(clean(text or "", limit=limit), style=style)
+
+
+def _ending(text: str | None) -> Text:
+    """For the lists: the end of a long address or file name, which is the part that matters."""
+    return Text(clean(text or "", keep_end=True, limit=100))
+
+
 @app.command("scan-eml")
 def scan_eml(
     files: Annotated[
@@ -123,43 +140,66 @@ def scan_eml(
                 # likely phishing or spam, or null when the email looks fine
                 "kind": verdict.kind,
                 **verdict.model_dump(mode="json"),
+                **({"report_error": error} if error else {}),
             }
-            for path, email, verdict in results
+            if email and verdict
+            else {"file": str(path), "error": error}
+            for path, email, verdict, error in results
         ]
-        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
-        return
+        # Anything unusual is written like \\u202e here, so it can't control the terminal either
+        typer.echo(json.dumps(payload, indent=2))
+    else:
+        for path, email, verdict, error in results:
+            console.rule(_plain(path.name, "bold"))
+            if email and verdict:
+                _show_result(console, email, verdict, verbose)
+                if error:
+                    console.print(Text(f"The report couldn't be written: {error}", style="red"))
+            else:
+                console.print(Text.assemble(("NOT CHECKED ", "bold red"), error or ""))
+                console.print("We couldn't read this file, so don't trust it.")
+    if any(error for *_, error in results):
+        raise typer.Exit(1)
 
-    for path, email, verdict in results:
-        style = _LEVEL_STYLE[verdict.level]
-        console.rule(f"[bold]{path.name}")
-        console.print(
-            f"[dim]From:[/]    {email.from_display or ''} <{email.from_addr or 'no clear address'}>"
+
+def _show_result(console: Console, email: Email, verdict: Verdict, verbose: bool) -> None:
+    # Two columns, so a long subject can't start a new line that looks like our own verdict
+    top = Table.grid(padding=(0, 1, 0, 0))
+    top.add_column(style="dim", no_wrap=True)
+    top.add_column(overflow="fold")  # the end of an address matters, so never cut it off
+
+    def line(label: str, name: str | None, address: str | None = None, end: str = "") -> None:
+        shown = _plain(name)
+        if address is not None:
+            shown.append(" <" if shown else "<").append_text(_plain(address)).append(f">{end}")
+        top.add_row(label, shown)
+
+    line("From:", email.from_display, email.from_addr or "no clear address")
+    if original := email.forwarded:
+        address = original.from_addr or "no clear address"
+        line("Orig.:", original.from_display, address, " (forwarded)")
+    line("Subject:", email.subject)
+    console.print(top)
+    style = _LEVEL_STYLE[verdict.level]
+    console.print(
+        f"[dim]Verdict:[/] [{style}] {verdict.level.upper()} [/] score {verdict.score}/100"
+        + (f"  {_KIND_WORDS[verdict.kind]}" if verdict.kind else "")
+        + ("  [yellow](partial: some checks unavailable)[/]" if verdict.partial else "")
+    )
+    table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+    table.add_column("pts", justify="right")
+    table.add_column("signal")
+    table.add_column("why", overflow="fold")
+    for f in verdict.findings:
+        if f.points == 0 and not f.force_critical and not verbose:
+            continue
+        table.add_row(
+            "!" if f.force_critical else str(f.points),
+            f.signal,
+            _plain(f.message),
+            style=("dim" if f.points == 0 else None),
         )
-        if email.forwarded:
-            console.print(
-                f"[dim]Orig.:[/]   {email.forwarded.from_display or ''} "
-                f"<{email.forwarded.from_addr}> (forwarded)"
-            )
-        console.print(f"[dim]Subject:[/] {email.subject}")
-        console.print(
-            f"[dim]Verdict:[/] [{style}] {verdict.level.upper()} [/] score {verdict.score}/100"
-            + (f"  {_KIND_WORDS[verdict.kind]}" if verdict.kind else "")
-            + ("  [yellow](partial: some checks unavailable)[/]" if verdict.partial else "")
-        )
-        table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
-        table.add_column("pts", justify="right")
-        table.add_column("signal")
-        table.add_column("why")
-        for f in verdict.findings:
-            if f.points == 0 and not f.force_critical and not verbose:
-                continue
-            table.add_row(
-                "!" if f.force_critical else str(f.points),
-                f.signal,
-                f.message,
-                style=("dim" if f.points == 0 else None),
-            )
-        console.print(table)
+    console.print(table)
 
 
 # `phish run` ends with this code when the mailbox stops accepting the saved sign-in
@@ -205,21 +245,35 @@ def _wait_for_mailbox(settings: Settings) -> MailProvider:
         delay = min(delay * 2, 300)
 
 
-async def _scan_files(files: list[Path], settings: Settings, offline: bool, report: bool):
+async def _scan_files(
+    files: list[Path], settings: Settings, offline: bool, report: bool
+) -> list[tuple[Path, Email | None, Verdict | None, str | None]]:
+    """The email and verdict of each file, or what went wrong when it can't be checked."""
     intel = None if offline else Intel(settings)
     analyzers = build_analyzers(settings, intel)
     reporter = (
         Reporter(settings, None, None if offline else Summarizer(settings)) if report else None
     )
     try:
-        results = []
+        results: list[tuple[Path, Email | None, Verdict | None, str | None]] = []
         for path in files:
-            email = parse_file(path)
-            verdict = await analyze_email(email, settings, analyzers)
-            results.append((path, email, verdict))
+            try:
+                email = parse_file(path)
+                if not is_email(email):
+                    results.append((path, None, None, "This doesn't look like an email."))
+                    continue
+                verdict = await analyze_email(email, settings, analyzers)
+            except Exception as exc:  # one strange email must not stop the others
+                results.append((path, None, None, describe_error(exc)))
+                continue
+            error = None
             if reporter:
-                written = await reporter.report("file", email, verdict, provider_id=path.stem)
-                typer.echo(f"Report: {written.html_path}", err=True)
+                try:
+                    written = await reporter.report("file", email, verdict, provider_id=path.stem)
+                    typer.echo(f"Report: {written.html_path}", err=True)
+                except Exception as exc:  # the verdict still counts
+                    error = describe_error(exc)
+            results.append((path, email, verdict, error))
         return results
     finally:
         if intel:
@@ -557,14 +611,27 @@ def report_command(
             mailbox = provider.mailbox()
             store.claim_unowned(provider.name, mailbox)
             raw = await asyncio.to_thread(provider.get_raw, message_id)
-            email = parse_message(raw, provider_id=message_id)
             analyzers = build_analyzers(settings, intel, store, mailbox)
-            verdict = await analyze_email(email, settings, analyzers)
-            row = store.get_row(mailbox, message_id)
-            rechecks = row.rechecks if row else 0
-            # Report what is saved. It can be the earlier verdict, if this check was incomplete.
-            saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
-            return await reporter.report(mailbox, email, saved.verdict())
+            try:
+                email = parse_message(raw, provider_id=message_id)
+                verdict = await analyze_email(email, settings, analyzers)
+                row = store.get_row(mailbox, message_id)
+                rechecks = row.rechecks if row else 0
+                # Report what is saved. It can be the earlier verdict, if this check was incomplete.
+                saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
+            except Exception as exc:
+                error = f"We couldn't check this email: {describe_error(exc)}"
+                typer.secho(error, fg="red", err=True)
+                raise typer.Exit(1) from None
+            verdict = saved.verdict()
+            note = " (partial: some checks unavailable)" if saved.partial else ""
+            typer.echo(f"{verdict.level.value.upper()} {verdict.score}/100{note}")
+            try:
+                return await reporter.report(mailbox, email, verdict)
+            except Exception as exc:  # the verdict is saved and still counts
+                error = f"The report couldn't be written: {describe_error(exc)}"
+                typer.secho(error, fg="red", err=True)
+                raise typer.Exit(1) from None
         finally:
             await intel.aclose()
             await reporter.aclose()
@@ -574,7 +641,6 @@ def report_command(
     except (AuthRequired, MessageGone, ProviderError) as exc:
         typer.secho(str(exc) or type(exc).__name__, fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{written.level.value.upper()} {written.score}/100")
     typer.echo(f"HTML: {written.html_path}")
     if written.pdf_path:
         typer.echo(f"PDF:  {written.pdf_path}")
@@ -601,17 +667,17 @@ def sandbox_list(
         return
     table = Table(box=None, header_style="bold")
     for column in ("id", "status", "file", "size", "verdict", "from", "subject"):
-        table.add_column(column)
+        table.add_column(column, overflow="fold")
     for job in jobs:
         row = store.get_row(job.provider, job.provider_id)
         table.add_row(
             str(job.id),
             job.status.value,
-            job.filename or job.sha256[:12],
+            _ending(job.filename or job.sha256[:12]),
             f"{job.size / 1024:.0f} KB",
             f"{job.verdict} ({job.threat_score})" if job.verdict else "",
-            (row.from_addr or "") if row else "",
-            ((row.subject or "")[:50]) if row else "",
+            _ending(row.from_addr if row else ""),
+            _plain(row.subject if row else "", limit=50),
         )
     Console().print(table)
     waiting = sum(1 for j in jobs if j.status is JobStatus.AWAITING_APPROVAL)
@@ -675,16 +741,18 @@ def recent(
     table = Table(box=None, header_style="bold")
     columns = ["scanned (UTC)", "level", "score", "from", "subject"]
     for column in ["id", *columns] if ids else columns:
-        table.add_column(column)
+        table.add_column(column, overflow="fold")
     for row in rows:
         lvl = Level(row.level) if row.level else None
         table.add_row(
             *([row.provider_id] if ids else []),
             row.scanned_at.strftime("%Y-%m-%d %H:%M"),
-            f"[{_LEVEL_STYLE[lvl]}]{lvl.value}[/]" if lvl else "[red]error[/]",
+            f"[{_LEVEL_STYLE[lvl]}]{lvl.value}[/]{' (partial)' if row.partial else ''}"
+            if lvl
+            else "[red]error[/]",
             "" if row.score is None else str(row.score),
-            row.from_addr or "",
-            (row.subject or row.error or "")[:70],
+            _ending(row.from_addr),
+            _plain(row.subject or row.error, limit=70),
         )
     Console().print(table if rows else "No scanned emails yet. Run `phish run` first.")
 
@@ -749,8 +817,8 @@ def doctor(config_path: ConfigOption = None) -> None:
         typer.echo("No threat-intel services configured. Add API keys to .env (see .env.example).")
         return
     for result in results:
-        mark = "[green]OK  [/]" if result.ok else "[red]FAIL[/]"
-        Console().print(f"{mark} {result.service}: {result.detail}")
+        mark = ("OK  ", "green") if result.ok else ("FAIL", "red")
+        Console().print(Text.assemble(mark, f" {result.service}: ", _plain(result.detail)))
     missing = [n for n, on in settings.configured_integrations().items() if not on]
     if missing:
         typer.echo(f"Not configured: {', '.join(missing)}")

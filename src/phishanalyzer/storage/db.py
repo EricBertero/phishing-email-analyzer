@@ -673,6 +673,14 @@ class Store:
         email: Email | None = None,
     ) -> ScannedEmail:
         """Record that a message couldn't be checked. An earlier verdict is kept, as partial."""
+        try:
+            return self._save_error(provider, provider_id, error, rechecks, email)
+        except Exception:  # the subject or sender can't be saved, so leave them out
+            return self._save_error(provider, provider_id, error, rechecks, None)
+
+    def _save_error(
+        self, provider: str, provider_id: str, error: str, rechecks: int, email: Email | None
+    ) -> ScannedEmail:
         with Session(self.engine) as s:
             row = s.exec(self._by_id(provider, provider_id)).first()
             if row is None:

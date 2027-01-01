@@ -554,3 +554,20 @@ def test_damaged_packed_word_stays_as_it_is():
 def test_sender_without_an_address_keeps_its_text():
     email = parse_message(email_with("From: =?utf-8?q?Caf=C3=A9_Rosa?="))
     assert (email.from_addr, email.from_display) == (None, "Café Rosa")
+
+
+def test_half_characters_are_replaced():
+    setting = "filename*=utf-7''%2b2AA-.exe"
+    email = parse_message(
+        email_with("Subject: =?utf-7?q?+2AA-?=", f"Content-Disposition: attachment; {setting}")
+    )
+    names = [email.subject, email.attachments[0].filename, *email.attachments[0].other_names]
+    "".join(name or "" for name in names).encode()  # fails on half a character
+    assert email.attachments[0].filename.endswith(".exe")
+
+
+@pytest.mark.parametrize("domain", ["paypal=?utf-7?q?+2AA-?=.com", "pay=?utf-7?q?+2AA-?=pal.com"])
+def test_half_character_does_not_hide_a_lookalike(domain):
+    raw = email_with(f"From: Support <a@{domain}>")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "headers.lookalike_domain" in {finding.signal for finding in verdict.findings}

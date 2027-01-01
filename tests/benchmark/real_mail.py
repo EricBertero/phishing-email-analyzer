@@ -96,12 +96,10 @@ def real_mail(folder: Path) -> list[tuple[str, bytes]]:
 
 def _parse(name: str, data: bytes) -> Email:
     try:
-        email = parse_message(data)
+        # a check that fails writes this name into the log
+        return parse_message(data, provider_id=name)
     except Exception as exc:  # the error itself could show a piece of the email
         raise ValueError(f"could not read {name}: {type(exc).__name__}") from None
-    # a check that fails writes this into the log
-    email.message_id = name
-    return email
 
 
 def score(emails: list[tuple[str, bytes]]) -> list[Verdict]:
