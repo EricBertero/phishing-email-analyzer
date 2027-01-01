@@ -161,7 +161,7 @@ def _show_result(console: Console, email: Email, verdict: Verdict, verbose: bool
     # Two columns, so a long subject can't start a new line that looks like our own verdict
     top = Table.grid(padding=(0, 1, 0, 0))
     top.add_column(style="dim", no_wrap=True)
-    top.add_column()
+    top.add_column(overflow="fold")  # the end of an address matters, so never cut it off
 
     def line(label: str, name: str | None, address: str | None = None, end: str = "") -> None:
         shown = _plain(name)
@@ -184,7 +184,7 @@ def _show_result(console: Console, email: Email, verdict: Verdict, verbose: bool
     table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
     table.add_column("pts", justify="right")
     table.add_column("signal")
-    table.add_column("why")
+    table.add_column("why", overflow="fold")
     for f in verdict.findings:
         if f.points == 0 and not f.force_critical and not verbose:
             continue
@@ -614,9 +614,17 @@ def report_command(
                 rechecks = row.rechecks if row else 0
                 # Report what is saved. It can be the earlier verdict, if this check was incomplete.
                 saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
-                return await reporter.report(mailbox, email, saved.verdict()), saved.partial
             except Exception as exc:
                 error = f"We couldn't check this email: {describe_error(exc)}"
+                typer.secho(error, fg="red", err=True)
+                raise typer.Exit(1) from None
+            verdict = saved.verdict()
+            note = " (partial: some checks unavailable)" if saved.partial else ""
+            typer.echo(f"{verdict.level.value.upper()} {verdict.score}/100{note}")
+            try:
+                return await reporter.report(mailbox, email, verdict)
+            except Exception as exc:  # the verdict is saved and still counts
+                error = f"The report couldn't be written: {describe_error(exc)}"
                 typer.secho(error, fg="red", err=True)
                 raise typer.Exit(1) from None
         finally:
@@ -624,12 +632,10 @@ def report_command(
             await reporter.aclose()
 
     try:
-        written, partial = asyncio.run(main())
+        written = asyncio.run(main())
     except (AuthRequired, MessageGone, ProviderError) as exc:
         typer.secho(str(exc) or type(exc).__name__, fg="red", err=True)
         raise typer.Exit(1) from exc
-    note = " (partial: some checks unavailable)" if partial else ""
-    typer.echo(f"{written.level.value.upper()} {written.score}/100{note}")
     typer.echo(f"HTML: {written.html_path}")
     if written.pdf_path:
         typer.echo(f"PDF:  {written.pdf_path}")
@@ -656,7 +662,7 @@ def sandbox_list(
         return
     table = Table(box=None, header_style="bold")
     for column in ("id", "status", "file", "size", "verdict", "from", "subject"):
-        table.add_column(column)
+        table.add_column(column, overflow="fold")
     for job in jobs:
         row = store.get_row(job.provider, job.provider_id)
         table.add_row(
@@ -730,7 +736,7 @@ def recent(
     table = Table(box=None, header_style="bold")
     columns = ["scanned (UTC)", "level", "score", "from", "subject"]
     for column in ["id", *columns] if ids else columns:
-        table.add_column(column)
+        table.add_column(column, overflow="fold")
     for row in rows:
         lvl = Level(row.level) if row.level else None
         table.add_row(

@@ -564,3 +564,10 @@ def test_half_characters_are_replaced():
     names = [email.subject, email.attachments[0].filename, *email.attachments[0].other_names]
     "".join(name or "" for name in names).encode()  # fails on half a character
     assert email.attachments[0].filename.endswith(".exe")
+
+
+@pytest.mark.parametrize("domain", ["paypal=?utf-7?q?+2AA-?=.com", "pay=?utf-7?q?+2AA-?=pal.com"])
+def test_half_character_does_not_hide_a_lookalike(domain):
+    raw = email_with(f"From: Support <a@{domain}>")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "headers.lookalike_domain" in {finding.signal for finding in verdict.findings}

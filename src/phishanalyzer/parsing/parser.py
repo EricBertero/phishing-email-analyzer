@@ -38,7 +38,8 @@ def _as_written(value: str) -> str:
 
 def _savable(text: str) -> str:
     """Some charsets give half characters, which can't be saved and crash everything later."""
-    return text.encode("utf-8", errors="replace").decode("utf-8")
+    # Not a "?", because the checks have to see that there's something odd in an address
+    return re.sub("[\ud800-\udfff]", "\ufffd", text)
 
 
 def _header_items(msg: Message) -> list[tuple[str, str]]:

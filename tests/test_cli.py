@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from phishanalyzer import __version__
@@ -321,15 +322,44 @@ def test_file_that_is_no_email_is_not_called_clean(tmp_path, monkeypatch):
     assert "NOT CHECKED" in result.output and "CLEAN" not in result.output
 
 
-def test_report_says_when_an_email_cannot_be_checked(tmp_path, monkeypatch):
+@pytest.mark.parametrize("word", ["a" * 150, "a-" * 75])
+def test_long_address_is_not_cut_off(tmp_path, monkeypatch, word):
+    monkeypatch.chdir(tmp_path)
+    address = f"service@paypal.com.{word}.bad.example"
+    file = _eml(tmp_path / "a.eml", f"PayPal <{address}>", f"http://{word}.example/END")
+    for width in ("60", "100", "160"):
+        result = runner.invoke(app, ["scan-eml", file, "--offline"], env={"COLUMNS": width})
+        shown = "".join(result.output.split())
+        assert f"<{address}>" in shown and f"{word}.example/END" in shown
+
+
+def _report(tmp_path, monkeypatch, file):
+    """Run `phish report` on a made-up mailbox with one email, without any online checks."""
     from types import SimpleNamespace
+
+    from phishanalyzer.analyzers import offline_analyzers
 
     monkeypatch.chdir(tmp_path)
     _sandbox_config(tmp_path)
-    raw = Path(_too_deep(tmp_path / "deep.eml")).read_bytes()
+    raw = Path(file).read_bytes()
     mailbox = SimpleNamespace(name="gmail", mailbox=lambda: "gmail", get_raw=lambda _: raw)
     monkeypatch.setattr("phishanalyzer.cli._connect", lambda *_, **__: mailbox)
-    result = runner.invoke(app, ["report", "m1"])
+    monkeypatch.setattr("phishanalyzer.cli.build_analyzers", lambda s, *_: offline_analyzers(s))
+    return runner.invoke(app, ["report", "m1"])
+
+
+def test_report_that_fails_still_gives_the_verdict(tmp_path, monkeypatch):
+    async def broken(*_, **__):
+        raise OSError
+
+    monkeypatch.setattr("phishanalyzer.cli.Reporter.report", broken)
+    result = _report(tmp_path, monkeypatch, _eml(tmp_path / "a.eml", "a@b.example"))
+    assert result.exit_code == 1
+    assert "/100" in result.output and "The report couldn't be written" in result.output
+
+
+def test_report_says_when_an_email_cannot_be_checked(tmp_path, monkeypatch):
+    result = _report(tmp_path, monkeypatch, _too_deep(tmp_path / "deep.eml"))
     assert result.exit_code == 1
     assert "We couldn't check this email: RecursionError" in result.output
 
