@@ -27,7 +27,7 @@ from phishanalyzer.config import load_settings as read_settings
 from phishanalyzer.errors import describe_error
 from phishanalyzer.intel import Intel
 from phishanalyzer.models import Email, Kind, Level, Verdict
-from phishanalyzer.parsing import parse_file, parse_message
+from phishanalyzer.parsing import is_email, parse_file, parse_message
 from phishanalyzer.pipeline import analyze_email
 from phishanalyzer.providers import (
     AuthRequired,
@@ -86,7 +86,7 @@ _KIND_WORDS = {
 
 
 def _plain(text: str | None, style: str = "", limit: int = 1000) -> Text:
-    """Text from an email, shown exactly as it is.
+    """Text from an email, shown as plain text.
 
     Rich reads things like [red] in a normal string as formatting, and a terminal follows
     hidden control characters. An email must not be able to use either.
@@ -135,36 +135,46 @@ def scan_eml(
                 # likely phishing or spam, or null when the email looks fine
                 "kind": verdict.kind,
                 **verdict.model_dump(mode="json"),
+                **({"report_error": error} if error else {}),
             }
             if email and verdict
             else {"file": str(path), "error": error}
             for path, email, verdict, error in results
         ]
-        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        # Anything unusual is written like \\u202e here, so it can't control the terminal either
+        typer.echo(json.dumps(payload, indent=2))
     else:
         for path, email, verdict, error in results:
             console.rule(_plain(path.name, "bold"))
             if email and verdict:
                 _show_result(console, email, verdict, verbose)
+                if error:
+                    console.print(Text(f"The report couldn't be written: {error}", style="red"))
             else:
-                console.print(f"[dim]Verdict:[/] [bold red]NOT CHECKED[/] {error}")
-                console.print("We couldn't read this email, so don't trust it.")
+                console.print(Text.assemble(("NOT CHECKED ", "bold red"), error or ""))
+                console.print("We couldn't read this file, so don't trust it.")
     if any(error for *_, error in results):
         raise typer.Exit(1)
 
 
 def _show_result(console: Console, email: Email, verdict: Verdict, verbose: bool) -> None:
+    # Two columns, so a long subject can't start a new line that looks like our own verdict
+    top = Table.grid(padding=(0, 1, 0, 0))
+    top.add_column(style="dim", no_wrap=True)
+    top.add_column()
+
     def line(label: str, name: str | None, address: str | None = None, end: str = "") -> None:
-        shown = Text.assemble((f"{label:<8} ", "dim"), _plain(name))
+        shown = _plain(name)
         if address is not None:
-            shown.append(" <").append_text(_plain(address)).append(f">{end}")
-        console.print(shown)
+            shown.append(" <" if shown else "<").append_text(_plain(address)).append(f">{end}")
+        top.add_row(label, shown)
 
     line("From:", email.from_display, email.from_addr or "no clear address")
     if original := email.forwarded:
         address = original.from_addr or "no clear address"
         line("Orig.:", original.from_display, address, " (forwarded)")
     line("Subject:", email.subject)
+    console.print(top)
     style = _LEVEL_STYLE[verdict.level]
     console.print(
         f"[dim]Verdict:[/] [{style}] {verdict.level.upper()} [/] score {verdict.score}/100"
@@ -244,14 +254,21 @@ async def _scan_files(
         for path in files:
             try:
                 email = parse_file(path)
+                if not is_email(email):
+                    results.append((path, None, None, "This doesn't look like an email."))
+                    continue
                 verdict = await analyze_email(email, settings, analyzers)
             except Exception as exc:  # one strange email must not stop the others
                 results.append((path, None, None, describe_error(exc)))
                 continue
-            results.append((path, email, verdict, None))
+            error = None
             if reporter:
-                written = await reporter.report("file", email, verdict, provider_id=path.stem)
-                typer.echo(f"Report: {written.html_path}", err=True)
+                try:
+                    written = await reporter.report("file", email, verdict, provider_id=path.stem)
+                    typer.echo(f"Report: {written.html_path}", err=True)
+                except Exception as exc:  # the verdict still counts
+                    error = describe_error(exc)
+            results.append((path, email, verdict, error))
         return results
     finally:
         if intel:
@@ -593,25 +610,26 @@ def report_command(
             try:
                 email = parse_message(raw, provider_id=message_id)
                 verdict = await analyze_email(email, settings, analyzers)
+                row = store.get_row(mailbox, message_id)
+                rechecks = row.rechecks if row else 0
+                # Report what is saved. It can be the earlier verdict, if this check was incomplete.
+                saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
+                return await reporter.report(mailbox, email, saved.verdict()), saved.partial
             except Exception as exc:
                 error = f"We couldn't check this email: {describe_error(exc)}"
                 typer.secho(error, fg="red", err=True)
                 raise typer.Exit(1) from None
-            row = store.get_row(mailbox, message_id)
-            rechecks = row.rechecks if row else 0
-            # Report what is saved. It can be the earlier verdict, if this check was incomplete.
-            saved = store.save_result(mailbox, email, verdict, rechecks=rechecks)
-            return await reporter.report(mailbox, email, saved.verdict())
         finally:
             await intel.aclose()
             await reporter.aclose()
 
     try:
-        written = asyncio.run(main())
+        written, partial = asyncio.run(main())
     except (AuthRequired, MessageGone, ProviderError) as exc:
         typer.secho(str(exc) or type(exc).__name__, fg="red", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{written.level.value.upper()} {written.score}/100")
+    note = " (partial: some checks unavailable)" if partial else ""
+    typer.echo(f"{written.level.value.upper()} {written.score}/100{note}")
     typer.echo(f"HTML: {written.html_path}")
     if written.pdf_path:
         typer.echo(f"PDF:  {written.pdf_path}")
@@ -718,7 +736,9 @@ def recent(
         table.add_row(
             *([row.provider_id] if ids else []),
             row.scanned_at.strftime("%Y-%m-%d %H:%M"),
-            f"[{_LEVEL_STYLE[lvl]}]{lvl.value}[/]" if lvl else "[red]error[/]",
+            f"[{_LEVEL_STYLE[lvl]}]{lvl.value}[/]{' (partial)' if row.partial else ''}"
+            if lvl
+            else "[red]error[/]",
             "" if row.score is None else str(row.score),
             _plain(row.from_addr),
             _plain(row.subject or row.error, limit=70),

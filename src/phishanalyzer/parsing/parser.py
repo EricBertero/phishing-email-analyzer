@@ -36,6 +36,11 @@ def _as_written(value: str) -> str:
     return _ODD.sub("?", text)
 
 
+def _savable(text: str) -> str:
+    """Some charsets give half characters, which can't be saved and crash everything later."""
+    return text.encode("utf-8", errors="replace").decode("utf-8")
+
+
 def _header_items(msg: Message) -> list[tuple[str, str]]:
     items = []
     for name, value in msg.raw_items():
@@ -46,7 +51,7 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
             text = str(msg.policy.header_fetch_parse(name, value))
         except Exception:  # malformed header: keep the raw text rather than dropping it
             text = str(value)
-        items.append((name, " ".join(text.split())))
+        items.append((name, _savable(" ".join(text.split()))))
     return items
 
 
@@ -57,8 +62,7 @@ def _decode_text(part: EmailMessage) -> str:
         text = payload.decode(safe_charset(part.get_content_charset()), errors="replace")
     except (LookupError, ValueError):  # some charsets fail even with errors="replace"
         text = payload.decode("utf-8", errors="replace")
-    # Some charsets give half characters that can't be saved and crash the checks later
-    return text.encode("utf-8", errors="replace").decode("utf-8")
+    return _savable(text)
 
 
 # how often to split a message inside a message by hand
@@ -112,13 +116,19 @@ def _leaves(
         yield part
 
 
+def _file_name(part: EmailMessage) -> str | None:
+    name = part.get_filename()
+    return _savable(name) if name else None
+
+
 def _other_names(part: EmailMessage) -> list[str]:
     """All the names a mail program could show for a file, except the one we use."""
     names: list[str] = []
     for header in ("Content-Disposition", "Content-Type"):
         readings = getattr(part.get(header), "readings", {})
         names += readings.get("filename", []) + readings.get("name", [])
-    return [name for name in dict.fromkeys(names) if name and name != part.get_filename()]
+    names = [_savable(name) for name in names]
+    return [name for name in dict.fromkeys(names) if name and name != _file_name(part)]
 
 
 def _is_attachment(part: EmailMessage, data: bytes) -> bool:
@@ -207,7 +217,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         if _is_attachment(part, payload) or second_page:
             email.attachments.append(
                 Attachment(
-                    filename=part.get_filename(),
+                    filename=_file_name(part),
                     content_type=kind,
                     size=len(payload),
                     sha256=hashlib.sha256(payload).hexdigest(),
@@ -238,6 +248,12 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
 
     email.forwarded = parse_forwarded(email.text_body or html_to_text(email.html_body))
     return email
+
+
+def is_email(email: Email) -> bool:
+    """False for a file that has none of the lines every email starts with."""
+    known = {"from", "to", "subject", "date", "message-id", "received"}
+    return any(name.lower() in known for name, _ in email.headers)
 
 
 def parse_file(path: Path) -> Email:

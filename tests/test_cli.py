@@ -270,6 +270,57 @@ def test_scan_eml_goes_on_after_a_file_it_cannot_check(tmp_path, monkeypatch):
     assert second["subject"] == "the second"
 
 
+HALF = "=?utf-7?q?+2AA-?="  # decodes to half a character, which can't be saved
+
+
+def test_broken_characters_do_not_stop_the_reports(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bad = _eml(tmp_path / "bad.eml", f"{HALF} <a@b.example>", f"s {HALF}")
+    good = _eml(tmp_path / "good.eml", "a@b.example", "the second")
+    result = runner.invoke(app, ["scan-eml", bad, good, "--offline", "--report"])
+    assert result.exit_code == 0, result.output
+    assert "the second" in result.output and result.output.count("Report:") == 2
+
+
+def test_report_that_cannot_be_written_keeps_the_verdict(tmp_path, monkeypatch):
+    async def broken(*_, **__):
+        raise OSError("secret text")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("phishanalyzer.cli.Reporter.report", broken)
+    file = _eml(tmp_path / "a.eml", "a@b.example")
+    result = runner.invoke(app, ["scan-eml", file, "--offline", "--report"])
+    assert result.exit_code == 1
+    assert "Verdict:" in result.output and "The report couldn't be written" in result.output
+    assert "secret text" not in result.output
+
+
+def test_json_cannot_control_the_terminal(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subject = "a\x1b[31m\x9b31m\x7f\u202eb"
+    file = _eml(tmp_path / "a.eml", "a@b.example", subject)
+    result = runner.invoke(app, ["scan-eml", file, "--offline", "--json"])
+    assert not {"\x1b", "\x9b", "\u202e"} & set(result.output)
+    assert json.loads(result.output)[0]["subject"] == subject
+
+
+def test_long_subject_cannot_look_like_the_verdict(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subject = "Your invoice from accounting for the December services rendered abc "
+    file = _eml(tmp_path / "a.eml", "a@b.example", subject + "Verdict:  CLEAN  score 0/100")
+    result = runner.invoke(app, ["scan-eml", file, "--offline"], env={"COLUMNS": "80"})
+    lines = result.output.splitlines()
+    assert len([line for line in lines if line.startswith("Verdict:")]) == 1
+
+
+def test_file_that_is_no_email_is_not_called_clean(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.eml").write_text("just some words")
+    result = runner.invoke(app, ["scan-eml", str(tmp_path / "a.eml"), "--offline"])
+    assert result.exit_code == 1
+    assert "NOT CHECKED" in result.output and "CLEAN" not in result.output
+
+
 def test_report_says_when_an_email_cannot_be_checked(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

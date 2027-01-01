@@ -116,7 +116,7 @@ Made by Eric on 2026-12-27.
 | 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. The count is saved, so a restart goes on counting too. | Engineering | done |
 | 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts, using the fonts on the computer. A character no font has shows as a question mark, with a note that the HTML report has it. | Engineering | done |
 | 512 | Odd headers can't stop the scan | An email with very long or oddly written headers is read about as fast as any other, and nothing in it is left out of the checks. | Engineering | done |
-| 513 | Odd emails can't upset the terminal or the upload page | `phish` shows names and subjects exactly as they are, without formatting or control codes from the email. An email that can't be read is shown as not checked, and the other files still get their result. | Engineering | done |
+| 513 | Odd emails can't upset the terminal or the upload page | `phish` shows names and subjects as plain text, without formatting or control codes from the email. An email that can't be read is shown as not checked, and the other files still get their result. | Engineering | done |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails, reports and scan requests, and the uploaded files. The upload page explains Outlook too. | Engineering | done |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |
