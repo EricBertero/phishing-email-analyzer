@@ -481,8 +481,8 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
         return name, ""
     if place == MESSAGE:
         # Most checks keep a list of phrases, the scam checks keep just one
-        # A secret payment also has the "don't tell anyone" part
-        one = [evidence.get("phrase"), evidence.get("pressure")]
+        # A secret payment also has the "don't tell anyone" part, and a small fee its amount
+        one = [evidence.get(name) for name in ("phrase", "amount", "pressure")]
         phrases = [*_items(evidence.get("phrases")), *one]
         found = [clean(p) for p in phrases if isinstance(p, str)]
         return ", ".join(f"“{p}”" for p in found[:3]), ""

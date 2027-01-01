@@ -251,6 +251,9 @@ def test_a_secret_payment_shows_the_amount_and_the_secrecy():
     x = explain(row(Level.HIGH, finding("fraud.secret_payment", 40, evidence=saved)))
     assert "48,500 EUR" in x.evidence[0].value
     assert "keep this confidential" in x.evidence[0].value
+    saved = {"phrase": "parcel", "amount": "$2.95"}
+    x = explain(row(Level.HIGH, finding("fraud.small_fee", 30, evidence=saved)))
+    assert "$2.95" in x.evidence[0].value
 
 
 @pytest.mark.parametrize(

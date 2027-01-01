@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterator
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
@@ -259,12 +260,16 @@ _TIMES = (
     r"(?: ?(?:k|m|mio|mrd|thousand|(?:m|b)illions?|mille|mila|mil|milion[ei]|millones|tausend"
     r"|millionen)\b)?"
 )
-# A long number without dots can be a bank account, so only a short one counts as an amount.
-# It also can't be the end of a longer number.
-_GROUPS = r"\d{1,3}(?:[.,']\d{3}){1,3}|\d{1,3}(?: \d{3}){1,2}"
+_GROUPS = r"\d{1,3}(?:[.,']\d{3}){1,3}|\d{1,3} \d{3}"
 _WHOLE_AMOUNT = re.compile(
-    rf"{_UNIT} ?(?:{_GROUPS}|\d{{1,7}}){_CENTS}{_TIMES}(?: ?{_UNIT})?"
+    rf"{_UNIT} ?(?:{_GROUPS}|\d{{1,6}}){_CENTS}{_TIMES}(?: ?{_UNIT})?"
     rf"|(?<!\d)(?<!\d[-.,'/ ])(?:{_GROUPS}|\d{{1,6}}){_CENTS}{_TIMES} ?{_UNIT}",
+    re.I,
+)
+# A number after these is a bank account, a phone number or a code, also with a $ next to it
+_NOT_MONEY = re.compile(
+    r"\b(?:account|acct|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card|number"
+    r"|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
     re.I,
 )
 _PAYMENT_ASK = any_of(
@@ -756,7 +761,7 @@ def short_phrase(text: str) -> str:
 
     The words in between can be private, and message text must not be saved.
     """
-    amount = _WHOLE_AMOUNT.search(text)
+    amount = next(amounts(text), None)
     if amount:
         # the amount is what the reader has to see, so it's never cut or hidden
         parts = (_shorten(text[: amount.start()]), amount.group(0), _shorten(text[amount.end() :]))
@@ -773,6 +778,16 @@ def _shorten(text: str) -> str:
     return text
 
 
+def amounts(text: str, start: int = 0, end: int | None = None) -> Iterator[re.Match[str]]:
+    """Every amount of money, but no account, card or phone number."""
+    for amount in _WHOLE_AMOUNT.finditer(text, start, len(text) if end is None else end):
+        before = text[max(0, amount.start() - 20) : amount.start()]
+        # the end of a longer number, like (555) 123456
+        rest = amount.group(0)[0].isdigit() and re.search(r"\d\W{0,4}$", before)
+        if not rest and not _NOT_MONEY.search(before):
+            yield amount
+
+
 def with_amount(match: re.Match[str], room: int = 0) -> str:
     """The matched words up to the end of the amount, because a pattern can stop inside of it.
 
@@ -780,13 +795,13 @@ def with_amount(match: re.Match[str], room: int = 0) -> str:
     """
     text, start, end = match.string, match.start(), match.end()
     after = _SENTENCE_END.split(text[end : end + room + 40])[0]
-    for amount in _WHOLE_AMOUNT.finditer(text, start, end + len(after)):
+    for amount in amounts(text, start, end + len(after)):
         if amount.end() >= end and amount.start() <= end + room:
             return text[start : amount.end()]
     # "for 500 EUR please send a transfer" has it in front
-    if room and not _WHOLE_AMOUNT.search(match.group(0)):
+    if room and not next(amounts(match.group(0)), None):
         before = len(_SENTENCE_END.split(text[max(0, start - room) : start])[-1])
-        if amount := _WHOLE_AMOUNT.search(text, start - before, start):
+        if amount := next(amounts(text, start - before, start), None):
             return text[amount.start() : end]
     return match.group(0)
 
@@ -794,6 +809,8 @@ def with_amount(match: re.Match[str], room: int = 0) -> str:
 def _hosts(links: list[Url]) -> list[str]:
     """The sites of the links. The one where you would sign in comes first."""
     best: dict[str, int] = {}
+    # a text that only one link has says more than thirty times "Read more"
+    texts_seen = Counter(link.display_text for link in links)
     for link in links:
         host = hostname_of_url(link.url)
         if not host:
@@ -808,6 +825,7 @@ def _hosts(links: list[Url]) -> list[str]:
             CREDENTIAL_REQUEST.search(words),
             on_abused_hosting(host),
             _bait_words(host),
+            texts_seen[link.display_text] == 1,
         )
         best[host] = max(best.get(host, 0), sum(bool(sign) for sign in signs))
     # Save only the site name, because the rest of a link can hold a secret token. Sites that look

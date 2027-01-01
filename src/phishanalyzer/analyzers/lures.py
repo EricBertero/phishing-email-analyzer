@@ -24,6 +24,7 @@ from phishanalyzer.analyzers.foreign_links import ForeignLink, foreign_links, li
 from phishanalyzer.analyzers.fraud import (
     _LOGIN,
     NEAR,
+    amounts,
     any_of,
     find_request,
     find_requests,
@@ -689,7 +690,7 @@ class LureAnalyzer:
         page = any(name.endswith(PAGE_ENDINGS) for name in files)
         clicks = page or any(u.source in ("html", "text", "qr") for u in email.urls)
 
-        def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
+        def add(signal: str, points: int, message: str, phrase: re.Match[str], **more) -> None:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
             words = (phrase.group(0) if signal in _SECRETS else with_amount(phrase, 15)).split()
             # what sits between "enter" and "password" could be a real password
@@ -697,7 +698,7 @@ class LureAnalyzer:
                 words = [words[0], "...", words[-1]]
             # here the password is the last word, so nothing from the message is kept
             saved = {} if signal == "file_password" else {"phrase": " ".join(words)}
-            findings.append(make_finding(signal, points, severity, message, **saved))
+            findings.append(make_finding(signal, points, severity, message, **saved, **more))
 
         # fraud.py already counts a code that leads to a sign-in
         if any(u.source == "qr" for u in email.urls) and not official and not _LOGIN.search(text):
@@ -793,6 +794,8 @@ class LureAnalyzer:
         """Stories that end with a link, a QR code or a web page to open."""
         fee = _together(text, _PARCEL, _FEE, _STUCK, _PAY)
         if fee:
+            around = slice(max(0, fee.start() - NEAR), fee.end() + NEAR)
+            amount = next(amounts(text[around]), None)
             tiny = _TINY_AMOUNT.search(text) and _PARCEL_ONLY.search(fee.group(0))
             add(
                 "small_fee",
@@ -801,6 +804,7 @@ class LureAnalyzer:
                 "Scammers use a small fee to get your card number. Check on the company's own "
                 "site.",
                 fee,
+                **({"amount": amount.group(0)} if amount else {}),
             )
 
         refund = _together(text, _REFUND, _CLAIM)

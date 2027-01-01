@@ -299,6 +299,8 @@ DECOYS = "".join(f'<a href="https://a{n}.example/news">More</a>' for n in range(
         '<a href="https://zz-real.pages.dev/x7">-</a>',
         '<a href="https://zz-real.example/x7">Continue</a>',
         '<a href="https://zz-real.example/x7">Jetzt anmelden</a>',
+        '<a href="https://zz-real.example/x7">Inloggen</a>',
+        '<a href="https://zz-real.example/x7"><img src="b.png"></a>',
     ],
 )
 def test_the_sign_in_site_is_saved_between_many_other_links(link):
@@ -315,7 +317,7 @@ def test_the_sign_in_site_is_saved_between_many_other_links(link):
         ("Please send a payment to our new partner for USD 1,250,000.00.", "USD 1,250,000.00"),
         ("Please arrange the transfer of 12 345,67 euros today.", "12 345,67 euros"),
         ("Please approve the payment of $4.5 million today.", "$4.5 million"),
-        ("Please approve the payment of \u20ac1234567 today.", "\u20ac1234567"),
+        ("Please approve the payment of \u20ac124500 today.", "\u20ac124500"),
         ("Please make a wire transfer of CA$4,500 today.", "CA$4,500"),
         ("Please make a wire transfer of CHF 12'500.50 today.", "CHF 12'500.50"),
         ("Please make a wire transfer of \u20ac2,5 Mio today.", "\u20ac2,5 Mio"),
@@ -340,6 +342,14 @@ def test_the_whole_amount_is_saved(text, amount):
         "555-1234567$",
         "123456 789012345 $",
         "078051120 $",
+        "account 123 456 789",
+        "account 123456",
+        "account 12 345 678 $500",
+        "account $1234567",
+        "account no. $ 123 456",
+        "$ 123 456 789",
+        "(555) 123456$",
+        "4111 - 1111 - 1111 - 111111 $",
     ],
 )
 def test_account_and_card_numbers_are_never_saved(number):
@@ -375,5 +385,5 @@ def test_an_amount_in_another_sentence_is_not_the_one_asked_for():
 def test_the_amount_of_a_parcel_fee_is_complete():
     text = "Your parcel is on hold. Pay the customs fee of $2.95: https://track.example/x"
     refund = "You are due a tax refund of $1,482.35. Claim it: https://track.example/x"
-    assert "fraud.small_fee" in found(from_=COMPANY, text=text)
+    assert evidence("fraud.small_fee", from_=COMPANY, text=text)["amount"] == "$2.95"
     assert evidence("fraud.refund_lure", from_=COMPANY, text=refund)["phrase"].endswith("$1,482.35")
