@@ -605,6 +605,23 @@ def test_part_that_programs_read_differently_is_unclear(headers, body):
     assert parse_message(email_with("From: a@b.example", *headers, body=body)).parts_unclear
 
 
+@pytest.mark.parametrize(("file", "more"), [(b"MZ bad!", "xxx"), (b"MZ bad!!", "xx")])
+def test_letters_behind_the_end_do_not_change_a_file(file, more):
+    # Python 3.13 gives up here and 3.12 doesn't
+    body = base64.b64encode(file).decode() + more
+    raw = email_with("Content-Disposition: attachment; filename=a.bin", PACKED, body=body)
+    email = parse_message(raw)
+    assert email.attachments[0].data == file
+    assert email.parts_unclear
+
+
+def test_readable_words_that_say_they_are_packed():
+    body = "Your account is locked verify your password now or it will be suspended"
+    for more in ("", "x", "xx", "xxx"):
+        raw = email_with("Content-Type: text/plain", PACKED, body=body + more)
+        assert parse_message(raw).parts_unclear
+
+
 @pytest.mark.parametrize("more", ["", "x", "xx", "xxx"])
 def test_readable_text_that_says_it_is_packed(more):
     # one of these four has the length where the library hands over the text as it is

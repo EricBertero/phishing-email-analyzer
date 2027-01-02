@@ -36,7 +36,7 @@ _ODD = re.compile(r"[^\S \t\r\n]|[\x00-\x08\x0e-\x1f\x7f]")
 
 _PACKING = "Content-Transfer-Encoding"
 # what never belongs in a part packed with base64
-_NOT_PACKED = re.compile(r"[^A-Za-z0-9+/=\s]")
+_NOT_PACKED = re.compile(r"[^A-Za-z0-9+/=\s]|\S[ \t]+\S")
 
 
 def _as_written(value: str) -> str:
@@ -68,13 +68,18 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
 def _content(part: EmailMessage) -> bytes:
     """What's in a part, unpacked."""
     body = part._payload  # type: ignore[attr-defined]
+    data = part.get_payload(decode=True) or b""
     if isinstance(body, str) and str(part.get(_PACKING, "")).lower() == "base64":
-        letters = re.sub(r"[\s=]+", "", body)
-        # One letter too many and the library gives up. Mail programs just leave it out. With
-        # other characters in there it's most likely readable text, so that stays as it is.
-        if len(letters) % 4 == 1 and not _NOT_PACKED.search(letters):
-            return binascii.a2b_base64(letters[:-1])
-    return part.get_payload(decode=True) or b""
+        # One letter too many and the library gives up, so we get the text back as it was. Mail
+        # programs just leave that letter out. With other characters in there it's most likely
+        # readable text, so that stays as it is.
+        gave_up = data == b"".join(body.encode("ascii", "surrogateescape").splitlines())
+        if gave_up and not _NOT_PACKED.search(body):
+            # "=" is the end, and the letters behind it would change the file
+            letters = "".join(body.split("=", 1)[0].split())
+            letters = letters[: len(letters) - (len(letters) % 4 == 1)]
+            return binascii.a2b_base64(letters + "=" * (-len(letters) % 4))
+    return data
 
 
 def _decode_text(part: EmailMessage) -> str:
