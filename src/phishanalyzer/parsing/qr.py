@@ -16,9 +16,9 @@ from collections.abc import Iterator
 
 import zxingcpp
 from PIL import Image, ImageSequence
-from pypdf import PdfReader
 
 from phishanalyzer.domains import is_ip, registrable_domain
+from phishanalyzer.parsing.pdf import TimedPdf, as_png, picture_limit, unpack_limit
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +86,11 @@ class QrReader:
         late = self._deadline is not None and time.monotonic() > self._deadline
         return late or self._pictures >= MAX_PICTURES
 
+    def _check_time(self) -> None:
+        # read() catches this and remembers that something was skipped
+        if self._deadline is not None and time.monotonic() > self._deadline:
+            raise TimeoutError
+
     def _image(self, data: bytes) -> None:
         # opening only reads the header, so the size is known before the picture is unpacked
         with Image.open(io.BytesIO(data), formats=_FORMATS) as image:
@@ -119,7 +124,7 @@ class QrReader:
 
     def _pdf(self, data: bytes) -> None:
         found_before = len(self.texts)
-        pages = PdfReader(io.BytesIO(data)).pages
+        pages = TimedPdf(data, self._check_time).pages
         # a long PDF is only checked at the start
         if len(pages) > MAX_PDF_PAGES:
             self.skipped = True
@@ -145,7 +150,15 @@ class QrReader:
         elif int(item["/Width"]) * int(item["/Height"]) > MAX_PIXELS:
             self.skipped = True
         else:
-            self._decode(item.decode_as_image())
+            try:
+                if png := as_png(item):
+                    self._image(png)
+                    return
+            except OSError:  # a small mistake inside, which the slow way below doesn't mind
+                self._check_time()
+            # other ways of packing are slow to undo, about a second for 6 MB
+            with unpack_limit(picture_limit(item) or 3 * MAX_PIXELS):
+                self._decode(item.decode_as_image())
 
 
 def _pdf_pictures(holder, seen: set[int], depth: int = 0) -> Iterator:

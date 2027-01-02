@@ -32,6 +32,27 @@ class Level(StrEnum):
         return list(Level).index(self)
 
 
+class FileContents(BaseModel):
+    """What was found inside an attached PDF, Office file or disk image."""
+
+    links: list[str] = Field(default_factory=list)
+    # names of the files packed into it
+    files: list[str] = Field(default_factory=list)
+    # a PDF that has a script, or that starts a program
+    script: bool = False
+    starts_program: bool = False
+    # an Office file with macros, and macros that start by themselves and run or download things
+    macros: bool = False
+    macros_attack: bool = False
+    # the websites an Office file gets a part of itself from when it's opened
+    outside: list[str] = Field(default_factory=list)
+    # it needs a password to open
+    locked: bool = False
+    # damaged, too big or too slow, so something can be missing here
+    unread: bool = False
+    links_skipped: bool = False
+
+
 class Attachment(BaseModel):
     filename: str | None
     content_type: str
@@ -39,6 +60,10 @@ class Attachment(BaseModel):
     sha256: str
     # Raw bytes are needed by the analyzers and sandbox upload, but never serialised.
     data: bytes = Field(default=b"", exclude=True, repr=False)
+    # What's inside, or None for a kind of file we don't look into. Never saved.
+    contents: FileContents | None = Field(default=None, exclude=True, repr=False)
+    # Other names a mail program could show, when the email gives more than one. Never saved.
+    other_names: list[str] = Field(default_factory=list, exclude=True, repr=False)
 
 
 class Url(BaseModel):
@@ -48,6 +73,7 @@ class Url(BaseModel):
     # Words on later copies of the same link
     other_texts: list[str] = Field(default_factory=list)
     # "text" | "html" (link href) | "form" (form action) | "qr" | "inside" (part of another link)
+    # | "file" (link in an attached PDF or Office file)
     source: str = "text"
     # The link as the email has it, when a security product had rewritten it
     wrapped: str | None = None
@@ -59,6 +85,8 @@ class ReceivedHop(BaseModel):
     from_helo: str | None = None  # name the sender announced (unverified)
     from_rdns: str | None = None  # reverse DNS of the connecting IP, as seen by the receiver
     from_ip: str | None = None
+    # the line names a sender but its address can't be read for sure
+    from_unclear: bool = False
     by_host: str | None = None
 
 
@@ -100,6 +128,8 @@ class Email(BaseModel):
     qr_skipped: bool = False
     # True when a link had more links inside than we look at.
     links_skipped: bool = False
+    # True when the email is built in such an odd way that we may have missed a part of it.
+    parts_unclear: bool = False
     # Original RFC 822 bytes, for checks that need the whole message (rspamd).
     raw: bytes = Field(default=b"", exclude=True, repr=False)
 

@@ -196,10 +196,40 @@ class HeaderAnalyzer:
             )
         return findings
 
+    def _named_brand(self, display: str | None, domain: str | None) -> str | None:
+        """The brand in this name, unless the email comes from that brand's own domain."""
+        return next(
+            (
+                brand
+                for brand, official in self.brands.items()
+                if display
+                and _brand_in(display, brand)
+                and _means_company(display, brand)
+                and not (domain and _is_official(domain, official))
+            ),
+            None,
+        )
+
+    def _brand_without_address(self, display: str | None) -> list[Finding]:
+        brand = self._named_brand(display, None)
+        if not brand:
+            return []
+        return [
+            Finding(
+                signal="headers.brand_impersonation",
+                points=25,
+                severity=Severity.HIGH,
+                message=f"The sender calls itself '{display}' but shows no clear address, "
+                f"so nothing proves it's {brand.title()}.",
+                evidence={"brand": brand, "display": display},
+            )
+        ]
+
     def _sender_identity(self, role: str, display: str | None, addr: str | None) -> list[Finding]:
         domain = domain_of_address(addr)
         if not domain:
-            return []
+            # Forwarded mail often shows only a name, so this is just for the sender itself
+            return self._brand_without_address(display) if role == "sender" else []
         findings: list[Finding] = []
         org = registrable_domain(domain) or domain
         label = domain_label(domain) or ""
@@ -218,17 +248,7 @@ class HeaderAnalyzer:
                     )
                 )
 
-        impersonated = next(
-            (
-                brand
-                for brand, official in self.brands.items()
-                if display
-                and _brand_in(display, brand)
-                and _means_company(display, brand)
-                and not _is_official(domain, official)
-            ),
-            None,
-        )
+        impersonated = self._named_brand(display, domain)
         if impersonated:
             findings.append(
                 Finding(

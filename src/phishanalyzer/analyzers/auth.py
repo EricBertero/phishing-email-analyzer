@@ -66,6 +66,19 @@ def _handed_over(above: ReceivedHop, below: ReceivedHop) -> bool:
     return bool(giver) and ours and name.startswith(f"{giver}.")
 
 
+def received_by_microsoft(email: Email) -> bool:
+    """True when Microsoft's servers took in the email from outside and kept it."""
+    top = email.received[0].by_host or "" if email.received else ""
+    origin = origin_hop(email.received)
+    outside = next((i for i, hop in enumerate(email.received) if hop is origin), None)
+    if outside is None or not top.endswith((".outlook.com", ".office365.us")):
+        return False
+    # Each server names the one it got the email from, so all the lines from the top down to
+    # the server that took it in must join up. Lines the sender made up don't.
+    chain = email.received[: outside + 1]
+    return all(_handed_over(above, below) for above, below in pairwise(chain))
+
+
 def written_by_receiver(email: Email) -> bool:
     """True when the server that took in the email also wrote its authentication results.
 
@@ -85,12 +98,7 @@ def written_by_receiver(email: Email) -> bool:
     author = (email.header("Authentication-Results") or "").split(";")[0].split()[:1]
     if not author or "=" in author[0]:
         # Microsoft is the one big provider that leaves its name out
-        if not top.endswith((".outlook.com", ".office365.us")) or place > outside:
-            return False
-        # Each server names the one it got the email from, so all the lines from the top down to
-        # the server that took it in must join up. Lines the sender made up don't.
-        chain = email.received[: outside + 1]
-        return all(_handed_over(above, below) for above, below in pairwise(chain))
+        return place <= outside and received_by_microsoft(email)
     # Gmail writes its results right below its Received line, and always writes them. Its
     # inside servers use an address starting with 2002:a as their name.
     if author[0].lower() == "mx.google.com":

@@ -28,8 +28,10 @@ _PHISHING = (
     "headers.punycode_domain",
     "headers.reply_to_mismatch",
     "auth.dmarc_fail",
+    "auth.microsoft_spoof",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
+    "reputation.microsoft_phishing",
     "urls.imitates_brand",
     "urls.ip_address",
     "urls.knows_reader",
@@ -41,6 +43,7 @@ _PHISHING = (
     "urls.userinfo",
     "urls.vt_",
     "combo.blocklisted_spoof",
+    "history.marked_phishing",  # the person told us about this sender
 )
 # Signs of advertising and mass mail
 _SPAM = (
@@ -49,7 +52,8 @@ _SPAM = (
 )
 # Everything else, like a new domain or a short link, is used by both, so it says nothing.
 
-_NEW_SENDER = ("history.first_time_sender", "combo.first_time_request")
+# Being new to the mailbox is normal for an advert, and the word model is only a guess
+_NO_PROOF = ("history.first_time_sender", "combo.first_time_request", "wording.like_phishing")
 
 # less than this is only a hint
 _ENOUGH = 15
@@ -76,11 +80,11 @@ def kind_of(findings: list[Finding], level: Level | None) -> Kind | None:
         return None
     phishing, spam = _split(findings)
     tricks, adverts = sum(f.points for f in phishing), sum(f.points for f in spam)
-    # being new to the mailbox is normal for an advert, every other sign speaks against it
+    # every other sign speaks against an advert
     others = sum(
         max(f.points, 0)
         for f in findings
-        if f not in spam and not f.unavailable and f.signal not in _NEW_SENDER
+        if f not in spam and not f.unavailable and f.signal not in _NO_PROOF
     )
     is_advert = adverts >= _ENOUGH and adverts >= others
     if Level(level) is Level.LOW:

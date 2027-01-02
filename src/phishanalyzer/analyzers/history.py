@@ -45,3 +45,30 @@ class FirstTimeSenderAnalyzer:
                 evidence={"address": email.from_addr},
             )
         ]
+
+
+class MarkedSenderAnalyzer:
+    """Warns when the person already called an email from this address phishing."""
+
+    name = "marked_sender"
+
+    def __init__(self, store: Store, provider: str):
+        self.store = store  # where their answers are saved
+        self.provider = provider  # which mailbox we're looking at
+
+    async def analyze(self, email: Email) -> list[Finding]:
+        address = email.from_addr
+        # no address, or they never said anything bad about it
+        if not address or not self.store.sender_marked_phishing(
+            self.provider, address, email.provider_id
+        ):
+            return []
+        return [
+            Finding(
+                signal="history.marked_phishing",
+                points=25,  # enough for "Be careful" by itself, since an address can be faked
+                severity=Severity.MEDIUM,
+                message=f"You marked an earlier email from {address} as phishing.",
+                evidence={"address": address},
+            )
+        ]

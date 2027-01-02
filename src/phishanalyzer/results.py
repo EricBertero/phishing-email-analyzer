@@ -14,6 +14,9 @@ from phishanalyzer.models import Level
 # From here one finding alone is enough to warn about, even when the total score is low
 SERIOUS_POINTS = 20
 
+# The word model only guesses, so it needs a second sign before anyone is warned
+GUESSES = ("wording.like_phishing",)
+
 RESULTS = ("danger", "careful", "unchecked", "fine")
 
 
@@ -41,7 +44,9 @@ def result_of(level: Level | str | None, partial: bool, findings: list[dict[str,
     # A low score is only "fine" when no single finding is serious. A program hidden in a zip
     # scores low when everything else about the email looks normal
     serious = any(
-        f.get("force_critical") or f.get("points", 0) >= SERIOUS_POINTS for f in counted(findings)
+        f.get("force_critical")
+        or (f.get("points", 0) >= SERIOUS_POINTS and f.get("signal") not in GUESSES)
+        for f in counted(findings)
     )
     if level.rank > Level.LOW.rank or serious:
         return "careful"

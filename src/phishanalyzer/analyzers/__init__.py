@@ -12,7 +12,7 @@ from phishanalyzer.analyzers.content import ContentAnalyzer
 from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
-from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer
+from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer, MarkedSenderAnalyzer
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
     SpamhausAnalyzer,
@@ -25,6 +25,7 @@ from phishanalyzer.analyzers.people import PeopleAnalyzer
 from phishanalyzer.analyzers.sandbox import SandboxAnalyzer
 from phishanalyzer.analyzers.spam import RspamdAnalyzer, SpamHeaderAnalyzer
 from phishanalyzer.analyzers.urls import UrlAnalyzer
+from phishanalyzer.analyzers.wording import WordingAnalyzer
 
 if TYPE_CHECKING:
     from phishanalyzer.config import Settings
@@ -47,6 +48,7 @@ def offline_analyzers(
         FraudAnalyzer(),
         LureAnalyzer(),
         AdvertAnalyzer(),
+        WordingAnalyzer(),
         UrlAnalyzer(),
         LinkBrandAnalyzer(lists),
         AttachmentAnalyzer(),
@@ -70,6 +72,8 @@ def build_analyzers(
     # a mailbox has history to compare with, a single uploaded email doesn't
     if store and provider:
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
+        # what the person told us before counts too
+        analyzers.append(MarkedSenderAnalyzer(store, provider))
     if intel is None:
         return analyzers
     if intel.blocklists:
@@ -121,6 +125,7 @@ __all__ = [
     "UrlAnalyzer",
     "UrlhausAnalyzer",
     "VirusTotalAnalyzer",
+    "WordingAnalyzer",
     "build_analyzers",
     "offline_analyzers",
 ]
