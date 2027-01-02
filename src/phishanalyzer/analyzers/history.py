@@ -47,6 +47,28 @@ class FirstTimeSenderAnalyzer:
         ]
 
 
+class TrustedSenderAnalyzer:
+    """Notes that the person trusts this sender. scoring.py decides what that is worth."""
+
+    name = "trusted_sender"
+
+    def __init__(self, store: Store, provider: str):
+        self.store = store  # where the rules are saved
+        self.provider = provider  # which mailbox we're looking at
+
+    async def analyze(self, email: Email) -> list[Finding]:
+        if self.store.sender_rule(self.provider, email.from_addr) != "trusted":
+            return []
+        return [
+            Finding(
+                signal="history.trusted_sender",
+                points=0,  # never makes the score go up
+                severity=Severity.INFO,
+                message=f"You trust {email.from_addr}.",
+            )
+        ]
+
+
 class MarkedSenderAnalyzer:
     """Warns when the person already called an email from this address phishing."""
 

@@ -318,10 +318,19 @@ class OutlookProvider:
         new = [c for c in old if c.lower() not in ours] + [self.label_name(level)]
         if new != old:
             self._request("PATCH", url, json={"categories": new}, gone=MessageGone)
+        if quarantine:
+            self._leave_inbox(url, message)
+
+    def move_out(self, message_id: str) -> None:
+        url = self._message_url(message_id)
+        message = self._json("GET", url, params={"$select": "parentFolderId"}, gone=MessageGone)
+        self._leave_inbox(url, message)
+
+    def _leave_inbox(self, url: str, message: dict[str, Any]) -> None:
         # Only move it out of the inbox. If the user already moved it, leave it there.
-        if quarantine and message.get("parentFolderId") == self._inbox():
-            folder = self._quarantine_folder()
-            self._request("POST", f"{url}/move", json={"destinationId": folder})
+        if message.get("parentFolderId") == self._inbox():
+            move = {"destinationId": self._quarantine_folder()}
+            self._request("POST", f"{url}/move", json=move, gone=MessageGone)
 
     def restore(self, message_id: str) -> None:
         url = self._message_url(message_id)

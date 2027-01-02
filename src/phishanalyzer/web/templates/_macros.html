@@ -12,9 +12,8 @@
 {%- endif %}</svg>
 {%- endmacro %}
 
-{# One email as a row: icon, subject, sender, then the verdict and why.
-   action adds the big button that the Home page uses #}
-{% macro email_item(item, action=False) -%}
+{# One email as a row: icon, subject, sender, then the verdict and why #}
+{% macro email_item(item) -%}
 <li class="mail-item {{ item.x.kind }}">
   {# The icon shape and the word both show the verdict, so color isn't needed #}
   {{ icon(item.x.kind) }}
@@ -24,6 +23,5 @@
     <div><strong class="mail-word">{{ item.x.word }}.</strong> {% if item.x.threat %}{{ item.x.threat }}. {% endif %}{% if item.x.kind != "fine" %}{{ item.reason }}{% endif %}</div>
     <div class="small muted" title="{{ item.scanned_at | stamp }}">{{ item.scanned_at | ago }}{% if item.uploaded %} &middot; from a file you checked{% endif %}</div>
   </div>
-  {% if action %}<a class="btn" href="/emails/{{ item.id }}">See what to do<span class="visually-hidden">: {{ item.subject }}</span></a>{% endif %}
 </li>
 {%- endmacro %}

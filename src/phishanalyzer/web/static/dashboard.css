@@ -170,11 +170,9 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .list li:last-child { border-bottom: none; }
 .empty { color: var(--muted); padding: 12px 0; }
 
-/* --- home and email list ------------------------------------------------------------ */
+/* --- email list ------------------------------------------------------------ */
 .home-head { margin-bottom: 8px; }
 .home-head h1 { font-size: 40px; }
-.group-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; flex-wrap: wrap; }
-.group-head h2 { margin-bottom: 12px; }
 .mail-list { list-style: none; margin: 0; padding: 0; }
 /* The row wraps on a phone, so the button drops under the text */
 .mail-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 20px 24px; }
@@ -187,6 +185,52 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .mail-item.careful > .icon, .mail-item.careful .mail-word { color: var(--careful); }
 .mail-item.fine > .icon, .mail-item.fine .mail-word { color: var(--brand-text); }
 .home-foot { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
+
+/* --- my inbox: the list next to the chosen email ------------------------------------------ */
+.inbox-tabs { margin: 20px 0; }
+.inbox { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 20px; align-items: start; font-size: 15px; }
+.mail-picks { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.mail-picks li + li { border-top: 1px solid var(--line); }
+.pick { display: flex; gap: 14px; padding: 16px 20px; color: var(--foreground); }
+.pick:hover { background: var(--surface-2); text-decoration: none; }
+/* the bar on the left shows which one is open, not only the color */
+.pick[aria-current="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--brand); }
+.pick:focus-visible { outline-offset: -2px; }
+.pick > .icon { width: 20px; height: 20px; margin-top: 2px; }
+.pick-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.pick-subject { font-weight: 600; }
+.pick.danger > .icon, .pick.danger .mail-word { color: var(--danger); }
+.pick.careful > .icon, .pick.careful .mail-word { color: var(--careful); }
+.pick.fine > .icon, .pick.fine .mail-word { color: var(--brand-text); }
+.inbox-email h2 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
+.inbox-email h3 { font-size: 16px; margin: 24px 0 0; }
+.inbox-email .from { margin: 2px 0 16px; overflow-wrap: anywhere; }
+.inbox-email > .back { display: none; }
+.inbox-email .verdict { padding: 20px; margin-bottom: 16px; border-radius: 12px; }
+.inbox-email .verdict p { font-size: 15px; margin-top: 4px; }
+.inbox-email .verdict .todo { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.inbox-email .verdict .where { color: var(--soft); }
+.inbox-email .verdict.careful ~ .evidence mark { background: var(--careful-bg); color: var(--careful); }
+.inbox-email .evidence > div { padding: 16px 0; }
+.inbox-email .evidence .found { font-size: 15px; }
+.wrong { margin-top: 14px; }
+.wrong summary { cursor: pointer; color: var(--muted); }
+.wrong p { margin: 8px 0; }
+.sender-rule { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sender-rule p { margin: 0 0 10px; }
+.address { overflow-wrap: anywhere; }
+.empty-list { padding: 20px 24px; color: var(--muted); }
+.senders { max-width: 832px; }
+.rule-trusted { color: var(--brand-text); }
+.rule-blocked { color: var(--danger); }
+.add-sender { margin: 20px 0 16px; }
+.add-sender label { display: block; margin-bottom: 6px; font-weight: 500; }
+@media (max-width: 860px) {
+  /* one column: the list, or the email the person picked */
+  .inbox { grid-template-columns: minmax(0, 1fr); }
+  .inbox.picked .inbox-list, .inbox:not(.picked) .inbox-email { display: none; }
+  .inbox-email > .back { display: inline-flex; }
+}
 
 /* --- email page: one column, the verdict first ---------------------------------------- */
 .reading { max-width: 832px; margin: 0 auto; font-size: 16px; }
@@ -246,7 +290,7 @@ table.kv td:first-child { color: var(--muted); width: 160px; white-space: nowrap
 .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 13px; font-weight: 500; transition: color 300ms var(--ease-out-expo), border-color 300ms var(--ease-out-expo); }
 .chip:hover { text-decoration: none; color: var(--foreground); }
 .chip[aria-current="true"] { color: var(--foreground); border-color: var(--brand); background: var(--surface-2); }
-input[type="search"], input[type="file"] { font: inherit; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); color: var(--foreground); min-width: 260px; }
+input[type="search"], input[type="email"], input[type="file"] { font: inherit; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); color: var(--foreground); min-width: 260px; }
 input[type="search"]::placeholder { color: var(--muted); }
 input[type="file"] { border-radius: 12px; padding: 8px 12px; }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 500; margin-right: 12px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--background); color: var(--foreground); cursor: pointer; }
@@ -277,6 +321,11 @@ label.check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0;
   .verdict h1 { font-size: 30px; }
   .home-head h1 { font-size: 30px; }
   .conn { margin-left: 0; }
-  input[type="search"] { min-width: 0; width: 100%; }
+  /* the address gets its own line, with the rule and the button under it */
+  .senders thead { display: none; }
+  .senders tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
+  .senders table.data td { border: 0; padding: 8px 12px 8px 0; }
+  .senders .address { flex: 0 0 100%; }
+  input[type="search"], input[type="email"] { min-width: 0; width: 100%; }
   .filters form { width: 100%; }
 }

@@ -19,7 +19,7 @@ from phishanalyzer.results import RESULTS
 from phishanalyzer.storage import ScannedEmail, Store
 from phishanalyzer.storage import db as storage
 from phishanalyzer.web.explain import explain
-from phishanalyzer.web.home import build_home
+from phishanalyzer.web.inbox import build_inbox
 
 BAD = {"signal": "urls.odd", "points": 25, "message": "x", "evidence": {}}
 LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
@@ -56,11 +56,15 @@ def test_saved_result_matches_the_email_page():
     rows, total = store.search(limit=None)
     assert total == 60 and {row.result for row in rows} == set(RESULTS)
     assert [row.result for row in rows] == [explain(row).kind for row in rows]
-    home = build_home(store)
-    assert home.checked == 60
+    counts = store.count_results(LONG_AGO)
+    assert sum(counts.values()) == 60
     for name in RESULTS:
-        assert home.counts[name] == store.search(result=name)[1]
-    assert {item.x.kind for item in home.danger} == {"danger"}
+        assert counts[name] == store.search(result=name)[1]
+    box = build_inbox(store, "look")
+    assert box.look == 60 - counts["fine"]
+    # the dangerous ones come first, and there are more of them than fit on one page
+    first = min(len(box.items), counts["danger"])
+    assert {item.x.kind for item in box.items[:first]} == {"danger"}
 
 
 def results(path):
@@ -72,7 +76,7 @@ def test_upgrade_works_out_the_same_results(tmp_path):
     path = tmp_path / "old.db"
     store = Store(path)
     fill(store)
-    build_home(store)
+    build_inbox(store, "look")
     store.engine.dispose()
     expected = results(path)
     assert None not in expected
@@ -82,7 +86,7 @@ def test_upgrade_works_out_the_same_results(tmp_path):
         conn.execute("DROP INDEX ix_scanned_emails_result_scanned_at")
         conn.execute("ALTER TABLE scanned_emails DROP COLUMN result")
     store = Store(path)
-    build_home(store)
+    build_inbox(store, "look")
     store.engine.dispose()
     assert results(path) == expected
 
@@ -117,7 +121,7 @@ def test_older_app_that_keeps_running_cannot_hide_a_dangerous_email(tmp_path):
             "partial, findings, labeled, rechecks, restored, quarantined) SELECT provider, 'm2', "
             "subject, scanned_at, level, partial, findings, 0, 0, 0, 0 FROM scanned_emails"
         )
-    assert build_home(store).counts["danger"] == 2
+    assert store.count_results(LONG_AGO)["danger"] == 2
     store.engine.dispose()
 
 

@@ -21,6 +21,7 @@ from sqlalchemy import (
     Row,
     UniqueConstraint,
     and_,
+    case,
     delete,
     event,
     func,
@@ -62,6 +63,7 @@ class ScannedEmail(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("provider", "provider_id"),
         Index("ix_scanned_emails_result_scanned_at", "result", "scanned_at"),
+        Index("ix_scanned_emails_quarantined", "quarantined"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
@@ -86,6 +88,11 @@ class ScannedEmail(SQLModel, table=True):
     restored: bool = False
     # True once we really asked the mailbox to move it out of the inbox
     quarantined: bool = False
+    # True when it's out because the person wanted that, so only they can bring it back
+    # an older app that's still running doesn't fill these two in, so the database does
+    moved_out: bool = Field(default=False, sa_column_kwargs={"server_default": text("0")})
+    # True once the person dealt with it, so it leaves the "Needs a look" list
+    handled: bool = Field(default=False, sa_column_kwargs={"server_default": text("0")})
     # What the person said this email is: "safe", "phishing", or empty if they didn't say
     marked: str | None = None
     # When they said it, so the newest answer about a sender wins
@@ -131,6 +138,17 @@ class Sighting(SQLModel, table=True):
     first_seen: datetime = Field(index=True)
     # False when the email looked bad, so a scammer doesn't become a known sender
     fine: bool = False
+
+
+class SenderRule(SQLModel, table=True):
+    """A sender the person trusts or blocks."""
+
+    __tablename__ = "sender_rules"
+
+    provider: str = Field(primary_key=True)  # the mailbox this rule is for
+    address: str = Field(primary_key=True)  # always in small letters
+    rule: str  # "trusted" or "blocked"
+    added_at: datetime = Field(default_factory=utcnow)
 
 
 class PollState(SQLModel, table=True):
@@ -292,6 +310,9 @@ def _missing_parts(conn) -> list[str]:
                 default = int(default)
             clause = f" DEFAULT {default!r}" if isinstance(default, int | str) else ""
             statements.append(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}{clause}')
+            if (table.name, column.name) == ("scanned_emails", "handled"):
+                # an email they put back before this version is one they already dealt with
+                statements.append("UPDATE scanned_emails SET handled = 1 WHERE restored = 1")
         indexes = {i["name"] for i in inspector.get_indexes(table.name)}
         statements += [
             str(CreateIndex(index).compile(dialect=conn.dialect))
@@ -452,7 +473,7 @@ class Store:
         Older versions stored them that way. A row the mailbox already has is left alone.
         """
         with self.engine.begin() as conn:
-            for table in (ScannedEmail, SandboxJob, Report, PollState, Sighting):
+            for table in (ScannedEmail, SandboxJob, Report, PollState, Sighting, SenderRule):
                 rows = table.__table__
                 conn.execute(
                     update(rows)
@@ -520,6 +541,12 @@ class Store:
             state = s.get(PollState, provider)
             return state.cursor if state else None
 
+    def last_checked(self, provider: str | None) -> datetime | None:
+        """When we last looked for new email in this mailbox."""
+        with Session(self.engine) as s:
+            state = s.get(PollState, provider) if provider else None
+            return state.updated_at if state else None
+
     def set_cursor(self, provider: str, cursor: str) -> None:
         with Session(self.engine) as s:
             state = s.get(PollState, provider) or PollState(provider=provider, cursor=cursor)
@@ -571,18 +598,23 @@ class Store:
         return saved
 
     def _drop_outdated_mark(self, provider: str, provider_id: str, verdict: Verdict) -> None:
-        """Forget a "safe" answer when a new check finds something the person hadn't seen."""
+        """Forget a "safe" or "done" answer when a new check finds something they hadn't seen."""
         with Session(self.engine) as s:
             old = s.exec(self._by_id(provider, provider_id)).first()
-            if old is None or old.marked != "safe" or old.level is None:
+            if old is None or not (old.marked == "safe" or old.handled):
                 return
             found = _signals([f.model_dump(mode="json") for f in verdict.findings])
             worse = (
-                verdict.level.rank > Level(old.level).rank
+                old.level is None  # it couldn't be checked before, so everything is new
+                or verdict.level.rank > Level(old.level).rank
                 or verdict.score > (old.score or 0)
                 or found - _signals(old.findings)  # a new warning sign
             )
-            if worse:
+            if worse and old.handled and not old.moved_out:
+                old.handled = False  # show it in "Needs a look" again
+                s.add(old)
+                s.commit()
+            if worse and old.marked == "safe":
                 old.marked, old.marked_at, old.result = None, None, None
                 old.labeled = False  # the mailbox label says it's safe, so change it
                 s.add(old)
@@ -599,6 +631,7 @@ class Store:
             if row is None or (seen is not None and seen != fingerprint(row)):
                 return False
             row.marked, row.marked_at = mark, utcnow() if mark else None
+            row.handled = mark is not None  # an answer means they dealt with it
             row.result = None  # work it out again for the lists
             row.labeled = False  # the label in the mailbox needs to change too
             if mark == "phishing" and row.restored:
@@ -608,16 +641,79 @@ class Store:
             s.commit()
             s.refresh(row)
         self._remember_sender(row)
+        if mark == "phishing":
+            self._end_trust(row)  # this answer is newer
         return True
+
+    def _end_trust(self, row: ScannedEmail) -> None:
+        """Stop trusting the sender of this email."""
+        old = delete(SenderRule).where(
+            SenderRule.address == (row.from_addr or "").lower(), SenderRule.rule == "trusted"
+        )
+        if row.provider != "upload":  # a file belongs to no mailbox, so it counts for all
+            old = old.where(SenderRule.provider == row.provider)
+        with self.engine.begin() as conn:
+            conn.execute(old)
 
     def mark_moved_back(self, row_id: int) -> None:
         """We put an email back ourselves, so it can be moved out again later."""
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.quarantined = False
+                row.quarantined, row.moved_out = False, False
                 s.add(row)
                 s.commit()
+
+    def mark_moved_out(self, row_id: int) -> None:
+        """Remember that this email is out of the inbox because the person wanted that."""
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row:
+                row.quarantined, row.restored = True, False
+                row.moved_out, row.handled = True, True
+                s.add(row)
+                s.commit()
+
+    def mark_handled(self, row_id: int, seen: str) -> bool:
+        """Remember that the person is done with this email.
+
+        False if the verdict isn't the one they saw, see `set_mark`.
+        """
+        with Session(self.engine) as s:
+            row = s.get(ScannedEmail, row_id)
+            if row is None or seen != fingerprint(row):
+                return False
+            row.handled = True
+            s.add(row)
+            s.commit()
+            return True
+
+    def sender_rule(self, provider: str, address: str | None) -> str | None:
+        """ "trusted", "blocked", or None when there's no rule for this sender."""
+        with Session(self.engine) as s:
+            rule = s.get(SenderRule, (provider, (address or "").lower()))
+            return rule.rule if rule else None
+
+    def set_sender_rule(self, provider: str, address: str, rule: str | None) -> None:
+        """Trust or block a sender. None removes the rule."""
+        key = address.lower()  # the same address can be typed with capital letters
+        with Session(self.engine) as s:
+            if rule is None:
+                old = s.get(SenderRule, (provider, key))
+                if old:
+                    s.delete(old)
+            else:
+                # merge replaces an earlier rule for the same sender
+                s.merge(SenderRule(provider=provider, address=key, rule=rule))
+            s.commit()
+
+    def sender_rules(self, mailbox: str | None = None) -> list[SenderRule]:
+        """Every sender rule of one mailbox, newest first. Without a mailbox, all of them."""
+        query = select(SenderRule).order_by(SenderRule.added_at.desc())  # type: ignore[attr-defined]
+        if mailbox is not None:
+            query = query.where(SenderRule.provider == mailbox)
+        with Session(self.engine) as s:
+            return list(s.exec(query))
 
     def sender_marked_phishing(self, provider: str, address: str, provider_id: str | None) -> bool:
         """True when the newest answer about another email from this address was "phishing"."""
@@ -718,7 +814,7 @@ class Store:
         with Session(self.engine) as s:
             row = s.get(ScannedEmail, row_id)
             if row:
-                row.restored = True
+                row.restored, row.moved_out, row.handled = True, False, True
                 s.add(row)
                 s.commit()
 
@@ -989,9 +1085,21 @@ class Store:
         mailbox: str | None = None,
         result: str | None = None,
         since: datetime | None = None,
+        place: str | None = None,
     ) -> tuple[list[ScannedEmail], int]:
-        """Newest first. Returns the rows of one page and how many match in total."""
+        """Newest first. Returns the rows of one page and how many match in total.
+
+        `place` is "look" for emails the person still has to deal with, dangerous ones first,
+        or "out" for emails that are out of the inbox.
+        """
         conditions = _shown(ScannedEmail.provider, mailbox)
+        order = [ScannedEmail.scanned_at.desc(), ScannedEmail.id.desc()]  # type: ignore[attr-defined]
+        if place:
+            conditions += self._in_place(place)
+        if place == "look":
+            # dangerous, then careful, then not checked
+            rank = {"danger": 0, "careful": 1}
+            order.insert(0, case(rank, value=ScannedEmail.result, else_=2))
         if level is not None:
             conditions.append(ScannedEmail.level == level)
         if result is not None:
@@ -1011,13 +1119,34 @@ class Store:
         with Session(self.engine) as s:
             total = s.exec(select(func.count()).select_from(ScannedEmail).where(*conditions)).one()
             rows = s.exec(
-                select(ScannedEmail)
-                .where(*conditions)
-                .order_by(ScannedEmail.scanned_at.desc(), ScannedEmail.id.desc())  # type: ignore[attr-defined]
-                .offset(offset)
-                .limit(limit)
+                select(ScannedEmail).where(*conditions).order_by(*order).offset(offset).limit(limit)
             ).all()
             return list(rows), int(total)
+
+    def _in_place(self, place: str) -> list:
+        """The conditions for one of the two special lists, see `search`."""
+        if place == "out":
+            return [
+                ScannedEmail.quarantined == True,  # noqa: E712 (SQL expression)
+                ScannedEmail.restored == False,  # noqa: E712 (SQL expression)
+            ]
+        self._fill_results()
+        return [
+            or_(*(self._has_result(r) for r in ("danger", "careful", "unchecked"))),
+            ScannedEmail.handled == False,  # noqa: E712 (SQL expression)
+            ScannedEmail.marked == None,  # noqa: E711 (SQL expression)
+        ]
+
+    def count_place(
+        self, place: str, mailbox: str | None = None, since: datetime | None = None
+    ) -> int:
+        """How many emails are in one of the two special lists, see `search`."""
+        conditions = [*_shown(ScannedEmail.provider, mailbox), *self._in_place(place)]
+        if since is not None:
+            conditions.append(ScannedEmail.scanned_at >= since)
+        with Session(self.engine) as s:
+            query = select(func.count()).select_from(ScannedEmail).where(*conditions)
+            return int(s.exec(query).one())
 
     def count_results(self, since: datetime, mailbox: str | None = None) -> dict[str, int]:
         """How many emails since then are dangerous, careful, not checked and fine."""
@@ -1107,10 +1236,9 @@ class Store:
         with Session(self.engine) as s:
             existing = s.exec(self._by_id(row.provider, row.provider_id)).first()
             if existing:
-                # a new check must not forget that the person moved it back
-                for field, value in row.model_dump(
-                    exclude={"id", "restored", "quarantined", "marked", "marked_at"}
-                ).items():
+                # a new check must not forget what the person did with it
+                theirs = {"restored", "quarantined", "moved_out", "handled", "marked", "marked_at"}
+                for field, value in row.model_dump(exclude={"id", *theirs}).items():
                     setattr(existing, field, value)
                 row = existing
             s.add(row)

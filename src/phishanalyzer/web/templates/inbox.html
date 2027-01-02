@@ -1,0 +1,213 @@
+{# Code Created by: Eric Bertero
+
+[2027-01-02]
+* inbox.html
+* The first page: a list of emails on the left, and the chosen one with its buttons on the right. #}
+{% extends "base.html" %}
+{# Bring in the icons #}
+{% from "_macros.html" import icon %}
+{# Text for the browser tab #}
+{% block title %}My inbox · Phishing Email Analyzer{% endblock %}
+{# Right after setup there's nothing to show yet, so reload until the first emails arrive #}
+{% block head %}{% if watching and not box.any %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+
+{# One button that sends a form. extra holds more hidden fields #}
+{% macro act(path, label, extra={}, style="") %}
+<form class="inline" method="post" action="/emails/{{ row.id }}/{{ path }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="tab" value="{{ show }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% for name, value in extra.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="btn {{ style }}" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% block content %}
+{# The big heading answers "do I need to do anything?" #}
+<div class="home-head">
+  {% if box.look %}
+  <h1>{{ box.look }} {{ "email needs" if box.look == 1 else "emails need" }} a look</h1>
+  {% elif box.any %}
+  <h1>You&rsquo;re up to date</h1>
+  <p class="muted">Nothing from the last 14 days is waiting for you. Older emails are under <a href="/?show=all">All emails</a>.</p>
+  <p class="muted">No check is perfect, so call before you pay or share a password.</p>
+  {% elif watching %}
+  <h1>Checking your email</h1>
+  <p class="muted" role="status">Results show up here by themselves. New emails are checked while this computer is on.</p>
+  {% else %}
+  <h1>No email checked yet</h1>
+  <p class="muted">Emails show up here once they're checked. You can also <a href="/upload">check a saved email file</a>.</p>
+  {% endif %}
+  {% if checked_at %}<p class="muted" title="{{ checked_at | stamp }}">Last checked {{ checked_at | ago }}</p>{% endif %}
+</div>
+
+{# Only shown when nobody is signed in to a mailbox #}
+{% if needs_setup %}
+<div class="notice error">Your email isn't being checked. <a href="/setup">Connect your email</a></div>
+{% endif %}
+
+{# The app can't update itself yet, so link to the download #}
+{% if new_version %}
+<div class="notice info">Version {{ new_version }} is out. <a href="{{ download_page }}" target="_blank" rel="noopener noreferrer">Download it</a> and run it over this one. Your settings and results stay.</div>
+{% endif %}
+
+{# Only shown when the user has to say yes or no to sending a file to the scanner #}
+{% if awaiting and scan_allowed %}
+<div class="notice info">{{ awaiting }} {{ "attachment is" if awaiting == 1 else "attachments are" }} waiting for your answer.
+  <a href="/sandbox">Decide now</a></div>
+{% endif %}
+
+{# The lists. The open one is marked for screen readers too #}
+<nav class="chips inbox-tabs" aria-label="Lists">
+  {% for key, label in (("look", "Needs a look (" ~ box.look ~ ")"), ("out", "Moved out (" ~ box.out ~ ")"), ("all", "All emails"), ("senders", "My senders")) %}
+  <a class="chip" href="/?show={{ key }}" {% if show == key %}aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if show == "senders" %}
+{# --- people the user trusts or blocks --- #}
+<section class="card senders">
+  {% if box.senders %}
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th scope="col">Sender</th><th scope="col">Rule</th><th scope="col">Change</th></tr></thead>
+    <tbody>
+    {% for s in box.senders %}
+    <tr>
+      <td class="address">{{ s.address | clean(True) }}</td>
+      <td><strong class="rule-{{ s.rule }}">{{ "Trusted" if s.rule == "trusted" else "Blocked" }}</strong></td>
+      <td><form class="inline" method="post" action="/senders">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="address" value="{{ s.address }}">
+        <button class="btn" type="submit" name="rule" value="none">Remove<span class="visually-hidden"> {{ s.address | clean(True) }}</span></button>
+      </form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">You haven't trusted or blocked anyone yet.</p>
+  {% endif %}
+  {# Add somebody by typing the address #}
+  <form class="add-sender" method="post" action="/senders">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="sender-address">Email address</label>
+    <div class="actions">
+      <input id="sender-address" type="email" name="address" required maxlength="320" autocomplete="off">
+      <button class="btn" type="submit" name="rule" value="trusted">Trust</button>
+      <button class="btn" type="submit" name="rule" value="blocked">Block</button>
+    </div>
+  </form>
+  <p class="small muted">Trusted senders still get a warning if the address looks forged or something dangerous is attached. Emails from blocked senders go straight to Moved out.</p>
+</section>
+
+{% elif not item %}
+<p class="card empty-list">{% if box.p > 1 %}This page is empty. <a href="/?show={{ show }}">Go to the first page</a>{% elif show == "look" %}Nothing needs a look.{% elif show == "out" %}Nothing was moved out of your inbox.{% else %}Nothing checked yet.{% endif %}</p>
+
+{% else %}
+{# --- the list and the chosen email. On a phone only one of the two shows --- #}
+<div class="inbox {% if picked %}picked{% endif %}">
+  <div class="inbox-list">
+    <ul class="card mail-picks">
+      {% for i in box.items %}
+      <li><a class="pick {{ i.x.kind }}" href="/?show={{ show }}{% if box.p > 1 %}&amp;p={{ box.p }}{% endif %}&amp;id={{ i.id }}" {% if i.id == item.id %}aria-current="true"{% endif %}>
+        {{ icon(i.x.kind) }}
+        <span class="pick-text">
+          <span class="pick-subject">{{ i.subject or "(no subject)" }}</span>
+          <span class="muted"><bdi>{{ i.sender or i.address }}</bdi>, {{ i.scanned_at | ago }}</span>
+          <strong class="mail-word">{{ i.x.word }}</strong>
+        </span>
+      </a></li>
+      {% else %}
+      <li class="empty-list">Nothing else on this list.</li>
+      {% endfor %}
+    </ul>
+    {% if box.pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if box.p > 1 %}<a href="/?show={{ show }}&amp;p={{ box.p - 1 }}">{{ icon("arrow-left") }}Previous</a>{% endif %}
+      <span>Page {{ box.p }} of {{ box.pages }}</span>
+      {% if box.p < box.pages %}<a href="/?show={{ show }}&amp;p={{ box.p + 1 }}">Next{{ icon("arrow-right") }}</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% if show == "all" %}<p class="small"><a href="/emails">Search all emails</a></p>{% endif %}
+  </div>
+
+  <article class="card inbox-email" aria-labelledby="chosen">
+    <a class="back" href="/?show={{ show }}{% if box.p > 1 %}&amp;p={{ box.p }}{% endif %}">{{ icon("arrow-left") }}Back to the list</a>
+    <h2 id="chosen">{{ item.subject or "(no subject)" }}</h2>
+    <p class="muted from">{% if item.sender %}<bdi>{{ item.sender }}</bdi>, {% endif %}{{ item.address }}</p>
+
+    <div class="verdict {{ item.x.kind }}">
+      <div class="verdict-word">{{ icon(item.x.kind) }}{{ item.x.word }}</div>
+      <p class="todo">{{ item.x.title }}</p>
+      <p>{{ item.x.text }}</p>
+      {# Where the email is right now #}
+      <p class="where">{% if item.uploaded %}It's from a file you checked.
+        {% elif out and rule == "blocked" %}You blocked this sender, so it's out of your inbox.
+        {% elif out and row.moved_out %}You moved it out of your inbox.
+        {% elif out %}We moved it out of your inbox.
+        {% else %}We left it in your inbox.{% endif %}</p>
+    </div>
+
+    {# What the user can do. Only buttons that work right now are shown #}
+    <div class="actions">
+      {% if can_move and (item.x.kind != "fine" or rule == "blocked") %}{{ act("move-out", "Move it out", style="primary") }}{% endif %}
+      {% if row.marked %}
+        {{ act("mark", "Take my answer back", {"mark": "none"}) }}
+      {% elif item.x.kind != "fine" %}
+        {% if not row.handled %}{{ act("done", "Leave it out" if out else "I've dealt with it") }}{% endif %}
+        {% if row.level and item.x.kind != "danger" %}{{ act("mark", "It's safe", {"mark": "safe"}) }}{% endif %}
+      {% else %}
+        {{ act("mark", "This is a scam", {"mark": "phishing", "move": "1"}) }}
+      {% endif %}
+      {# A dangerous email has this button further down #}
+      {% if can_restore and (row.marked or item.x.kind != "danger") %}{{ act("restore", "Put it back in my inbox") }}{% endif %}
+    </div>
+    {# For a dangerous email this is tucked away, so nobody presses it by accident #}
+    {% if item.x.kind == "danger" and not row.marked %}
+    <details class="wrong">
+      <summary>{{ "Want it back in your inbox?" if can_restore else "Did we get this one wrong?" }}</summary>
+      <p>Only call it safe if you're sure. A wrong answer here can hide a real scam.</p>
+      <div class="actions">
+        {% if can_restore %}{{ act("restore", "Put it back in my inbox") }}{% endif %}
+        {{ act("mark", "It's safe, put it back" if can_restore else "It's safe", {"mark": "safe"}) }}
+      </div>
+    </details>
+    {% endif %}
+
+    {% if item.x.evidence %}
+    <h3>{{ "What gave it away" if item.x.kind == "danger" else "What we found" }}</h3>
+    <dl class="evidence">
+      {% for e in item.x.evidence %}
+      <div>
+        <dt>{{ e.place }}</dt>
+        <dd>
+          {% if e.value or e.mark %}<div class="found"><bdi{% if e.place == "Attachment" %} dir="ltr"{% endif %}>{{ e.value }}</bdi>{% if e.mark %}{% if e.value and e.place != "Attachment" %} {% endif %}<mark>{{ e.mark }}</mark>{% endif %}</div>{% endif %}
+          {% for reason in e.reasons %}<div>{{ reason }}</div>{% endfor %}
+        </dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    <p><a href="/emails/{{ item.id }}">{{ "See what to do, step by step" if item.x.steps else "See all details" }}</a></p>
+
+    {# Rules for this sender #}
+    {% if rule or can_trust or can_block %}
+    <div class="sender-rule">
+      {% if rule %}
+      <p>You {{ "trust" if rule == "trusted" else "blocked" }} this sender. <a href="/?show=senders">Change it in My senders</a></p>
+      {% else %}
+      <p>Emails from <span class="address">{{ item.address }}</span></p>
+      <div class="actions">
+        {% if can_trust %}{{ act("sender", "Trust this sender", {"rule": "trusted"}) }}{% endif %}
+        {% if can_block %}{{ act("sender", "Block this sender", {"rule": "blocked"}) }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </article>
+</div>
+{% endif %}
+{% if has_scans and box.any %}<p class="home-foot"><a href="/sandbox">Attachment scans</a></p>{% endif %}
+{% endblock %}

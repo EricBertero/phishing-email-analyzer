@@ -1,4 +1,4 @@
-"""Local web dashboard: home, scanned emails, sandbox approvals, reports, uploads."""
+"""Local web dashboard: inbox, scanned emails, sandbox approvals, reports, uploads."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import mimetypes
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,7 +33,7 @@ from phishanalyzer.storage import JobStatus, ScannedEmail, Store
 from phishanalyzer.storage.db import fingerprint
 from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
 from phishanalyzer.web.explain import clean, explain
-from phishanalyzer.web.home import build_home, make_item
+from phishanalyzer.web.inbox import TABS, build_inbox, is_out, make_item
 from phishanalyzer.web.security import (
     REPORT_CSP,
     LocalOnlyMiddleware,
@@ -59,9 +60,20 @@ NOTICES = {
     "saved": ("ok", "Saved."),
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
+    "moved-out": ("ok", "It's out of your inbox. You can put it back from Moved out."),
+    "done": ("ok", "Done. It's off your list."),
+    "trusted": ("ok", "You trust this sender now."),
+    "blocked": ("ok", "Blocked. New emails from this sender go straight to Moved out."),
+    "blocked-dry-run": ("info", "Blocked, but the app is in test mode and doesn't move emails."),
+    "blocked-later": ("ok", "Blocked. This starts working once your mailbox is connected."),
+    "blocked-not-moved": ("error", "Blocked, but we couldn't move this email out. Try again."),
+    "no-rule": ("ok", "The rule is gone. Emails we already moved stay where they are."),
+    "bad-address": ("error", "That doesn't look like an email address."),
+    "dry-run": ("info", "The app is in test mode, so it doesn't move emails."),
     "marked": ("ok", "Thanks, we've saved your answer."),
     "changed": ("error", "The result changed while you were looking. Read it again first."),
     "marked-not-moved": ("error", "Saved, but we couldn't move it back to your inbox."),
+    "marked-not-out": ("error", "Saved, but we couldn't move it out of your inbox."),
     "rescanned": ("ok", "The email was analysed again."),
     "reported": ("ok", "The report was written."),
     "no-report": ("error", "The result is saved, but the report couldn't be written."),
@@ -78,6 +90,9 @@ NOTICES = {
     "bad-csrf": ("error", "The form expired. Reload the page and try again."),
 }
 
+# One normal email address, without spaces or a second @
+ADDRESS = re.compile(r"[^\s@<>,;]{1,64}@[^\s@<>,;]+\.[^\s@<>,;]{2,63}")
+
 LEVEL_LABELS = {
     Level.CLEAN.value: "Clean",
     Level.LOW.value: "Low",
@@ -85,6 +100,11 @@ LEVEL_LABELS = {
     Level.HIGH.value: "High",
     Level.CRITICAL.value: "Critical",
 }
+
+
+def is_address(text: str | None) -> bool:
+    """True for one whole email address of a normal length."""
+    return bool(text) and len(text) <= 320 and ADDRESS.fullmatch(text) is not None
 
 
 @dataclass
@@ -164,7 +184,7 @@ def create_app(services: Services) -> FastAPI:
     # from the source code, git does the updating
     updates = UpdateCheck() if is_installed_app() and services.settings.check_updates else None
     if updates:
-        updates.newest()  # ask now, so the answer is there when Home opens
+        updates.newest()  # ask now, so the answer is there when the inbox opens
     if services.setup is not None:
         # if watching stops, forget the scanner so the pages stop saying "Watching"
         def stopped() -> None:
@@ -222,16 +242,36 @@ def create_app(services: Services) -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     @app.get("/", response_class=HTMLResponse)
-    def home(request: Request):
+    def inbox(request: Request, show: str = "look", id: int | None = None, p: int = 1):
         # A brand new install has nothing to show, so start with the setup screen
         first_run = services.setup is not None and services.scanner is None
         if first_run and store.search(None, None, offset=0, limit=1)[1] == 0:
             return RedirectResponse("/setup", status_code=303)
+        show = show if show in TABS else "look"  # anything else shows the normal list
+        box = build_inbox(store, show, min(max(1, p), 100_000), shown_mailbox())
+        # the picked email, or else the first one on the list
+        picked = store.get_row_by_id(id) if id and 0 < id < 2**63 else None
+        if picked is not None and not is_shown(picked.provider):
+            picked = None  # it's from another account
+        row = picked or (box.rows[0] if box.rows else None)
         return page(
             request,
-            "home.html",
+            "inbox.html",
             nav="home",
-            h=build_home(store, mailbox=shown_mailbox()),
+            box=box,
+            show=show,
+            row=row,
+            # on a phone a picked email takes the place of the list
+            picked=picked is not None,
+            item=make_item(row) if row else None,
+            seen=fingerprint(row) if row else "",
+            out=row is not None and is_out(row),
+            rule=store.sender_rule(row.provider, row.from_addr) if row else None,
+            can_move=row is not None and can_move(row),
+            can_restore=row is not None and can_restore(row),
+            can_trust=row is not None and can_trust(row),
+            can_block=row is not None and can_block(row),
+            checked_at=store.last_checked(shown_mailbox()),
             new_version=updates.newest() if updates else None,
             download_page=DOWNLOAD_PAGE,
             # Show a way back to setup if the mailbox isn't connected
@@ -239,6 +279,7 @@ def create_app(services: Services) -> FastAPI:
             watching=services.watching,
             # Only ask about the scanner when scanning is turned on
             scan_allowed=upload_mode() != "never",
+            has_scans=bool(store.jobs(limit=1, mailbox=shown_mailbox())),
         )
 
     @app.get("/setup", response_class=HTMLResponse)
@@ -429,39 +470,211 @@ def create_app(services: Services) -> FastAPI:
         return bool(
             scanner
             and row.provider == scanner.mailbox
-            and row.quarantined
-            and not row.restored
+            and is_out(row)
             and not services.settings.dry_run
         )
 
-    @app.post("/emails/{row_id}/restore")
-    async def restore(row_id: int, csrf: Annotated[str | None, Form()] = None):
+    def can_move(row) -> bool:
+        # the same, but for emails that are still in the inbox
+        scanner = services.scanner
+        return bool(
+            scanner
+            and row.provider == scanner.mailbox
+            and not is_out(row)
+            and not services.settings.dry_run
+        )
+
+    def has_sign(row: ScannedEmail, signal: str) -> bool:
+        return any(f.get("signal") == signal for f in row.findings or [])
+
+    def can_trust(row: ScannedEmail) -> bool:
+        # only when the address is proven real, because anyone can type somebody's address
+        return (
+            row.provider != "upload"
+            and is_address(row.from_addr)
+            and explain(row).kind == "fine"
+            and has_sign(row, "auth.dmarc_pass")
+            # with two From lines we can't know which of them passed
+            and not has_sign(row, "headers.unclear_sender")
+        )
+
+    def can_block(row: ScannedEmail) -> bool:
+        # a forged address belongs to a real person, and blocking it would only hurt them
+        return (
+            row.provider != "upload"
+            and is_address(row.from_addr)
+            and row.marked != "safe"
+            and not has_sign(row, "auth.dmarc_fail")
+        )
+
+    def after(row_id: int, tab: str | None, notice: str) -> RedirectResponse:
+        """Go back to the page the button was on."""
+        if tab not in TABS:
+            return back(f"/emails/{row_id}", notice)
+        query = {"show": tab, "notice": notice}
+        # keep the email open if something went wrong, or if it's still on the list
+        if NOTICES[notice][0] != "ok" or tab == "all":
+            query["id"] = str(row_id)
+        return RedirectResponse(f"/?{urlencode(query)}", status_code=303)
+
+    def saved_rule(rule: str) -> str:
+        """The notice for a new rule. It must not promise a move that can't happen now."""
+        if rule == "blocked" and services.settings.dry_run:
+            return "blocked-dry-run"
+        if rule == "blocked" and services.scanner is None:
+            return "blocked-later"
+        return rule
+
+    async def take_out(scanner: Scanner, row: ScannedEmail) -> str | None:
+        """Move one email out of the inbox. Call it while holding `moving`.
+
+        Returns the notice that says what went wrong, or None when it worked.
+        """
+        try:
+            await asyncio.to_thread(scanner.provider.move_out, row.provider_id)
+        except MessageGone:
+            return "gone"
+        except AuthRequired:
+            return "auth"
+        except ProviderError:
+            return "mailbox"
+        return None
+
+    @app.post("/emails/{row_id}/move-out")
+    async def move_out(
+        row_id: int,
+        csrf: Annotated[str | None, Form()] = None,
+        tab: Annotated[str | None, Form()] = None,
+    ):
         if not check_csrf(csrf):
-            return back(f"/emails/{row_id}", "bad-csrf")
+            return after(row_id, tab, "bad-csrf")
+        find_email(row_id)
+        scanner = services.scanner
+        if scanner is None:
+            return after(row_id, tab, "no-mailbox")
+        if services.settings.dry_run:
+            return after(row_id, tab, "dry-run")
+        # one move at a time, same as for moving it back
+        async with scanner.moving:
+            row = find_email(row_id)  # it may have moved while we waited
+            if is_out(row):
+                # the checker moved it first, but now it's also what the person wants
+                if row.provider == scanner.mailbox:
+                    store.mark_moved_out(row_id)
+                return after(row_id, tab, "moved-out")
+            if not can_move(row):
+                return after(row_id, tab, "no-mailbox")
+            problem = await take_out(scanner, row)
+            if problem:
+                return after(row_id, tab, problem)
+            store.mark_moved_out(row_id)
+        return after(row_id, tab, "moved-out")
+
+    @app.post("/emails/{row_id}/done")
+    async def done(
+        row_id: int,
+        csrf: Annotated[str | None, Form()] = None,
+        tab: Annotated[str | None, Form()] = None,
+        seen: Annotated[str | None, Form(max_length=4000)] = None,
+    ):
+        if not check_csrf(csrf):
+            return after(row_id, tab, "bad-csrf")
+        find_email(row_id)
+        # async, so the checker can't save a new verdict in the middle of this
+        # a verdict that changed since is one they haven't read yet
+        saved = store.mark_handled(row_id, seen or "")
+        return after(row_id, tab, "done" if saved else "changed")
+
+    @app.post("/emails/{row_id}/sender")
+    async def email_sender(
+        row_id: int,
+        rule: Annotated[str, Form()],
+        csrf: Annotated[str | None, Form()] = None,
+        tab: Annotated[str | None, Form()] = None,
+    ):
+        """Trust or block the person who sent this email."""
+        if not check_csrf(csrf):
+            return after(row_id, tab, "bad-csrf")
+        row = find_email(row_id)
+        allowed = {"trusted": can_trust(row), "blocked": can_block(row)}
+        if rule not in allowed:
+            raise HTTPException(400, "Unknown rule")
+        if not allowed[rule]:  # the button was there, so a new check must have found something
+            return after(row_id, tab, "changed")
+        scanner = services.scanner
+        if rule == "trusted" or scanner is None or row.provider != scanner.mailbox:
+            store.set_sender_rule(row.provider, row.from_addr or "", rule)
+            return after(row_id, tab, saved_rule(rule))
+        # one lock for both steps, so the checker sees the rule and the move together
+        async with scanner.moving:
+            store.set_sender_rule(row.provider, row.from_addr or "", rule)
+            row = find_email(row_id)  # it may have moved while we waited
+            out = is_out(row)  # the checker may have moved it out before
+            if can_move(row):
+                if await take_out(scanner, row):
+                    return after(row_id, tab, "blocked-not-moved")
+                out = True
+            if out:
+                store.mark_moved_out(row_id)
+        return after(row_id, tab, saved_rule("blocked"))
+
+    @app.post("/senders")
+    def save_sender(
+        address: Annotated[str, Form(max_length=1000)],
+        rule: Annotated[str, Form()],
+        csrf: Annotated[str | None, Form()] = None,
+    ):
+        """Add or remove a rule on the My senders list."""
+
+        def answer(notice: str) -> RedirectResponse:
+            return RedirectResponse(f"/?show=senders&notice={notice}", status_code=303)
+
+        if not check_csrf(csrf):
+            return answer("bad-csrf")
+        if rule not in ("trusted", "blocked", "none"):
+            raise HTTPException(400, "Unknown rule")
+        mailbox = shown_mailbox()
+        if mailbox is None:
+            return answer("no-mailbox")
+        address = address.strip()
+        # a rule is always for one address, never for a whole company like "@example.com"
+        if rule != "none" and not is_address(address):
+            return answer("bad-address")
+        store.set_sender_rule(mailbox, address, None if rule == "none" else rule)
+        return answer("no-rule" if rule == "none" else saved_rule(rule))
+
+    @app.post("/emails/{row_id}/restore")
+    async def restore(
+        row_id: int,
+        csrf: Annotated[str | None, Form()] = None,
+        tab: Annotated[str | None, Form()] = None,
+    ):
+        if not check_csrf(csrf):
+            return after(row_id, tab, "bad-csrf")
         row = find_email(row_id)
         scanner = services.scanner
         if scanner is None:
-            return back(f"/emails/{row_id}", "no-mailbox")
+            return after(row_id, tab, "no-mailbox")
         # one move at a time, so the checker can't move it out while we bring it back
         async with scanner.moving:
             # read it again, another click may have finished while we waited
             row = store.get_row_by_id(row_id)
             # a second click after it worked is not an error
             if row.restored:
-                return back(f"/emails/{row_id}", "restored")
+                return after(row_id, tab, "restored")
             if not can_restore(row):
-                return back(f"/emails/{row_id}", "no-mailbox")
+                return after(row_id, tab, "no-mailbox")
             try:
                 await asyncio.to_thread(scanner.provider.restore, row.provider_id)
             except MessageGone:
-                return back(f"/emails/{row_id}", "gone")
+                return after(row_id, tab, "gone")
             except AuthRequired:
-                return back(f"/emails/{row_id}", "auth")
+                return after(row_id, tab, "auth")
             except ProviderError:
-                return back(f"/emails/{row_id}", "mailbox")
+                return after(row_id, tab, "mailbox")
             # only mark it once it really moved, so a failure keeps the button
             store.mark_restored(row_id)
-        return back(f"/emails/{row_id}", "restored")
+        return after(row_id, tab, "restored")
 
     @app.post("/emails/{row_id}/mark")
     async def mark_email(
@@ -469,9 +682,11 @@ def create_app(services: Services) -> FastAPI:
         mark: Annotated[str, Form()],
         csrf: Annotated[str | None, Form()] = None,
         seen: Annotated[str | None, Form(max_length=4000)] = None,
+        tab: Annotated[str | None, Form()] = None,
+        move: Annotated[bool, Form()] = False,
     ):
         if not check_csrf(csrf):
-            return back(f"/emails/{row_id}", "bad-csrf")
+            return after(row_id, tab, "bad-csrf")
         if mark not in ("safe", "phishing", "none"):
             raise HTTPException(400, "Unknown choice")
         row = find_email(row_id)
@@ -485,16 +700,23 @@ def create_app(services: Services) -> FastAPI:
         # uploads and other mailboxes have nothing in the mailbox for us to change
         if scanner is None or row.provider != scanner.mailbox:
             saved = store.set_mark(row_id, choice, saw)
-            return back(f"/emails/{row_id}", "marked" if saved else "changed")
+            return after(row_id, tab, "marked" if saved else "changed")
         # one lock for all of it, so the checker can't move the email in between
         async with scanner.moving:
             if not store.set_mark(row_id, choice, saw):
-                return back(f"/emails/{row_id}", "changed")
+                return after(row_id, tab, "changed")
             try:
                 moved = await scanner.follow_mark(store.get_row_by_id(row_id))
             except AuthRequired:
-                return back(f"/emails/{row_id}", "auth")
-        return back(f"/emails/{row_id}", "marked" if moved else "marked-not-moved")
+                return after(row_id, tab, "auth")
+            # "This is a scam" also takes it out of the inbox, whatever the settings say
+            row = find_email(row_id)
+            if move and choice == "phishing" and can_move(row):
+                if await take_out(scanner, row):
+                    return after(row_id, tab, "marked-not-out")
+                # not "moved out by hand", so taking the answer back also brings it back
+                store.mark_quarantined(row_id)
+        return after(row_id, tab, "marked" if moved else "marked-not-moved")
 
     @app.post("/emails/{row_id}/rescan")
     async def rescan(row_id: int, csrf: Annotated[str | None, Form()] = None):

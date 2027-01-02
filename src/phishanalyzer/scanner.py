@@ -220,7 +220,9 @@ class Scanner:
 
         False if the email should be back in the inbox and we couldn't move it.
         """
-        dangerous = row.marked == "phishing" or (not row.marked and row.level == Level.CRITICAL)
+        # without an answer it stays out if it's Critical, or if the person moved it out
+        stays = row.level == Level.CRITICAL or row.moved_out
+        dangerous = row.marked == "phishing" or (not row.marked and stays)
         moved = True
         # we moved it out earlier, but it isn't dangerous anymore
         if row.quarantined and not row.restored and not dangerous and not self.settings.dry_run:
@@ -253,8 +255,11 @@ class Scanner:
         if row.marked:
             level = Level.CRITICAL if row.marked == "phishing" else Level.CLEAN
         quarantine = self.settings.quarantine_critical and level is Level.CRITICAL
+        # a blocked sender never stays in the inbox, unless the person said this one is safe
+        rule = self.store.sender_rule(row.provider, row.from_addr)
+        blocked = rule == "blocked" and row.marked != "safe" and not row.restored
         # the person already moved this one back, so leave it in their inbox
-        quarantine = quarantine and not row.restored
+        quarantine = blocked or (quarantine and not row.restored)
         if self.settings.dry_run:
             log.info(
                 "dry-run: would label %s as %s",
@@ -272,7 +277,9 @@ class Scanner:
             log.warning("Could not label %s (will retry): %s", row.provider_id, exc)
         else:
             # this one first, so a crash in between just means we label it again
-            if quarantine:
+            if blocked:
+                self.store.mark_moved_out(row.id)  # they asked for it, so it's dealt with too
+            elif quarantine:
                 self.store.mark_quarantined(row.id)
             self.store.mark_labeled(row.id)
 
