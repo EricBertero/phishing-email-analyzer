@@ -194,6 +194,15 @@ class GmailProvider:
             not_found=MessageGone,
         )
 
+    def move_out(self, message_id: str) -> None:
+        # without the inbox label it's only in All Mail, and under its verdict label
+        self._execute(
+            self._users.messages().modify(
+                userId="me", id=message_id, body={"addLabelIds": [], "removeLabelIds": ["INBOX"]}
+            ),
+            not_found=MessageGone,
+        )
+
     def restore(self, message_id: str) -> None:
         # Gmail's inbox is just a label, so adding it back is all it takes
         self._execute(

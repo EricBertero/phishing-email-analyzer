@@ -12,7 +12,11 @@ from phishanalyzer.analyzers.content import ContentAnalyzer
 from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
-from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer, MarkedSenderAnalyzer
+from phishanalyzer.analyzers.history import (
+    FirstTimeSenderAnalyzer,
+    MarkedSenderAnalyzer,
+    TrustedSenderAnalyzer,
+)
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
     SpamhausAnalyzer,
@@ -74,6 +78,7 @@ def build_analyzers(
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
         # what the person told us before counts too
         analyzers.append(MarkedSenderAnalyzer(store, provider))
+        analyzers.append(TrustedSenderAnalyzer(store, provider))
     if intel is None:
         return analyzers
     if intel.blocklists:

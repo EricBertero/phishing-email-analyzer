@@ -21,8 +21,7 @@
       Phishing Analyzer
     </a>
     <nav class="main" aria-label="Main">
-      <a href="/" {% if nav == "home" %}aria-current="page"{% endif %}>Home</a>
-      <a href="/emails" {% if nav == "emails" %}aria-current="page"{% endif %}>All emails</a>
+      <a href="/" {% if nav in ("home", "emails") %}aria-current="page"{% endif %}>My inbox</a>
       <a href="/upload" {% if nav == "upload" %}aria-current="page"{% endif %}>Check a file</a>
       <a href="/settings" {% if nav == "settings" %}aria-current="page"{% endif %}>Settings</a>
     </nav>

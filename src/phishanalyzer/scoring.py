@@ -34,6 +34,28 @@ RISKY_FROM_STRANGERS = (
     "urls.knows_reader",
 )
 
+# Weak signs that don't count for a sender the person trusts. Links, files, money and forged
+# addresses are not in here, because a trusted sender's mailbox can be broken into.
+QUIET_WHEN_TRUSTED = {
+    "history.first_time_sender",
+    "history.marked_phishing",  # they trusted the sender after that
+    "headers.unclear_sender",
+    "wording.like_phishing",
+    "spam.advert",
+}
+
+
+def _trust(findings: list[Finding]) -> list[Finding]:
+    """Drop the weak signs for a trusted sender, but only if the address is proven real."""
+    present = {f.signal for f in findings}
+    # anyone can type an address, so without a DMARC pass the trust counts for nothing
+    if not {"history.trusted_sender", "auth.dmarc_pass"} <= present:
+        return findings
+    return [
+        f.model_copy(update={"points": 0}) if f.signal in QUIET_WHEN_TRUSTED else f
+        for f in findings
+    ]
+
 
 def _first_time_request(findings: list[Finding], settings: Settings) -> list[Finding]:
     """Extra points when a first-time sender asks for something risky."""
@@ -84,6 +106,7 @@ def score_findings(findings: list[Finding], settings: Settings) -> Verdict:
         else f
         for f in findings
     ]
+    weighted = _trust(weighted)
     weighted += _first_time_request(weighted, settings)
     weighted += _combinations(weighted)
     points = {name: 0 for name in LIMITED}

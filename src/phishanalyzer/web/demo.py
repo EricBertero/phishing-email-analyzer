@@ -159,6 +159,9 @@ async def seed(settings: Settings, store: Store, count: int = 90, days: int = 14
     rng = random.Random(7)
     weights = [t.weight for t in TEMPLATES]
     now = datetime.now(UTC)
+    store.set_current_mailbox("demo")
+    store.set_sender_rule("demo", "calendar@contoso.example.com", "trusted")
+    store.set_sender_rule("demo", "promo@giveaway-deals.example.com", "blocked")
     reporter = Reporter(settings, store, None)
     for n in range(count):
         template = rng.choices(TEMPLATES, weights)[0]
@@ -172,6 +175,8 @@ async def seed(settings: Settings, store: Store, count: int = 90, days: int = 14
             db_row = session.get(ScannedEmail, row.id)
             db_row.scanned_at = when
             db_row.labeled = True
+            # show some dangerous ones as moved out, like the real app can do
+            db_row.quarantined = verdict.level.value == "critical" and n % 2 == 0
             session.add(db_row)
             session.commit()
         if verdict.level.value == "critical" and n % 3 == 0:

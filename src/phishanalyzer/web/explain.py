@@ -213,6 +213,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     ),
     "reputation.ip_spamtrap": (SENDER, "The server that sent it has sent junk mail before."),
     "history.first_time_sender": (SENDER, "You haven't had email from this address before."),
+    "history.trusted_sender": (SENDER, "You trust this sender."),
     "history.marked_phishing": (SENDER, "You marked an earlier email from them as phishing."),
     "headers.unclear_sender": (SENDER, "The email doesn't clearly say who sent it."),
     "content.urgency": (MESSAGE, "It rushes you to act."),

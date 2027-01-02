@@ -65,6 +65,10 @@ class MailProvider(Protocol):
 
     def get_raw(self, message_id: str) -> bytes: ...
 
+    def move_out(self, message_id: str) -> None:
+        """Take a message out of the inbox. It isn't deleted."""
+        ...
+
     def restore(self, message_id: str) -> None:
         """Put a quarantined message back in the inbox."""
         ...

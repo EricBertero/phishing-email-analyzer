@@ -28,11 +28,12 @@ Made by Eric on 2026-12-27.
 
 | ID | Decision | What follows |
 |---|---|---|
-| D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, so an installed app may avoid it. Google has to confirm that. |
+| D1 | Installed app, because it's simpler | No accounts, servers or customer mail to look after. Google still has to verify the app before strangers can connect Gmail. Its [yearly security assessment](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) is described for apps that access data through a server, so an installed app may avoid it. Google has to confirm that. Changed on 2027-01-02, see D6. |
 | D2 | New project, the hackathon code is only a starting point | Item 32 removes what's left of the old code. |
 | D3 | Free, reputable threat intel | Sources are picked in [THREAT_INTEL.md](THREAT_INTEL.md). Items 29 to 31 build it. |
 | D5 | First customer: a business of about 5 employees on Gmail and Outlook | Outlook moved up from phase 3. Each employee installs the app for their own mailbox, which is our assumption until Eric says otherwise. |
 | D4 | The repo stays public for now, because it's simpler | CodeQL is free on public repos, so it keeps running. Anyone can read the detection rules, so look at this again before the first sale. If it goes private, CodeQL skips itself. |
+| D6 | A small online service for the company part (2027-01-02) | It keeps the people, rules, counts and reported emails. Mail is still checked on each computer. Eric picks the hosting before anything goes online, and it may bring back the yearly assessment from D1. |
 
 ## Phase 1: detection you can trust
 
@@ -103,6 +104,11 @@ Made by Eric on 2026-12-27.
 | 511 | Releases with the installer | Every release has the tested Windows installer, and the installed app says on Home when a newer version is out. | Engineering | done |
 | 26 | Signed installer with updates | The installer is signed, so Windows doesn't warn about it, and the app updates itself. macOS follows. Signing needs a certificate from Eric. | Engineering | needs Eric |
 | 508 | Windows installer | An installer that needs no Python or admin password. The app starts with Windows, has an icon next to the clock, and keeps its data in the user's own folder. Every build is installed and tried on a real Windows machine. | Engineering | done |
+| 301 | My inbox | The first page shows the emails that need a look next to the chosen one. The user can move an email out of the inbox and back, and trust or block a sender. Trust only counts for a proven address and never hides a dangerous file or link. | Design | done |
+| 302 | People and invites | An admin invites people with a code, they sign in with Google or Microsoft, and the admin never sees anyone's mail. Needs the small online service, and hosting chosen by Eric. | Engineering | todo |
+| 303 | Company rules and overview | The admin sets rules for everyone and sees counts per person. Needs item 302. | Design | todo |
+| 304 | Ask the admin | A user sends one email to the admin to judge, and the answer shows in their inbox. Needs item 302. | Design | todo |
+| 305 | Pull a scam from every inbox | One click by the admin moves the same scam out of everyone's inbox. Needs item 304. | Engineering | todo |
 | 34 | Setup and settings in the dashboard | Everything in `config.yaml` and `.env` that a customer needs can be changed in the browser. No terminal. | Design | todo |
 | 19 | Setup without Google Cloud | The user clicks "Connect Gmail" and signs in. Needs Google's app verification. | Engineering | todo |
 | 20 | Alerts | The user gets a message when a Critical email arrives. | Design | todo |

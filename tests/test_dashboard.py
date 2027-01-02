@@ -138,7 +138,8 @@ def test_home_lists_only_emails_that_need_a_look(env):
 
 def test_home_says_when_nothing_needs_a_look(env):
     deliver_and_scan(env, "ok", build_eml(subject="Team newsletter"))
-    assert "Nothing needs a look" in env.client.get("/").text
+    html = env.client.get("/").text
+    assert "up to date" in html and "Nothing needs a look" in html
 
 
 def test_home_shows_emails_that_could_not_be_checked(env):
@@ -166,7 +167,7 @@ def test_home_with_only_old_email_does_not_say_nothing_was_checked(env):
         s.add(row)
         s.commit()
     html = env.client.get("/").text
-    assert "Nothing new to look at" in html and "No email checked yet" not in html
+    assert "up to date" in html and "No email checked yet" not in html
 
 
 def test_silly_page_numbers_and_searches_do_not_crash(env):
