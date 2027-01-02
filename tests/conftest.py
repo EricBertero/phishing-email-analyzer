@@ -89,6 +89,12 @@ def _no_real_api_keys(monkeypatch):
             monkeypatch.delenv(var)
 
 
+@pytest.fixture(autouse=True)
+def _no_shipped_app_ids(monkeypatch, tmp_path):
+    """Tests start without our Google and Microsoft IDs, also on a computer that has them."""
+    monkeypatch.setattr("phishanalyzer.providers.app_ids.SHIPPED", tmp_path / "app_ids.json")
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(secrets=Secrets(_env_file=None))

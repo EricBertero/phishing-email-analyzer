@@ -18,7 +18,8 @@ from typing import Any
 
 from phishanalyzer import notify
 from phishanalyzer.config import MailboxKind, Settings
-from phishanalyzer.providers import AuthRequired, connect
+from phishanalyzer.providers import ApprovalNeeded, AuthRequired, connect
+from phishanalyzer.providers.app_ids import google_client_id, microsoft_client_id
 
 log = logging.getLogger(__name__)
 
@@ -115,9 +116,14 @@ class MailboxSetup:
     def available(self, kind: MailboxKind) -> bool:
         """Can this copy of the app even try to sign in to this kind of mailbox?"""
         if kind is MailboxKind.OUTLOOK:
-            return bool(self.settings.outlook.client_id)
+            return bool(microsoft_client_id(self.settings))
         paths = self.settings.paths
-        return paths.gmail_credentials.exists() or paths.gmail_token.exists()
+        return self._has_google_app() or paths.gmail_token.exists()
+
+    def _has_google_app(self) -> bool:
+        # a broken credentials.json counts too, and the log says what's wrong with it
+        file = self.settings.paths.gmail_credentials
+        return file.exists() or google_client_id(file) is not None
 
     def available_name(self, name: str) -> bool:
         """Same check, for the page, which only knows the mailbox by its name."""
@@ -157,7 +163,7 @@ class MailboxSetup:
         except AuthRequired:
             # a saved Gmail sign-in that Google cancelled gets reused and fails every time,
             # so throw it away once and ask the person again
-            stale = had_token and paths.gmail_credentials.exists()
+            stale = had_token and self._has_google_app()
             if kind is not MailboxKind.GMAIL or not stale:
                 raise
             paths.gmail_token.unlink(missing_ok=True)
@@ -175,6 +181,8 @@ class MailboxSetup:
                 self.state = "start"
                 # the real error is technical, so it only goes to the log
                 self.error = "The sign-in didn't finish. Try again."
+                if isinstance(exc, ApprovalNeeded):
+                    self.error = "Your company has to approve this app before you can connect."
             return
         # any finished sign-in for the picked mailbox counts, even from an earlier click
         if self.state == "waiting" and kind is self.settings.mailbox:

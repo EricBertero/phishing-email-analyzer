@@ -95,6 +95,11 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/windows-app.yml
+    # Only the three app IDs, not every secret
+    secrets:
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
 
   publish:
     # Without a working installer there is no release

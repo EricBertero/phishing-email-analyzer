@@ -23,6 +23,7 @@ from phishanalyzer.config import MailboxKind
 from phishanalyzer.models import Level
 from phishanalyzer.parsing.received import parse_hop
 from phishanalyzer.providers import (
+    ApprovalNeeded,
     AuthRequired,
     CursorExpired,
     MessageGone,
@@ -371,7 +372,7 @@ def test_no_internet_at_start_is_a_normal_error(tmp_path, monkeypatch):
 
 def test_refused_sign_in_mentions_the_company_admin():
     answer = {"error": "access_denied", "error_description": "AADSTS90094: approval required"}
-    with pytest.raises(AuthRequired, match=r"(?s)AADSTS90094.*admin"):
+    with pytest.raises(ApprovalNeeded, match=r"(?s)AADSTS90094.*admin"):
         OutlookSession(FakeApp(interactive=answer)).sign_in()
 
 

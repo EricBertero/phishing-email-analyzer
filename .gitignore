@@ -17,6 +17,8 @@ credentials.json
 token.json
 outlook_token.bin*
 key.txt
+# Written by packaging/add_app_ids.py when the installer is built
+app_ids.json
 
 # Local config (copy from config.example.yaml)
 config.yaml
