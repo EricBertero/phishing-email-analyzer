@@ -458,6 +458,45 @@ def test_normal_email_stays_clean(text):
         ("asks_password", "如果您收到此邮件请立即输入密码。"),
         ("asks_card_details", "Als u dit bericht ontvangt voer uw pincode in."),
         ("bank_change", "现通知您新的收款账户如下,请尽快付款。"),
+        (
+            "small_fee",
+            "O seu pacote está parado no armazém porque falta pagar 2,15 € de desalfandegamento.",
+        ),
+        ("small_fee", "Je pakketje staat bij de douane. Er moet nog € 2,15 worden betaald."),
+        (
+            "small_fee",
+            "Twoja paczka utknęła w sortowni, brakuje 2,15 zł opłaty celnej. Zapłać teraz.",
+        ),
+        (
+            "mailbox_problem",
+            "A sua caixa de email atingiu o limite. Clique aqui para aumentar a capacidade.",
+        ),
+        ("mailbox_problem", "Twoja poczta jest pełna. Kliknij, aby zwiększyć limit."),
+        (
+            "card_failed",
+            "Não renovámos o Spotify porque o cartão foi recusado. Introduza um novo cartão aqui.",
+        ),
+        ("card_failed", "Je kaart is geweigerd. Vul hier een nieuwe kaart in."),
+        ("card_failed", "Karta została odrzucona. Dodaj nową kartę tutaj."),
+        (
+            "bank_change",
+            "Alterámos o nosso IBAN. A fatura em aberto deve ser paga para a nova conta.",
+        ),
+        ("bank_change", "Zmienił się nasz numer konta. Prosimy o opłacenie faktury."),
+        ("bank_change", "Maak de betaling over naar de nieuwe rekening van ons bedrijf."),
+        ("bank_change", "De betaling moet naar de andere rekening."),
+        (
+            "refund_lure",
+            "U komt in aanmerking voor een energietoeslag van € 190. Vul het formulier in.",
+        ),
+        ("refund_lure", "Przysługuje Ci dodatek energetyczny 600 zł. Wypełnij formularz."),
+        ("security_alert", "Detetámos um novo início de sessão. Não foi você? Proteja a conta."),
+        ("security_alert", "Nieuwe aanmelding op uw account gezien. Was u dit niet?"),
+        ("security_alert", "Nowe logowanie na Twoje konto. To nie Ty? Zabezpiecz konto."),
+        ("asks_password", "如果您收到通知请输入密码。"),
+        ("asks_password", "为防诈骗分子冒充请输入密码。"),
+        ("asks_password", "Para que não perca o acesso digite sua senha."),
+        ("asks_password", "Żeby konta nie stracić wpisz swoje hasło."),
     ],
 )
 def test_other_wordings_are_found(signal, text):
@@ -488,6 +527,8 @@ def test_normal_email_from_the_second_round_stays_clean(text):
         "请用密码a8Kq22转账,严格保密。",
         "请转账密码482913元,请严格保密。",
         "Proszę wykonać z hasłem a8Kq22 przelew. To ściśle poufne.",
+        "Wykonaj z kodem 482913 zł przelew. To ściśle poufne.",
+        "Wykonaj z hasłem a8Kq#mQ2$ przelew. To ściśle poufne.",
     ],
 )
 def test_no_check_saves_a_password(text):
@@ -544,3 +585,8 @@ def test_repeated_words_stay_fast(words):
     start = time.perf_counter()
     found((words * 100_000)[:100_000] + LINK)
     assert time.perf_counter() - start < 5
+
+
+def test_account_settings_do_not_hide_a_chinese_threat():
+    email = make_email(from_=COMPANY, text="您的账户安全设置异常已冻结。")
+    assert "content.credential_request" in signals(run(ContentAnalyzer(), email))

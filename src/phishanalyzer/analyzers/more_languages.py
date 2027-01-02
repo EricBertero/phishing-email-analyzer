@@ -55,8 +55,8 @@ MORE: dict[str, tuple[str, ...]] = {
         "包裹|快递|快遞|快件",
     ),
     "fee": (
-        r"\b(?:taxas?|alfandega\w*|aduaneir\w+|portes|frete|impostos?)\b",
-        r"\b(?:douanekosten|invoerrechten|verzendkosten|inklaringskosten|administratiekosten"
+        r"\b(?:taxas?|\w*alfandega\w*|aduaneir\w+|portes|frete|impostos?)\b",
+        r"\b(?:douane|douanekosten|invoerrechten|verzendkosten|inklaringskosten|administratiekosten"
         r"|openstaand\w*|boete|extra kosten|bijkomende kosten)\b",
         r"\b(?:c(?:lo|la|lem)|celn\w{1,3}|oplat\w{1,3}|doplat\w{1,3}|mandat\w{0,3})\b"
         r"|\b(?:o|do)plac(?:ic)? \d",
@@ -64,11 +64,13 @@ MORE: dict[str, tuple[str, ...]] = {
         "|(?:重派|派送|配送|服务|服務|保管|处理|處理)(?:费|費)",
     ),
     "stuck": (
-        r"\b(?:retid[ao]s?|pendentes?|suspens[ao]s?|nao (?:foi|pode|pudemos)|sera devolvid[ao])\b",
-        r"\b(?:vastgehouden|tegengehouden|in de wacht|onbetaalde?|aanmaning|voorkomen"
+        r"\b(?:retid[ao]s?|pendentes?|suspens[ao]s?|parad[ao]s?|falta (?:pagar|liquidar)"
+        r"|nao (?:foi|pode|pudemos)|sera devolvid[ao])\b",
+        r"\b(?:vastgehouden|tegengehouden|in de wacht|onbetaalde?|staat bij de douane|aanmaning"
+        r"|voorkomen"
         r"|niet (?:worden |kunnen worden )?(?:bezorgd|geleverd|afgeleverd)"
         r"|wordt (?:geretourneerd|teruggestuurd))\b",
-        r"\b(?:wstrzyman\w+|zatrzyman\w+|nieoplacon\w+|uniknac|zalegl\w+"
+        r"\b(?:wstrzyman\w+|zatrzyman\w+|nieoplacon\w+|uniknac|utknel\w+|brakuje|zalegl\w+"
         r"|oczekuje na (?:oplat|doplat|platnosc)\w*"
         r"|nie (?:moze|mogla|zostala|udalo sie) (?:\w+ )?(?:dostarcz|dorecz)\w+)\b",
         "扣留|滞留|滯留|无法(?:派送|投递|配送|送达)|無法(?:派送|投遞|配送|送達)|未(?:支付|缴|繳|付)"
@@ -82,7 +84,8 @@ MORE: dict[str, tuple[str, ...]] = {
     ),
     # -------------------------------------------------------------- refunds
     "refund": (
-        r"\brestituicao\b",
+        r"\brestituicao\b|\b(?:subsidio|apoio)\b[^.?!\n]{0,40}\b(?:por levantar|disponivel)\b",
+        r"\b(?:in aanmerking voor een|energietoeslag|przysluguje ci (?:dodatek|zwrot|doplata))\b",
         r"\b(?:\w*teruggave|terugbetaling)\b",
         r"\bzwrot\w{0,3} (?:podatku|nadplaty|srodkow|pieniedzy|kosztow)\b",
         r"\b(?:krijgt|ontvangt)\b[^.?!\n]{0,40}\bterug van de belastingdienst\b",
@@ -101,6 +104,7 @@ MORE: dict[str, tuple[str, ...]] = {
         "|申請|办理|辦理)",
     ),
     "claim": (
+        r"\bpreench\w+\b[^.?!\n]{0,40}\bdados bancarios\b",
         r"\b(?:resgat\w+|receber (?:o valor|o seu|a sua|seu|sua))\b",
         rf"\bvraag\b{_GAP}{{0,40}}\baan\b|\b(?:ontvang|aanvragen|aan te vragen|invullen|vul)\b",
         r"\b(?:odbierz|odebrac|wypelnij|zloz wniosek|uzyskac|otrzymac)\b",
@@ -188,10 +192,11 @@ MORE: dict[str, tuple[str, ...]] = {
     ),
     # "never" and "don't" in front of a request. The words in between are limited in lures.py.
     "advice": (
-        r"\b(?:(?<!om )nooit|nigdy|(?<!se )(?<!para )nao"
+        r"\b(?:(?<!om )nooit|nigdy|(?<!se )(?<!para )(?<!para que )nao"
         r"|(?<!jesli )(?<!jezeli )(?<!aby )(?<!zeby )nie) "
         # these end the advice, because what comes after them is the real request
-        r"(?:(?!(?:en|maar|dus|i|oraz|a|ale|e|mas|und|vergeet|esqueca|zapomnij|zwlekaj|demore)\b)"
+        r"(?:(?!(?:en|maar|dus|i|oraz|a|ale|e|mas|und|vergeet|esqueca|zapomnij|zwlekaj|demore"
+        r"|stracic|utracic|perder|perca)\b)"
         r"[\w']+ ){0,4}$",
         # the same in Chinese
         "(?<!为了)(?<!為了)(?:请勿|請勿|切勿|勿|不要|别|別|不会|不會|绝不|絕不|决不|決不|从不"
@@ -266,12 +271,15 @@ MORE: dict[str, tuple[str, ...]] = {
         r"|krijgt)\b",
         r"\b(?:jesli|jezeli|gdy) (?:\w+ )?(?:otrzymasz|dostaniesz|otrzymaja)\b(?! te\b)",
         # "to stop scammers, enter your card number" is no warning, so most commas end it
-        "(?<!防止)(?<!防范)(?<!防範)(?<!避免)(?:骗子|騙子|诈骗(?:分子|者|邮件)|詐騙(?:分子|者"
+        "(?<!防)(?<!防止)(?<!防范)(?<!防範)(?<!避免)(?:骗子|騙子|诈骗(?:分子|者|邮件)"
+        "|詐騙(?:分子|者"
         "|郵件)|不法分子|犯罪分子)"
         f"{_ZH}{{0,12}}(?:会|會|可能|常|声称|聲稱|冒充|要求|谎称|謊稱|让|讓)"
-        "(?:[^,.?!;\n]|,(?= ?(?:并|並|要求|让|讓|称|稱|说|說|谎|謊|诱|誘))){0,60}$",
+        "(?:[^,.?!;\n]|,(?= ?(?:并|並|要求|让|讓|称|稱|说|說|谎|謊|诱|誘))){0,60}"
+        # a request that starts here is not part of the story, unless the scammer says it
+        "(?:(?<!请)(?<!請)|(?<=[说說称稱]请)|(?<=[说說称稱]請))$",
         f"(?:如果|若|如)(?:您|你)?(?:收到|接到)(?!此|本|这|這)"
-        f"{_ZH}{{0,15}}(?:说|說|称|稱|要求|通知){_ZH}{{0,40}}$",
+        f"{_ZH}{{0,15}}(?:说|說|称|稱|要求){_ZH}{{0,40}}$",
     ),
     # someone else's bank details: "your new account", "has not changed"
     "not_mine": (
@@ -285,6 +293,8 @@ MORE: dict[str, tuple[str, ...]] = {
         r"|alterad[oa]s|atualizad[oa]s)\b",
         r"\bnov[oa]s? (?:dados bancarios|conta bancaria|iban|chave pix)\b",
         r"\b(?:nossa|minha) nova conta\b(?! de (?:usuario|utilizador|cliente|e-?mail))",
+        r"\b(?:alteramos|mudamos|atualizamos) (?:o nosso|os nossos|a nossa) (?:iban"
+        r"|dados bancarios|conta)\b",
         r"\b(?:mudamos|trocamos) de (?:banco|conta)\b|\balteracao (?:de|dos|nos) (?:nossos )?dados "
         r"bancarios\b",
         r"\b(?:ons|onze|mijn) (?:rekeningnummer|bankrekening(?:nummer)?|bankgegevens|iban|rekening)"
@@ -293,7 +303,7 @@ MORE: dict[str, tuple[str, ...]] = {
         r"\bnieuwe? (?:iban|bankgegevens|rekeningnummer|bankrekening\w*)\b",
         r"\b(?:op|naar) (?:(?:het|onze|ons|mijn|een|deze) )?(?:nieuwe|andere) rekening\b",
         # "the new account of the club" is not ours
-        r"\b(?:op|naar) de nieuwe rekening\b(?! van\b)",
+        r"\b(?:op|naar) de (?:nieuwe|andere) rekening\b(?! van (?:de|het|een)\b)",
         r"\b(?:van bank (?:veranderd|gewisseld)|overgestapt (?:naar|op) een (?:nieuwe|andere) "
         r"(?:bank|rekening))\b",
         r"\bnow(?:y|ego|ym|e) (?:numer\w{0,2} (?:konta|rachunku)|konto bankowe|rachunek bankowy"
@@ -302,6 +312,7 @@ MORE: dict[str, tuple[str, ...]] = {
         r"|dane bankowe) (?:\w+ ){0,3}(?:zmien\w+|zmianie)\b",
         r"\bzmian\w{1,2} (?:numeru (?:konta|rachunku)|rachunku bankowego|konta bankowego"
         r"|danych (?:bankowych|do przelewu))\b",
+        r"\bzmienil sie nasz (?:numer (?:konta|rachunku)|rachunek)\b|\bna nowy rachunek\b",
         r"\bzmienilismy (?:bank|konto|rachunek|numer konta)\b",
         f"(?:我们|我們|本公司|我司|公司|我)的?{_ZH}{{0,6}}{_ZH_BANK}{_ZH}{{0,6}}"
         f"(?:已|有|发生|發生){_ZH}{{0,3}}{_ZH_CHANGED}",
@@ -403,15 +414,17 @@ MORE: dict[str, tuple[str, ...]] = {
     ),
     # -------------------------------------------------------------- mailbox trouble
     "mailbox": (
-        r"\b(?:postvak|skrzynk\w{1,2}|poczt\w{1,2} (?:firmow|sluzbow|elektroniczn|e-?mail)\w*"
+        r"\b(?:postvak|skrzynk\w{1,2}|poczt\w{1,2}|caixa de e-?mail"
         r"|hasl[oa]|palavra-?passe)\b",
         "邮箱|郵箱|(?:您|你)的(?:密码|密碼)",
     ),
     "mailbox_trouble": (
-        r"\b(?:esta (?:quase )?cheia|mensagens (?:\w+ )?(?:retidas|bloqueadas|pendentes))\b",
+        r"\b(?:hasl[oa]|skrzynk\w{1,2})\b[^.?!\n]{0,30}\bwygas\w+\b",
+        r"\b(?:esta (?:quase )?cheia|atingiu o limite|ja nao recebe"
+        r"|mensagens (?:\w+ )?(?:retidas|bloqueadas|pendentes))\b",
         r"\b(?:(?:is|zit) (?:bijna |helemaal )?vol|verlopen|berichten (?:\w+ )?(?:vastgehouden"
         r"|geblokkeerd))\b",
-        r"\b(?:jest (?:prawie )?pelna|wygasn\w+|wygasa|wiadomosci (?:\w+ )?(?:wstrzymane"
+        r"\b(?:jest (?:prawie )?pelna|wiadomosci (?:\w+ )?(?:wstrzymane"
         r"|zablokowane))\b",
         f"(?:容量|空间|空間)(?:已|即将|即將|将|將)?(?:满|滿|不足)|(?:密码"
         f"|密碼){_ZH}{{0,6}}(?:过期|過期|到期)"
@@ -426,21 +439,22 @@ MORE: dict[str, tuple[str, ...]] = {
     "card_failed": (
         r"\b(?:pagamento|cartao|cobranca) (?:\w+ ){0,3}(?:falhou|recusad[oa]|expirou"
         r"|expirad[oa])\b",
-        r"\b(?:betaling|incasso|creditcard) (?:\w+ ){0,3}(?:mislukt|geweigerd|afgewezen"
+        r"\b(?:betaling|incasso|creditcard|kaart) (?:\w+ ){0,3}(?:mislukt|geweigerd|afgewezen"
         r"|verlopen)\b",
         r"\b(?:platnosc|karta) (?:\w+ ){0,3}(?:nie powiodla|odrzucon[ay]|nieudana|wygasla)\b",
         f"(?:付款|支付|扣款|信用卡|续费|續費){_ZH}{{0,6}}(?:失败|失敗|被拒|已过期|已過期)",
     ),
     "new_card": (
-        r"\batualiz\w+\b|\bwerk\b[^.?!\n]{0,40}\bbij\b|\b(?:bijwerken|wijzig|zaktualizuj|zmien)\b",
+        r"\batualiz\w+\b|\bwerk\b[^.?!\n]{0,40}\bbij\b|\b(?:bijwerken|wijzig|zaktualizuj|zmien)\b"
+        r"|\b(?:novo cartao|nieuwe kaart|now[ae] karte)\b",
         "更新|更换|更換|重新(?:支付|付款|绑定|綁定)",
     ),
     "warned": (
-        r"\bnovo (?:dispositivo|beneficiario)\b"
+        r"\bnovo (?:inicio de sessao|dispositivo|beneficiario)\b"
         r"|\b(?:acesso|login|inicio de sessao) (?:suspeito|incomum|nao reconhecido)\b",
-        r"\b(?:nieuw apparaat|nieuwe begunstigde)\b"
+        r"\b(?:nieuw apparaat|nieuwe aanmelding|nieuwe begunstigde)\b"
         r"|\b(?:verdachte|ongebruikelijke|onbekende) (?:inlogpoging|aanmelding|activiteit|login)\b",
-        r"\b(?:nowe urzadzenie|nowego urzadzenia|nowy odbiorca)\b"
+        r"\b(?:nowe urzadzenie|nowe logowanie|logowanie z nowego|nowego urzadzenia|nowy odbiorca)\b"
         r"|\b(?:podejrzan\w+|nietypow\w+) (?:logowani\w+|aktywnosc\w*)\b",
         "(?:异常|異常|可疑|陌生|新)(?:登录|登陆|登入|登錄|设备|設備)",
     ),

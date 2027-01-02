@@ -40,6 +40,14 @@ def hide_codes(phrase: str) -> str:
     # Chinese has no spaces, so any Latin word or number in it could be one
     if re.search("[\u4e00-\u9fff]", phrase):
         return re.sub(r"[A-Za-z0-9]{4,}", "(hidden)", phrase)
+    # the word after "password", when it has a digit or a symbol in it
+    phrase = re.sub(
+        r"\b((?:password|passwor[dt]|passcode|hasl\w{1,3}|senha|wachtwoord|contrasena|mot de passe|kod\w{0,2}|codes?|codigo|pin)"
+        r"[ :]{1,3})(?=[^\s]{0,40}[\d#$%&*@!^])\S+",
+        r"\1(hidden)",
+        phrase,
+        flags=re.I,
+    )
     # letters and digits mixed in one word, but not the 365 in Office365
     return re.sub(
         r"\b(?=[a-z]*\d)(?=\d*[a-z])(?![a-z]+365\b)[a-z0-9]{5,}\b", "(hidden)", phrase, flags=re.I
