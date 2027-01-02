@@ -33,6 +33,7 @@ from phishanalyzer.analyzers.fraud import (
     with_amount,
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
+from phishanalyzer.analyzers.more_languages import MORE
 from phishanalyzer.analyzers.nameless import PLAIN_WORDS, nameless_words
 from phishanalyzer.analyzers.pretexts import PAGE_ENDINGS, soft_stories
 from phishanalyzer.domains import (
@@ -61,10 +62,12 @@ _PARCEL = any_of(
     r"\b(?:paquete|envio|entrega|multa|peaje)\b",
     r"\b(?:pacco|spedizione|consegna|pedaggio)\b",
     r"\b(?:paket\w*|sendung\w*|zustellung|lieferung|bussgeld\w*|maut\w*)\b",
+    *MORE["parcel"],
 )
 _PARCEL_ONLY = any_of(
     r"\b(?:parcels?|packages?|shipments?|deliver\w*|colis|livraison|paquete|envio|pacco|spedizione"
-    r"|consegna|paket\w*|sendung\w*|zustellung|lieferung)\b"
+    r"|consegna|paket\w*|sendung\w*|zustellung|lieferung)\b",
+    *MORE["parcel_only"],
 )
 _FEE = any_of(
     r"\b(?:fees?|charges?|duty|duties|customs|postage|surcharge|unpaid|outstanding|balance|tolls?"
@@ -74,6 +77,7 @@ _FEE = any_of(
     r"\b(?:tasas?|aduana\w*|gastos|importe|multa)\b",
     r"\b(?:dazio|dogana\w*|spese|tariffa|oneri|multa)\b",
     r"\b(?:\w*gebuhr\w*|zoll\w*|versandkosten|nachporto|bussgeld\w*)\b",
+    *MORE["fee"],
 )
 _STUCK = any_of(
     r"\b(?:on hold|held|waiting|pending|undelivered|incomplete|unpaid|overdue|suspended|missed)\b",
@@ -88,17 +92,20 @@ _STUCK = any_of(
     r"\b(?:in attesa|bloccat\w|trattenut\w|in sospeso|giacenza|evitare|non (?:e stato|siamo))\b",
     r"\b(?:angehalten|zuruckgehalten|wartet|offen\w*|ausstehend\w*|zuruckgesendet|nicht zugestellt"
     r"|vermeiden|mahn\w+)\b",
+    *MORE["stuck"],
 )
 _PAY = any_of(
     r"\b(?:pay|paying|settle|clear|payment)\b",
     r"\b(?:pay(?:ez|er)|regle[rz]|paiement|pag(?:ar|ue|o|a|are|hi|amento)|abon\w+)\b",
     r"\b(?:bezahl\w*|zahl\w*|begleich\w*)\b",
+    *MORE["pay"],
 )
 # 1.99, 2,45 and so on. Scammers ask for a tiny amount because they want the card number.
 _TINY_AMOUNT = re.compile(
     r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp|cad|chf) ?|\b(?:of|de|di|von"
     r"|only) )\s?[1-9][.,]\d\d(?![\d.,]\d)"
-    r"|\b[1-9][.,]\d\d ?(?:[$\u20ac\u00a3]|(?:usd|eur|euros?|gbp|cad|chf|dollars?)\b)",
+    r"|\b[1-9][.,]\d\d ?(?:[$\u20ac\u00a3]|(?:usd|eur|euros?|gbp|cad|chf|dollars?|zl|pln|reais)\b"
+    r"|\u5143)",
     re.I,
 )
 
@@ -119,6 +126,7 @@ _REFUND = any_of(
     r"\b(?:reembolso|devolucion)\b",
     r"\brimborso\b",
     r"\b(?:steuer|ruck|steuerruck)?erstattung\w*\b",
+    *MORE["refund"],
 )
 # a real refund comes by itself
 _BY_ITSELF = any_of(
@@ -132,6 +140,7 @@ _BY_ITSELF = any_of(
     r"\b(?:rien a faire|aucune action|no hace falta|no tiene que|non (?:deve|devi|serve)"
     r"|nichts (?:weiter )?(?:tun|unternehmen))\b|\b(?:automatiquement|automaticamente"
     r"|automatisch)\b",
+    *MORE["by_itself"],
 )
 _CLAIM = any_of(
     r"\bto have (?:the|your) (?:credit|refund|money) (?:returned|paid|sent)\b",
@@ -148,6 +157,7 @@ _CLAIM = any_of(
     r"\b(?:solicit\w+|recibir|reclam\w+|cobrar)\b",
     r"\b(?:richied\w+|ricevere|ottenere|riscuot\w+|incass\w+)\b",
     r"\b(?:beantrag\w+|anforder\w+|erhalten|einfordern)\b",
+    *MORE["claim"],
 )
 
 # ------------------------------------------------------------------ cancel by phone
@@ -185,25 +195,35 @@ _CANCEL_ONLINE = any_of(
 )
 
 # ------------------------------------------------------------------ blackmail
-_CRYPTO = any_of(r"\b(?:bitcoins?|btc|usdt|ethereum|monero|crypto\w*)\b", r"\bbc1[a-z0-9]{20,60}\b")
+_CRYPTO = any_of(
+    r"\b(?:bitcoins?|btc|usdt|ethereum|monero|crypto\w*)\b",
+    r"\bbc1[a-z0-9]{20,60}\b",
+    *MORE["crypto"],
+)
 _BLACKMAIL = any_of(
     r"\b(?:i|we)(?:'ve| have)? (?:recorded|filmed|hacked|infected) (?:you|your)\b",
     r"\b(?:i|we)(?:'ve| have)? (?:had |got |gained |full )?access to your "
     r"(?:device|computer|webcam|camera)\b",
     r"\bti ho (?:registrat|filmat)\w\b", r"\bje vous ai (?:filme|enregistre)\w{0,2}\b",
     r"\bte he (?:grabado|filmado)\b",
+    *MORE["blackmail"],
 )  # fmt: skip
 _THREAT_PARTS = (
-    any_of(r"\b(?:camera|webcam|microphone|screen|cam|kamera|camara|webkamera)\b"),
+    any_of(
+        r"\b(?:camera|webcam|microphone|screen|cam|kamera|camara|webkamera)\b",
+        *MORE["threat_camera"],
+    ),
     any_of(
         r"\b(?:record(?:ed|ing)|filmed|footage|video|clip|screenshots?)\b",
         r"\b(?:enregistre\w*|filme\w*|grabad\w|grabacion|filmat\w|registrat\w|aufgenommen"
         r"|aufnahme\w*|videoaufnahme\w*)\b",
+        *MORE["threat_video"],
     ),
     any_of(
         r"\b(?:adult|porn\w*|explicit|intimate|sexual)\b",
         r"\b(?:sites?|sitios?|siti|contenus?|contenid\w+) (?:pour |per |para )?adult\w*\b",
         r"\b(?:pornogra\w+|intim\w+|erwachsenen\w*)\b",
+        *MORE["threat_adult"],
     ),
     any_of(
         r"\b(?:all |to )?your (?:contacts|family|friends|colleagues|clients|customers)\b",
@@ -212,16 +232,19 @@ _THREAT_PARTS = (
         r"\b(?:tus|sus) contactos\b",
         r"\b(?:tuoi|suoi) contatti\b",
         r"\b(?:ihre|deine)n? kontakte?n?\b",
+        *MORE["threat_contacts"],
     ),
     any_of(
         r"\b(?:hacked|infected|malware|trojan|spyware|installed|inside your|access to your)\b",
         r"\b(?:pirate\w*|infecte\w*|hackeado|hackerato|gehackt|trojaner|schadsoftware"
         r"|zugriff auf)\b",
+        *MORE["threat_hacked"],
     ),
     any_of(
         r"\b(?:downloaded|stolen|copied|encrypted|leak(?:ed)?|publish(?:ed)?)\b[^.?!\n]{0,50}"
         r"\b(?:data|files|database|records|documents|contacts|information)\b",
         r"\b(?:publish|leak|release|expose)\b",
+        *MORE["threat_leak"],
     ),
 )
 
@@ -297,11 +320,13 @@ _RECORDS = any_of(
     r"\bsocial (?:security|insurance) numbers\b",
     r"\b(?:fiches? de paie|bulletins? de (?:paie|salaire)|nominas|buste paga|cedolini"
     r"|gehaltsabrechnungen|lohnabrechnungen|personalliste)\b",
+    *MORE["records"],
 )
 _EVERYONE = any_of(
     r"\b(?:all|everyone|everybody|every|each|entire|whole|staff|employees|full list"
     r"|complete list)\b",
     r"\b(?:tous|toutes|ensemble|todos|todas|tutti|tutte|alle[rn]?|samtliche\w*)\b",
+    *MORE["everyone"],
 )
 _SEND_ME = any_of(
     r"\b(?:send|email|forward|share|get|pull|put together|prepare|need|provide)\b[^.?!\n]{0,120}"
@@ -309,6 +334,7 @@ _SEND_ME = any_of(
     r"\b(?:i need|can you send|could you send|please send|kindly send|send (?:me|us|over))\b",
     r"\b(?:envoye\w*|transmett\w+|enviar?me|envie\w*|mandami|inviami|mi (?:mandi|invii|servono)"
     r"|schicken sie mir|senden sie mir|ich brauche|j'ai besoin|necesito)\b",
+    *MORE["send_me"],
 )
 
 # ------------------------------------------------------------------ asking for secrets
@@ -319,7 +345,7 @@ _TYPE_IN = (
     r"|saisi\w+|renseign\w+|confirme[rz]|fournir|introdu\w+|ingres\w+|confirm[ea]r?|facilit\w+"
     r"|inser\w+|conferm\w+|forni\w+|eingeben|geben sie|bestatigen)"
 )
-_CARD_SECRET = re.compile(
+_CARD_SECRET = any_of(
     rf"\b{_TYPE_IN}\b[^.?!\n]{{0,60}}\b(?:card (?:number|details|information|data)|credit card"
     r"|debit card|cvv|cvc|security code|pin|one[- ]time (?:code|password)|(?:verification|sms) code"
     r"|(?:social (?:security|insurance)|sin|ssn) ?(?:number)?|online banking|bank(?:ing)? (?:login"
@@ -331,15 +357,15 @@ _CARD_SECRET = re.compile(
     r"|(?!(?:(?<=using the )|(?<=using our ))"
     r"bank details on (?:the|your|our|this) (?:invoice|bill|statement)[.,])"
     r"\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
-    re.I,
+    *MORE["card_secret"],
 )
 _TAX_NUMBER = re.compile(r"\b(?:social (?:security|insurance)|sin|ssn)\b", re.I)
-_LOGIN_SECRET = re.compile(
+_LOGIN_SECRET = any_of(
     rf"\b{_TYPE_IN}\b[^.?!\n]{{0,60}}\b(?:password|passcode|credentials|login details"
     r"|e-?mail (?:account|login|address and)|mot de passe|identifiants|contrasena|credenciales"
     r"|credenziali|passwort|zugangsdaten|anmeldedaten)\b"
     r"|\b(?:log|sign) in (?:with|using) your (?:\w+ )?(?:e-?mail|work|office|microsoft|company)\b",
-    re.I,
+    *MORE["login_secret"],
 )
 # Signing in to a stranger's site with your real mailbox gives them your password
 _MAIL_LOGIN = any_of(
@@ -358,11 +384,13 @@ _MAIL_LOGIN = any_of(
     r"\bmit (?:ihre[mnr]?|deine[mnr]?) (?:[\w-]+ ){0,3}(?:e-?mail[\w-]*|kennwort|passwort"
     r"|zugangsdaten|microsoft[\w-]*|google[\w-]*|firmenkonto) (?:\w+ )?(?:an(?:melden)?"
     r"|ein(?:loggen)?)\b",
+    *MORE["mail_login"],
 )
 # A code to scan hides the address from you and moves you to your phone
 _SCAN = any_of(
     r"\bscan(?:ning)?\b|\bscanne[rz]\b|\bflashe[rz]\b|\bescane\w+\b|\bscansion\w+\b"
-    r"|\binquadr\w+\b|\bscannen\b"
+    r"|\binquadr\w+\b|\bscannen\b",
+    *MORE["scan"],
 )
 _SCAN_FOR = any_of(
     r"\b(?:sign(?![- ]?(?:in|on|up)\b)|signature|fax|voice ?mail|document|pay|fine|fee|bank"
@@ -374,6 +402,7 @@ _SCAN_FOR = any_of(
     r"\b(?:pagar|multa|banco|confirmar|verificar|reembolso|nomina)\b",
     r"\b(?:pagare|banca|confermare|verificare|rimborso|stipendio)\b",
     r"\b(?:bezahlen|bankverbindung|bestatigen|erstattung|gehalt\w*|dokument)\b",
+    *MORE["scan_for"],
 )
 # the buyer sends too much and wants the rest passed on, before the check bounces
 _OVERPAY = any_of(
@@ -422,19 +451,20 @@ _CODES = any_of(
 )
 # "never enter your PIN" is advice
 # the "never" has to belong to the request, so "do not delay and enter your PIN" still counts
-_ADVICE = re.compile(
+_ADVICE = any_of(
     r"\b(?:never|don't|do not|won't|will not|cannot|can't|no need to|should not|shouldn't|must not"
-    r"|nobody (?:will|should)|instead of|rather than|jamais|nunca|niemals|nie|non (?:\w+ ){0,3}mai"
-    r"|ne (?:\w+ ){0,3}(?:pas|jamais)) (?:(?!(?:and|then|but|just|so|delay|wait|hesitate|worry"
-    r"|panic"
-    r"|e|et|y|und)\b)[\w']+ ){0,4}$",
-    re.I,
+    r"|nobody (?:will|should)|instead of|rather than|jamais|nunca|niemals|non (?:\w+ ){0,3}mai"
+    r"|ne (?:\w+ ){0,3}(?:pas|jamais)"
+    rf"|{MORE['advice'][0]}) (?:(?!(?:and|then|but|just|so|delay|wait|hesitate|worry|panic|e|et|y"
+    r"|und"
+    rf"|{MORE['not_advice'][0]})\b)[\w']+ ){{0,4}}$",
+    *MORE["advice_zh"],
 )
 # "only enter your card number on our official site" is advice too
 _ONLY = re.compile(r"\bonly $", re.I)
 _ONLY_IF = re.compile(r"[^.?!\n]{0,60}\b(?:if|when|official)\b", re.I)
 # in some languages it sits inside the request, like "geben Sie niemals Ihre PIN ein"
-_ADVICE_INSIDE = any_of(r"\b(?:never|niemals|nie|jamais|nunca|mai)\b")
+_ADVICE_INSIDE = any_of(r"\b(?:never|niemals|nie|jamais|nunca|mai)\b", *MORE["advice_inside"])
 
 # ------------------------------------------------------------------ do it or lose it
 _THING = any_of(
@@ -450,6 +480,7 @@ _THING = any_of(
     r"|carta|abbonamento|accesso|utenza)\b",
     r"\b(?:ihr|ihre|ihrem?|dein|deine|das|der|die) (?:[\w.-]+ ){0,2}(?:konto|postfach|dienst"
     r"|zugang|karte|abonnement|webseite|kundenkonto)\b",
+    *MORE["thing"],
 )
 _LOSE = any_of(
     r"\bwill be (?:hidden|taken down|rejected|held back|returned to the sender)\b",
@@ -469,6 +500,7 @@ _LOSE = any_of(
     r"\b(?:verra|verranno|sara|saranno|essere) (?:\w+mente )?(?:eliminat|sospes|bloccat|chius"
     r"|disattivat|cancellat)\w+\b",
     r"\b(?:geloscht|gesperrt|deaktiviert|geschlossen|gekundigt|eingeschrankt)\b",
+    *MORE["lose"],
 )
 _DEADLINE = any_of(
     r"\b(?:today|tonight|tomorrow|midnight|end of (?:the )?day|immediately|final (?:notice"
@@ -479,6 +511,7 @@ _DEADLINE = any_of(
     r"\b(?:hoy|manana|\d+ horas|\d+ dias|de inmediato|antes de)\b",
     r"\b(?:oggi|domani|entro \d+|entro (?:il|le|oggi)|immediatamente)\b",
     r"\b(?:heute|morgen|innerhalb|binnen|umgehend|sofort|\d+ stunden|\d+ tagen)\b",
+    *MORE["deadline"],
 )
 
 # ------------------------------------------------------------------ files, voicemails and notices
@@ -497,6 +530,7 @@ _HIDDEN_FILE = any_of(
     r"\b(?:message vocal|messagerie vocale|document (?:partage|securise)|documento (?:compartido"
     r"|condiviso|protetto)|mensaje de voz|messaggio vocale|sprachnachricht|dokument (?:freigegeben"
     r"|geteilt))\b",
+    *MORE["hidden_file"],
 )
 _SIGN_IN = any_of(
     r"\b(?:sign|log)(?:ging|ning)?[- ]?(?:in|on)\b",
@@ -505,6 +539,7 @@ _SIGN_IN = any_of(
     r"\b(?:your (?:e-?mail|work|office|company) (?:account|password|credentials|login))\b",
     r"\b(?:connecte[rz]|identifie[rz])[- ]?vous\b|\bse connecter\b|\binici\w+ sesion\b"
     r"|\bacced\w+\b|\banmeld\w+\b",
+    *MORE["sign_in"],
 )
 _FALSE_REGISTRY = any_of(
     r"\b(?:another|a third|other) (?:company|party|applicant)\b[^.?!\n]{0,80}\b(?:register"
@@ -557,6 +592,8 @@ _INSTITUTION = any_of(
     r"\b(?:health card|assurance sante)\b",
 )
 
+
+_CHINESE = re.compile("[\u4e00-\u9fff]")
 
 # Stories that honest companies also tell. They only raise a warning when something else is off.
 # the words around these can hold a real password or code
@@ -694,7 +731,10 @@ class LureAnalyzer:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
             words = (phrase.group(0) if signal in _SECRETS else with_amount(phrase, 15)).split()
             # what sits between "enter" and "password" could be a real password
-            if signal in _SECRETS and len(words) > 2:
+            if signal in _SECRETS and _CHINESE.search(phrase.group(0)):
+                # no spaces here, so keep the first and last two letters
+                words = [phrase.group(0)[:2], "...", phrase.group(0)[-2:]]
+            elif signal in _SECRETS and len(words) > 2:
                 words = [words[0], "...", words[-1]]
             # here the password is the last word, so nothing from the message is kept
             saved = {} if signal == "file_password" else {"phrase": " ".join(words)}

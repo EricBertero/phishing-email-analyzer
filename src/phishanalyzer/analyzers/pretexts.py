@@ -23,6 +23,7 @@ from phishanalyzer.analyzers.fraud import (
     any_of,
     find_request,
 )
+from phishanalyzer.analyzers.more_languages import MORE
 
 Add = Callable[[str, int, str, re.Match[str]], None]
 
@@ -134,6 +135,7 @@ _MAILBOX = any_of(
     r"\b(?:mot de passe|contrasena|clave de acceso|passwort|kennwort|wachtwoord|senha)\b"
     r"|\b(?:sua|tua|la) password\b",
     r"\b(?:caixa de (?:entrada|correio)|postvak|mailbox)\b",
+    *MORE["mailbox"],
 )
 _MAILBOX_TROUBLE = any_of(
     r"\b(?:(?:almost|nearly|is|are) full|out of (?:space|storage)|(?:over|exceed\w*|reached)"
@@ -151,6 +153,7 @@ _MAILBOX_TROUBLE = any_of(
     r"\b(?:fast voll|voll|speicherlimit|kontingent|lauft (?:\w+ ){0,3}ab|migration|umstellung"
     r"|nachrichten (?:\w+ )?(?:zuruckgehalten|blockiert))\b",
     r"\b(?:quase cheia|bijna vol|verloopt|expira)\b",
+    *MORE["mailbox_trouble"],
 )
 # do something about it on a page
 _FIX_IT = any_of(
@@ -163,6 +166,7 @@ _FIX_IT = any_of(
     r"|recuper\w+)\b",
     r"\b(?:anmeld\w+|klicken|bestatig\w+|erweiter\w+|verlanger\w+|aktualisier\w+|freigeben)\b",
     r"\b(?:clique|renove|inloggen|klik|vernieuw\w*)\b",
+    *MORE["fix_it"],
 )
 # the password of your mailbox opens everything else, and nobody else needs it
 _MAIL_PASSWORD = any_of(

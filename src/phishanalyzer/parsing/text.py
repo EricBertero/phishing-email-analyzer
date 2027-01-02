@@ -26,6 +26,8 @@ def normalise(text: str) -> str:
     text = "".join(c for c in text if unicodedata.category(c) not in ("Mn", "Cf"))
     # swap lookalike letters for the normal ones
     text = text.translate(LOOKALIKES)
+    # the Polish l with a line is a letter of its own, so it doesn't lose its line above
+    text = text.replace("\u0142", "l").replace("\u0141", "L")
     # use one kind of hyphen
     text = re.sub("[\u2010-\u2015\u2212]", "-", text)
     # use one kind of apostrophe, then squeeze runs of spaces but keep the line breaks
