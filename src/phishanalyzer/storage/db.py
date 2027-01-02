@@ -638,9 +638,19 @@ class Store:
             s.commit()
             s.refresh(row)
         self._remember_sender(row)
-        if mark == "phishing" and self.sender_rule(row.provider, row.from_addr) == "trusted":
-            self.set_sender_rule(row.provider, row.from_addr, None)  # this answer is newer
+        if mark == "phishing":
+            self._end_trust(row)  # this answer is newer
         return True
+
+    def _end_trust(self, row: ScannedEmail) -> None:
+        """Stop trusting the sender of this email."""
+        old = delete(SenderRule).where(
+            SenderRule.address == (row.from_addr or "").lower(), SenderRule.rule == "trusted"
+        )
+        if row.provider != "upload":  # a file belongs to no mailbox, so it counts for all
+            old = old.where(SenderRule.provider == row.provider)
+        with self.engine.begin() as conn:
+            conn.execute(old)
 
     def mark_moved_back(self, row_id: int) -> None:
         """We put an email back ourselves, so it can be moved out again later."""
@@ -1121,6 +1131,8 @@ class Store:
         return [
             or_(*(self._has_result(r) for r in ("danger", "careful", "unchecked"))),
             ScannedEmail.handled == False,  # noqa: E712 (SQL expression)
+            # putting it back was also an answer, in versions that didn't save "handled"
+            ScannedEmail.restored == False,  # noqa: E712 (SQL expression)
             ScannedEmail.marked == None,  # noqa: E711 (SQL expression)
         ]
 

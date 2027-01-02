@@ -64,6 +64,8 @@ NOTICES = {
     "done": ("ok", "Done. It's off your list."),
     "trusted": ("ok", "You trust this sender now."),
     "blocked": ("ok", "Blocked. New emails from this sender go straight to Moved out."),
+    "blocked-dry-run": ("info", "Blocked, but the app is in test mode and doesn't move emails."),
+    "blocked-later": ("ok", "Blocked. This starts working once your mailbox is connected."),
     "blocked-not-moved": ("error", "Blocked, but we couldn't move this email out. Try again."),
     "no-rule": ("ok", "The rule is gone. Emails we already moved stay where they are."),
     "bad-address": ("error", "That doesn't look like an email address."),
@@ -98,6 +100,11 @@ LEVEL_LABELS = {
     Level.HIGH.value: "High",
     Level.CRITICAL.value: "Critical",
 }
+
+
+def is_address(text: str | None) -> bool:
+    """True for one whole email address of a normal length."""
+    return bool(text) and len(text) <= 320 and ADDRESS.fullmatch(text) is not None
 
 
 @dataclass
@@ -484,16 +491,18 @@ def create_app(services: Services) -> FastAPI:
         # only when the address is proven real, because anyone can type somebody's address
         return (
             row.provider != "upload"
-            and bool(row.from_addr)
+            and is_address(row.from_addr)
             and explain(row).kind == "fine"
             and has_sign(row, "auth.dmarc_pass")
+            # with two From lines we can't know which of them passed
+            and not has_sign(row, "headers.unclear_sender")
         )
 
     def can_block(row: ScannedEmail) -> bool:
         # a forged address belongs to a real person, and blocking it would only hurt them
         return (
             row.provider != "upload"
-            and bool(row.from_addr)
+            and is_address(row.from_addr)
             and row.marked != "safe"
             and not has_sign(row, "auth.dmarc_fail")
         )
@@ -507,6 +516,14 @@ def create_app(services: Services) -> FastAPI:
         if NOTICES[notice][0] != "ok" or tab == "all":
             query["id"] = str(row_id)
         return RedirectResponse(f"/?{urlencode(query)}", status_code=303)
+
+    def saved_rule(rule: str) -> str:
+        """The notice for a new rule. It must not promise a move that can't happen now."""
+        if rule == "blocked" and services.settings.dry_run:
+            return "blocked-dry-run"
+        if rule == "blocked" and services.scanner is None:
+            return "blocked-later"
+        return rule
 
     async def take_out(scanner: Scanner, row: ScannedEmail) -> str | None:
         """Move one email out of the inbox. Call it while holding `moving`.
@@ -554,7 +571,7 @@ def create_app(services: Services) -> FastAPI:
         return after(row_id, tab, "moved-out")
 
     @app.post("/emails/{row_id}/done")
-    def done(
+    async def done(
         row_id: int,
         csrf: Annotated[str | None, Form()] = None,
         tab: Annotated[str | None, Form()] = None,
@@ -563,6 +580,7 @@ def create_app(services: Services) -> FastAPI:
         if not check_csrf(csrf):
             return after(row_id, tab, "bad-csrf")
         find_email(row_id)
+        # async, so the checker can't save a new verdict in the middle of this
         # a verdict that changed since is one they haven't read yet
         saved = store.mark_handled(row_id, seen or "")
         return after(row_id, tab, "done" if saved else "changed")
@@ -579,20 +597,23 @@ def create_app(services: Services) -> FastAPI:
             return after(row_id, tab, "bad-csrf")
         row = find_email(row_id)
         allowed = {"trusted": can_trust(row), "blocked": can_block(row)}
-        if not allowed.get(rule):
-            raise HTTPException(400, "Not possible for this email")
+        if rule not in allowed:
+            raise HTTPException(400, "Unknown rule")
+        if not allowed[rule]:  # the button was there, so a new check must have found something
+            return after(row_id, tab, "changed")
         scanner = services.scanner
         if rule == "trusted" or scanner is None or row.provider != scanner.mailbox:
             store.set_sender_rule(row.provider, row.from_addr or "", rule)
-            return after(row_id, tab, rule)
+            return after(row_id, tab, saved_rule(rule))
         # one lock for both steps, so the checker sees the rule and the move together
         async with scanner.moving:
             store.set_sender_rule(row.provider, row.from_addr or "", rule)
-            if can_move(find_email(row_id)):
-                if await take_out(scanner, row):
-                    return after(row_id, tab, "blocked-not-moved")
-                store.mark_moved_out(row_id)
-        return after(row_id, tab, "blocked")
+            row = find_email(row_id)  # it may have moved while we waited
+            if can_move(row) and await take_out(scanner, row):
+                return after(row_id, tab, "blocked-not-moved")
+            if not services.settings.dry_run:
+                store.mark_moved_out(row_id)  # also when the checker moved it out before
+        return after(row_id, tab, saved_rule("blocked"))
 
     @app.post("/senders")
     def save_sender(
@@ -614,10 +635,10 @@ def create_app(services: Services) -> FastAPI:
             return answer("no-mailbox")
         address = address.strip()
         # a rule is always for one address, never for a whole company like "@example.com"
-        if rule != "none" and not ADDRESS.fullmatch(address):
+        if rule != "none" and not is_address(address):
             return answer("bad-address")
         store.set_sender_rule(mailbox, address, None if rule == "none" else rule)
-        return answer("no-rule" if rule == "none" else rule)
+        return answer("no-rule" if rule == "none" else saved_rule(rule))
 
     @app.post("/emails/{row_id}/restore")
     async def restore(

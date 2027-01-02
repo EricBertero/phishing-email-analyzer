@@ -34,22 +34,29 @@ RISKY_FROM_STRANGERS = (
     "urls.knows_reader",
 )
 
-# Weak signs that don't count for a sender the person trusts. Links, files, money and forged
-# addresses are not in here, because a trusted sender's mailbox can be broken into.
+# Weak signs that don't count for a sender the person trusts, when there's nothing else wrong.
 QUIET_WHEN_TRUSTED = {
     "history.first_time_sender",
     "history.marked_phishing",  # they trusted the sender after that
-    "headers.unclear_sender",
     "wording.like_phishing",
     "spam.advert",
 }
 
 
 def _trust(findings: list[Finding]) -> list[Finding]:
-    """Drop the weak signs for a trusted sender, but only if the address is proven real."""
+    """Drop the weak signs for a trusted sender, but only if nothing else is wrong."""
     present = {f.signal for f in findings}
     # anyone can type an address, so without a DMARC pass the trust counts for nothing
     if not {"history.trusted_sender", "auth.dmarc_pass"} <= present:
+        return findings
+    # with two From lines we can't know which of them passed
+    if "headers.unclear_sender" in present:
+        return findings
+    # A trusted person's mailbox can be broken into. So any other sign, like a link, a file or
+    # a request for money, makes this email count as if nobody had trusted them.
+    if any(
+        (f.points > 0 or f.force_critical) and f.signal not in QUIET_WHEN_TRUSTED for f in findings
+    ):
         return findings
     return [
         f.model_copy(update={"points": 0}) if f.signal in QUIET_WHEN_TRUSTED else f

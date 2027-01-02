@@ -180,14 +180,14 @@ def test_a_forged_address_cannot_be_blocked_or_trusted(env):  # noqa: F811
     row = env.store.save_result(MAILBOX, _mail("m1"), verdict)
     assert "Block this sender" not in env.client.get("/").text
     for rule in ("blocked", "trusted"):  # an old open page could still send it
-        assert press(env, row, "sender", rule=rule).status_code == 400
+        assert "notice=changed" in press(env, row, "sender", rule=rule).headers["location"]
     assert env.store.sender_rules() == []
 
 
 def test_trust_is_only_offered_for_a_proven_address(env):  # noqa: F811
     row = env.store.save_result(MAILBOX, _mail("m1"), _verdict(Level.CLEAN, 0))
     assert "Trust this sender" not in env.client.get("/?show=all").text
-    assert press(env, row, "sender", rule="trusted").status_code == 400
+    assert "notice=changed" in press(env, row, "sender", rule="trusted").headers["location"]
     row = env.store.save_result(MAILBOX, _mail("m2", "bob@example.com"), _proved(Level.CLEAN, 0))
     assert "Trust this sender" in env.client.get("/?show=all").text
     press(env, row, "sender", tab="all", rule="trusted")
@@ -217,22 +217,67 @@ def test_my_senders_list(env):  # noqa: F811
     assert "trusted or blocked anyone yet" in env.client.get("/?show=senders").text
 
 
+def test_marking_an_uploaded_copy_also_ends_the_trust(env):  # noqa: F811
+    sender(env, "ann@example.com", "trusted")
+    sender(env, "bob@example.com", "trusted")
+    file = env.store.save_result("upload", _mail("u1"), _verdict(Level.LOW, 15))
+    env.store.set_mark(file.id, "phishing")
+    assert [rule.address for rule in env.store.sender_rules()] == ["bob@example.com"]
+
+
+def test_putting_it_back_does_not_call_it_safe(env):  # noqa: F811
+    row = deliver_and_scan(env, "bad", PHISH)
+    press(env, row, "move-out")
+    assert "Put it back in my inbox" in env.client.get("/?show=out").text
+    press(env, row, "restore", tab="out")
+    assert in_inbox(env, "bad") and fresh(env, row).marked is None
+
+
+def test_blocking_an_email_the_app_already_moved(env):  # noqa: F811
+    env.settings.quarantine_critical = True
+    row = deliver_and_scan(env, "bad", PHISH)
+    assert fresh(env, row).quarantined and "1 email needs" in env.client.get("/").text
+    press(env, row, "sender", rule="blocked")
+    assert "up to date" in env.client.get("/").text
+
+
+def test_blocking_only_promises_what_can_happen(env):  # noqa: F811
+    env.settings.dry_run = True
+    assert "blocked-dry-run" in sender(env, "a@example.com", "blocked").headers["location"]
+
+
+def test_very_long_address_gets_no_rule(env):  # noqa: F811
+    long = "a@" + "b" * 1500 + ".example.com"
+    row = env.store.save_result(MAILBOX, _mail("m1", long), _verdict(Level.SUSPICIOUS, 40))
+    press(env, row, "sender", rule="blocked")
+    assert env.store.sender_rules() == []
+
+
 def _finding(signal, points):
     """A made-up finding."""
     return Finding(signal=signal, points=points, severity=Severity.INFO, message="x")
 
 
 def test_trust_drops_weak_signs_only_for_a_proven_address(settings):
-    weak = [_finding("history.first_time_sender", 10), _finding("headers.unclear_sender", 15)]
-    strong = [_finding("attachments.executable", 40), _finding("urls.phishing_list", 50)]
+    weak = [_finding("history.first_time_sender", 10), _finding("wording.like_phishing", 25)]
+    strong = [
+        _finding(signal, 30)
+        for signal in ("attachments.password", "fraud.bank_change", "content.credential_request")
+    ]
     trusted = _finding("history.trusted_sender", 0)
     proven = _finding("auth.dmarc_pass", 0)
     assert score_findings([*weak, trusted, proven], settings).score == 0
     # without proof the address could be forged, so the trust counts for nothing
     plain = score_findings(weak, settings).score
     assert plain > 0 and score_findings([*weak, trusted], settings).score == plain
-    # a dangerous file or link still counts in full
-    assert score_findings([*strong, trusted, proven], settings).score == 90
+    # with two From lines the proof may be about the other one
+    two = _finding("headers.unclear_sender", 0)
+    assert score_findings([*weak, two, trusted, proven], settings).score == plain
+    # any other sign makes the whole email count as if nobody had trusted them
+    for sign in strong:
+        mail = [*weak, sign, proven]
+        normal = score_findings(mail, settings)
+        assert score_findings([*mail, trusted], settings).score == normal.score
 
 
 def test_trusted_sender_is_checked_in_its_own_mailbox(settings):
