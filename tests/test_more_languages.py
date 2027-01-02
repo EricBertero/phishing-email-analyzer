@@ -288,6 +288,8 @@ def test_each_story_is_found_but_its_normal_version_is_not(signal, scam, normal)
         "Czytaj więcej:" + LINK,
         "诈骗分子会发邮件说您的包裹被海关扣留,要求您支付关税。了解更多:" + LINK,
         "骗子可能冒充银行,要求您提供银行卡号。",
+        "谨防上当:诈骗邮件常写着请输入密码。",
+        "骗子会发邮件写请输入银行卡号。",
         "詐騙分子會冒充老闆,要求您購買禮品卡並把卡號發給他。",
         "Se receber um email a dizer que os nossos dados bancários foram alterados, ligue-nos "
         "antes de fazer o pagamento.",
@@ -527,6 +529,7 @@ def test_normal_email_from_the_second_round_stays_clean(text):
         "请用密码a8Kq22转账,严格保密。",
         "请转账密码482913元,请严格保密。",
         "Proszę wykonać z hasłem a8Kq22 przelew. To ściśle poufne.",
+        "Wykonaj, hasło to a8Kq#cd#ef, przelew. To ściśle poufne.",
         "Wykonaj z kodem 482913 zł przelew. To ściśle poufne.",
         "Wykonaj z hasłem a8Kq#mQ2$ przelew. To ściśle poufne.",
     ],

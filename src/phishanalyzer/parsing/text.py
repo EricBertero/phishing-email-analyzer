@@ -42,8 +42,9 @@ def hide_codes(phrase: str) -> str:
         return re.sub(r"[A-Za-z0-9]{4,}", "(hidden)", phrase)
     # the word after "password", when it has a digit or a symbol in it
     phrase = re.sub(
-        r"\b((?:password|passwor[dt]|passcode|hasl\w{1,3}|senha|wachtwoord|contrasena|mot de passe|kod\w{0,2}|codes?|codigo|pin)"
-        r"[ :]{1,3})(?=[^\s]{0,40}[\d#$%&*@!^])\S+",
+        r"\b((?:password|passwor[dt]|passcode|hasl\w{1,3}|senha|wachtwoord|contrasena|mot de passe"
+        r"|kod\w{0,2}|codes?|codigo|pin)"
+        r"(?: (?:is|to|est|es|ist|jest|e))?[ :]{1,3})(?=[^\s]{0,40}[\d#$%&*@!^])\S+",
         r"\1(hidden)",
         phrase,
         flags=re.I,
