@@ -12,7 +12,7 @@ from phishanalyzer.analyzers.content import ContentAnalyzer
 from phishanalyzer.analyzers.domain_age import DomainAgeAnalyzer
 from phishanalyzer.analyzers.fraud import FraudAnalyzer
 from phishanalyzer.analyzers.headers import HeaderAnalyzer
-from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer
+from phishanalyzer.analyzers.history import FirstTimeSenderAnalyzer, MarkedSenderAnalyzer
 from phishanalyzer.analyzers.intel import (
     AbuseIpdbAnalyzer,
     SpamhausAnalyzer,
@@ -72,6 +72,8 @@ def build_analyzers(
     # a mailbox has history to compare with, a single uploaded email doesn't
     if store and provider:
         analyzers.append(FirstTimeSenderAnalyzer(store, provider))
+        # what the person told us before counts too
+        analyzers.append(MarkedSenderAnalyzer(store, provider))
     if intel is None:
         return analyzers
     if intel.blocklists:

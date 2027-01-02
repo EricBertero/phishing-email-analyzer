@@ -103,6 +103,10 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.hidden_program": (FILE, "There's a program hidden inside it."),
     "attachments.locked": (FILE, "It needs a password, so we couldn't look inside."),
     "attachments.unread": (FILE, "We couldn't check all of this file."),
+    "attachments.unclear_parts": (
+        "The email",
+        "It's put together in an odd way, so we may have missed a part of it.",
+    ),
     "attachments.html": (FILE, "It's a web page, often used to show a fake sign-in screen."),
     "attachments.archive_dangerous": (FILE, "There's a program hidden inside it."),
     "attachments.encrypted_archive": (FILE, "It's locked with a password, so it can't be checked."),
@@ -209,6 +213,7 @@ PLAIN: dict[str, tuple[str, str]] = {
     ),
     "reputation.ip_spamtrap": (SENDER, "The server that sent it has sent junk mail before."),
     "history.first_time_sender": (SENDER, "You haven't had email from this address before."),
+    "history.marked_phishing": (SENDER, "You marked an earlier email from them as phishing."),
     "headers.unclear_sender": (SENDER, "The email doesn't clearly say who sent it."),
     "content.urgency": (MESSAGE, "It rushes you to act."),
     "urls.imitates_brand": (LINK, "The address is made to look like a well known company's."),
@@ -268,6 +273,14 @@ PLAIN: dict[str, tuple[str, str]] = {
     "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
+    "reputation.microsoft_phishing": (OTHER, "Microsoft's filter called it an attack."),
+    "reputation.spam_mark": (OTHER, "It's marked as spam, maybe by the sender."),
+    "reputation.exchange_spam": (
+        OTHER,
+        "It's marked as spam or mass mail, but the sender may have changed that.",
+    ),
+    "auth.microsoft_spoof": (SENDER, "Microsoft's filter says the address is faked."),
+    "spam.bulk_complaints": (OTHER, "Many people complain about mass mail from this sender."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
 }
@@ -557,6 +570,16 @@ def explain(row: ScannedEmail) -> Explanation:
     """Build everything the email page says about one email."""
     x = _explain(row)
     x.threat, x.threat_text = _threat(row)
+    # the person's own answer goes on top of what the checks said
+    if row.marked == "safe":
+        x.kind, x.word, x.title = "fine", "Looks fine", "You marked this as safe"
+        x.text = "This is your answer, not ours. What our checks found is still listed below."
+        x.steps, x.threat, x.threat_text = [], "", ""
+    elif row.marked == "phishing":
+        x.kind, x.word, x.title = "danger", "Dangerous", "You marked this as phishing"
+        x.text = "We treat it as dangerous from now on."
+        x.steps = ["Don't click links, open files or reply.", "Delete it."]
+        x.threat, x.threat_text = "", ""
     return x
 
 

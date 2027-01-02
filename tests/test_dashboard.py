@@ -383,6 +383,50 @@ def test_upload_rejects_bad_files(env, content, status, message):
     assert response.status_code == status and message in response.text
 
 
+def test_upload_with_broken_characters(env):
+    half = "=?utf-7?q?+2AA-?="
+    raw = f"From: a@b.example\r\nSubject: s {half}\r\n\r\nhi".encode()
+    response = env.client.post(
+        "/upload",
+        data={"csrf": csrf_of(env), "report": "true"},
+        files={"file": ("x.eml", raw, "message/rfc822")},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303 and "notice" not in response.headers["location"]
+    row = env.store.get_row_by_id(int(response.headers["location"].rsplit("/", 1)[1]))
+    assert row.level is not None and row.error is None
+
+
+def test_upload_says_when_the_report_cannot_be_written(env, monkeypatch):
+    async def broken(*_, **__):
+        raise OSError
+
+    monkeypatch.setattr("phishanalyzer.reporting.reporter.Reporter.report", broken)
+    response = env.client.post(
+        "/upload",
+        data={"csrf": csrf_of(env), "report": "true"},
+        files={"file": ("x.eml", b"From: a@b.example\r\n\r\nhi", "message/rfc822")},
+    )
+    assert response.status_code == 200 and "the report couldn&#39;t be written" in response.text
+
+
+def test_upload_that_cannot_be_read_is_saved_as_not_checked(env):
+    parts = "".join(
+        f'Content-Type: multipart/mixed; boundary="b{n}"\r\n\r\n--b{n}\r\n' for n in range(3000)
+    )
+    response = env.client.post(
+        "/upload",
+        data={"csrf": csrf_of(env)},
+        files={"file": ("x.eml", f"Subject: hi\r\n{parts}".encode(), "message/rfc822")},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    row = env.store.get_row_by_id(int(response.headers["location"].rsplit("/", 1)[1]))
+    assert row.level is None and row.error.startswith("RecursionError")
+    page = env.client.get(f"/emails/{row.id}")
+    assert page.status_code == 200 and "Not checked" in page.text
+
+
 @pytest.mark.parametrize("offline", [True, False])
 def test_uploading_again_with_fewer_checks_does_not_clear_a_warning(env, offline):
     class Lookup:

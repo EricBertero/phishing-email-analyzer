@@ -1,3 +1,3 @@
-from phishanalyzer.parsing.parser import parse_file, parse_message
+from phishanalyzer.parsing.parser import is_email, parse_file, parse_message
 
-__all__ = ["parse_file", "parse_message"]
+__all__ = ["is_email", "parse_file", "parse_message"]

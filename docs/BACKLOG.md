@@ -51,6 +51,8 @@ Made by Eric on 2026-12-27.
 | 8 | More languages | Phrase checks cover French and Spanish as well as English and Italian. | Detection | done |
 | 39 | Ask the computer's antivirus about attachments | On Windows, each attachment is checked by the installed antivirus through AMSI, in memory. The app uploads nothing. The EICAR test file is flagged. | Threat intel | done |
 | 40 | Threat lists that work on the computer | CERT Polska, malware file hashes and Spamhaus DROP are downloaded, refreshed when mail is checked, and compared locally. An old or broken list makes the verdict partial. | Threat intel | done |
+| 108 | Only trust spam marks from the mailbox's own server | A sender who writes `X-Spam-Flag: YES` into an email doesn't get the spam label. The points stay. | Threat intel | done |
+| 107 | Use Microsoft's own answer | When Microsoft 365 wrote "phishing" or "spam" into an email it received, the verdict and the spam or phishing label use it. A scammer can't fake "spam" to hide phishing. | Threat intel | done |
 | 106 | Links that imitate a company | A link such as `paypal.com.bad.example` or `usps-redelivery.example` adds points, and a popular real site never does. A link ending in the reader's own address adds points too. Real country sites such as walmart.ca can send mail without a warning. | Threat intel | done |
 | 105 | Look inside links | A link rewritten by Microsoft Safe Links, Proofpoint, Cisco or Barracuda is checked as the original, and a link hidden in a redirect such as `google.com/url?q=` gets every link check. | Threat intel | done |
 | 104 | More free hosts | Listed names on 23 more hosts, such as mooo.com and short.gy, are flagged. Popular names on them aren't. | Threat intel | done |
@@ -82,7 +84,7 @@ Made by Eric on 2026-12-27.
 | 501 | Try Outlook on a real mailbox | Eric registers the app with Microsoft, signs in, and one real mailbox is scanned, labelled and quarantined. | Engineering | needs Eric |
 | 32 | Remove the old hackathon code | `legacy/` is gone, and anything in `src` copied from it is rewritten. | Engineering | done |
 | 9 | Remove real addresses from test emails | The sample emails in `tests/fixtures` contain no real person's address. Old commits will still have them. | Detection | todo |
-| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | todo |
+| 10 | Correct a wrong verdict | "Safe" and "Phishing" buttons fix the label and remember the sender. | Design | done |
 | 11 | Undo quarantine | One click puts a quarantined email back in the inbox. | Design | done |
 | 13 | Delete old data | Results and reports are removed after a set number of days, and "delete everything" works. | Engineering | done |
 | 14 | Protect the Gmail token | `token.json` is no longer readable by other users of the computer. Today it's a plain file with default permissions. | Engineering | done |
@@ -113,6 +115,8 @@ Made by Eric on 2026-12-27.
 | 507 | A second check never hides a threat | When a service is down during a second check, the earlier, worse verdict and its label stay until a complete check says otherwise. | Engineering | done |
 | 509 | Give up on a broken email with `--once` | `phish run --once` also moves on after three tries. The count is saved, so a restart goes on counting too. | Engineering | done |
 | 510 | Reports in every language | The PDF report shows Chinese, Arabic and other scripts, using the fonts on the computer. A character no font has shows as a question mark, with a note that the HTML report has it. | Engineering | done |
+| 512 | Odd headers can't stop the scan | An email with very long or oddly written headers is read about as fast as any other, and nothing in it is left out of the checks. | Engineering | done |
+| 513 | Odd emails can't upset the terminal or the upload page | `phish` shows names and subjects as plain text, without formatting or control codes from the email. An email that can't be read is shown as not checked, and the other files still get their result. | Engineering | done |
 | 505 | Show one mailbox at a time | After changing account, the dashboard shows only the current mailbox's emails, reports and scan requests, and the uploaded files. The upload page explains Outlook too. | Engineering | done |
 | 37 | Setup guide and help pages | A non-technical person sets it up using only the guide. Needs items 26 and 34. | Product information | todo |
 | 38 | Product website text | A page says what it does, for whom, what it can't do and how data is handled. Every claim is true today. | Product information | done |

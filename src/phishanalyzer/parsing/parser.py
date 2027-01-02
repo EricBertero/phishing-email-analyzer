@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-from email import message_from_bytes, policy
+import re
+from collections.abc import Iterator
+from email import message_from_bytes
 from email.message import EmailMessage, Message
-from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from phishanalyzer.models import Attachment, Email, Url
+from phishanalyzer.parsing.careful import CarefulPolicy, all_addresses, first_address, safe_charset
 from phishanalyzer.parsing.filetype import WEB_PAGES, is_unnamed_file, runs_something
 from phishanalyzer.parsing.forwarded import parse_forwarded, short_name
 from phishanalyzer.parsing.inside import MAX_LINKS, FileReader
@@ -18,30 +21,115 @@ from phishanalyzer.parsing.received import origin_hop, parse_received
 from phishanalyzer.parsing.urls import add_hidden_urls, extract_urls, html_to_text, images_in_html
 from phishanalyzer.parsing.wrappers import unwrap
 
+# Mail servers and filters write these in plain text
+_FROM_SERVERS = re.compile(
+    r"received|received-spf|authentication-results|arc-.*|x-(?:spam|forefront|microsoft|ms)-.*",
+    re.I,
+)
+# control characters and unusual spaces, but not the ones that fold a long header
+_ODD = re.compile(r"[^\S \t\r\n]|[\x00-\x08\x0e-\x1f\x7f]")
+
+
+def _as_written(value: str) -> str:
+    """The text of a header a server wrote, without decoding anything in it."""
+    text = value.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
+    return _ODD.sub("?", text)
+
+
+def _savable(text: str) -> str:
+    """Some charsets give half characters, which can't be saved and crash everything later."""
+    # Not a "?", because the checks have to see that there's something odd in an address
+    return re.sub("[\ud800-\udfff]", "\ufffd", text)
+
 
 def _header_items(msg: Message) -> list[tuple[str, str]]:
     items = []
     for name, value in msg.raw_items():
         try:
+            if _FROM_SERVERS.fullmatch(name):
+                items.append((name, " ".join(_as_written(value).split())))
+                continue
             text = str(msg.policy.header_fetch_parse(name, value))
         except Exception:  # malformed header: keep the raw text rather than dropping it
             text = str(value)
-        items.append((name, " ".join(text.split())))
+        items.append((name, _savable(" ".join(text.split()))))
     return items
 
 
 def _decode_text(part: EmailMessage) -> str:
+    # The library can do this too, but it takes minutes with a few strange charsets
+    payload = part.get_payload(decode=True) or b""
     try:
-        text = part.get_content()
-    except Exception:
-        # Unknown or lying charset: decode bytes leniently instead of losing the body.
-        payload = part.get_payload(decode=True) or b""
-        try:
-            text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
-        except (LookupError, ValueError):  # some charsets fail even with errors="replace"
-            text = payload.decode("utf-8", errors="replace")
-    # Some charsets give half characters that can't be saved and crash the checks later
-    return text.encode("utf-8", errors="replace").decode("utf-8")
+        text = payload.decode(safe_charset(part.get_content_charset()), errors="replace")
+    except (LookupError, ValueError):  # some charsets fail even with errors="replace"
+        text = payload.decode("utf-8", errors="replace")
+    return _savable(text)
+
+
+# how often to split a message inside a message by hand
+MAX_SPLITS = 5
+
+
+def _split_by_body(body: str) -> EmailMessage | None:
+    """Split a message whose header gives the wrong line between its parts."""
+    # the first line that starts with "--" is most likely the one
+    lines = (line[0].rstrip()[2:] for line in re.finditer(r"^--[^\r\n]+", body, re.M))
+    line = next((line for line in lines if 0 < len(line) <= 200), None)
+    if line is None:
+        return None
+    body = re.sub(rf"^--{re.escape(line)}(--)?[ \t]*(?=\r?$)", r"--next-part\1", body, flags=re.M)
+    head = b"Content-Type: multipart/mixed; boundary=next-part\r\n\r\n"
+    raw = head + body.encode("ascii", errors="surrogateescape")
+    split = message_from_bytes(raw, policy=CarefulPolicy())
+    return split if split.is_multipart() else None  # type: ignore[return-value]
+
+
+def _lines_between_parts(raw: bytes) -> set[str]:
+    """Every line in an email that could be the line between two parts, without the "--"."""
+    found = re.findall(rb"^--([^\r\n]+)", raw.replace(b"\r", b"\n"), re.M)
+    lines = {line.decode("utf-8", errors="replace").rstrip() for line in found}
+    return lines | {line.removesuffix("--") for line in lines}
+
+
+def _leaves(
+    msg: EmailMessage, email: Email, lines: set[str], tries: int = MAX_SPLITS
+) -> Iterator[EmailMessage]:
+    """Every part of an email that isn't made of other parts."""
+    for part in msg.walk():
+        if part.is_multipart():
+            # When the header can be read in two ways, and both lines are in the email, another
+            # mail program can show other parts than we see
+            ways = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
+            others = {way.rstrip() for way in ways} - {part.get_boundary()}
+            email.parts_unclear |= len(ways) > 10 or not others.isdisjoint(lines)
+            continue
+        # the text as it came in, because the library would decode it with any strange charset
+        body = part._payload  # type: ignore[attr-defined]
+        if part.get_content_maintype() == "multipart" and isinstance(body, str):
+            # an empty one has nothing we could miss
+            if re.sub(r"^--[^\r\n]*", "", body, flags=re.M).strip():
+                email.parts_unclear = True
+            if tries and (split := _split_by_body(body)):
+                yield from _leaves(split, email, lines, tries - 1)
+                if tries < MAX_SPLITS:  # the text of the outer one already has this in it
+                    continue
+        # the whole text gets checked too, because we could have split it at the wrong line
+        yield part
+
+
+def _file_name(part: EmailMessage) -> str | None:
+    name = part.get_filename()
+    return _savable(name) if name else None
+
+
+def _other_names(part: EmailMessage) -> list[str]:
+    """All the names a mail program could show for a file, except the one we use."""
+    names: list[str] = []
+    for header in ("Content-Disposition", "Content-Type"):
+        readings = getattr(part.get(header), "readings", {})
+        names += readings.get("filename", []) + readings.get("name", [])
+    names = [_savable(name) for name in names]
+    return [name for name in dict.fromkeys(names) if name and name != _file_name(part)]
 
 
 def _is_attachment(part: EmailMessage, data: bytes) -> bool:
@@ -56,7 +144,7 @@ def _is_attachment(part: EmailMessage, data: bytes) -> bool:
 def _addr(value: str | None) -> str | None:
     if not value:
         return None
-    return parseaddr(value)[1].strip("<>").lower() or None
+    return first_address(value)[1].strip("<>").lower() or None
 
 
 def _read_qr_codes(email: Email, pictures: list[bytes]) -> None:
@@ -100,27 +188,25 @@ def _look_in_files(email: Email) -> None:
 
 
 def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
-    msg: EmailMessage = message_from_bytes(raw, policy=policy.default)  # type: ignore[assignment]
+    msg: EmailMessage = message_from_bytes(raw, policy=CarefulPolicy())  # type: ignore[assignment]
     headers = _header_items(msg)
     email = Email(provider_id=provider_id, headers=headers, raw=raw)
 
     email.message_id = (email.header("Message-ID") or "").strip() or None
     email.subject = email.header("Subject") or ""
-    display, addr = parseaddr(email.header("From") or "")
+    display, addr = first_address(email.header("From"))
     email.from_display = short_name(display) or None
     email.from_addr = addr.lower() or None
     email.reply_to = _addr(email.header("Reply-To"))
     email.return_path = _addr(email.header("Return-Path"))
-    email.to = [a.lower() for _, a in getaddresses(email.header_all("To")) if a]
+    email.to = [a.lower() for a in all_addresses(email.header_all("To"))]
     if date := email.header("Date"):
         with contextlib.suppress(TypeError, ValueError):
             email.date = parsedate_to_datetime(date)
 
     text_parts, html_parts = [], []
     pictures: list[bytes] = []  # images and PDFs that could hold a QR code
-    for part in msg.walk():
-        if part.is_multipart():
-            continue
+    for part in _leaves(msg, email, _lines_between_parts(raw)):
         payload = part.get_payload(decode=True) or b""
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):
@@ -132,11 +218,12 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
         if _is_attachment(part, payload) or second_page:
             email.attachments.append(
                 Attachment(
-                    filename=part.get_filename(),
+                    filename=_file_name(part),
                     content_type=kind,
                     size=len(payload),
                     sha256=hashlib.sha256(payload).hexdigest(),
                     data=payload,
+                    other_names=_other_names(part),
                 )
             )
         if named:
@@ -162,6 +249,12 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
 
     email.forwarded = parse_forwarded(email.text_body or html_to_text(email.html_body))
     return email
+
+
+def is_email(email: Email) -> bool:
+    """False for a file that has none of the lines every email starts with."""
+    known = {"from", "to", "subject", "date", "message-id", "received"}
+    return any(name.lower() in known for name, _ in email.headers)
 
 
 def parse_file(path: Path) -> Email:

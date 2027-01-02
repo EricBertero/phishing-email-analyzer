@@ -84,11 +84,28 @@ class AttachmentAnalyzer:
         for finding in everything:
             if finding.points > worst.setdefault(finding.signal, finding).points:
                 worst[finding.signal] = finding
-        return [f for f in everything if f.signal not in ONCE or f is worst[f.signal]]
+        findings = [f for f in everything if f.signal not in ONCE or f is worst[f.signal]]
+        if email.parts_unclear:
+            findings.append(
+                Finding(
+                    signal="attachments.unclear_parts",
+                    points=0,
+                    severity=Severity.INFO,
+                    message="This email is put together in an odd way. Another mail program can "
+                    "show something in it that we didn't see.",
+                    unavailable=True,
+                )
+            )
+        return findings
 
     def _check(self, att: Attachment, sender: str | None) -> list[Finding]:
-        name = att.filename or "(unnamed)"
-        exts = _extensions(att.filename or "")
+        # When a file has more than one name, count the worst, because that can be the one shown
+        given = att.filename or ""
+        if not _risky_names([given]):
+            pages = [n for n in att.other_names if set(_extensions(n)[-1:]) & HTML_EXTENSIONS]
+            given = next(iter(_risky_names(att.other_names) + pages), given)
+        name = given or "(unnamed)"
+        exts = _extensions(given)
         # without an ending in the name, the declared type decides how a computer opens it
         # A number isn't an ending, like in "Invoice no.4471".
         final = (

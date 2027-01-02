@@ -28,8 +28,10 @@ _PHISHING = (
     "headers.punycode_domain",
     "headers.reply_to_mismatch",
     "auth.dmarc_fail",
+    "auth.microsoft_spoof",
     "reputation.sender_phishing_list",
     "reputation.link_domain_blocklisted",
+    "reputation.microsoft_phishing",
     "urls.imitates_brand",
     "urls.ip_address",
     "urls.knows_reader",
@@ -41,6 +43,7 @@ _PHISHING = (
     "urls.userinfo",
     "urls.vt_",
     "combo.blocklisted_spoof",
+    "history.marked_phishing",  # the person told us about this sender
 )
 # Signs of advertising and mass mail
 _SPAM = (
