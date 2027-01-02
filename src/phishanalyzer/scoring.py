@@ -38,6 +38,7 @@ RISKY_FROM_STRANGERS = (
 QUIET_WHEN_TRUSTED = {
     "history.first_time_sender",
     "history.marked_phishing",  # they trusted the sender after that
+    "headers.return_path_mismatch",  # normal for newsletters
     "wording.like_phishing",
     "spam.advert",
 }

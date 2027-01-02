@@ -310,6 +310,9 @@ def _missing_parts(conn) -> list[str]:
                 default = int(default)
             clause = f" DEFAULT {default!r}" if isinstance(default, int | str) else ""
             statements.append(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}{clause}')
+            if (table.name, column.name) == ("scanned_emails", "handled"):
+                # an email they put back before this version is one they already dealt with
+                statements.append("UPDATE scanned_emails SET handled = 1 WHERE restored = 1")
         indexes = {i["name"] for i in inspector.get_indexes(table.name)}
         statements += [
             str(CreateIndex(index).compile(dialect=conn.dialect))
@@ -1131,8 +1134,6 @@ class Store:
         return [
             or_(*(self._has_result(r) for r in ("danger", "careful", "unchecked"))),
             ScannedEmail.handled == False,  # noqa: E712 (SQL expression)
-            # putting it back was also an answer, in versions that didn't save "handled"
-            ScannedEmail.restored == False,  # noqa: E712 (SQL expression)
             ScannedEmail.marked == None,  # noqa: E711 (SQL expression)
         ]
 

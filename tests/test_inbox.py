@@ -6,6 +6,8 @@
 """
 
 import asyncio  # runs the async parts of the scanner
+import sqlite3  # to change a database the way an older version left it
+from contextlib import closing  # closes the database after the test
 
 import pytest  # runs one test with different values
 from conftest import build_eml  # makes a made-up email
@@ -231,6 +233,30 @@ def test_putting_it_back_does_not_call_it_safe(env):  # noqa: F811
     assert "Put it back in my inbox" in env.client.get("/?show=out").text
     press(env, row, "restore", tab="out")
     assert in_inbox(env, "bad") and fresh(env, row).marked is None
+
+
+def test_a_put_back_email_that_gets_worse_needs_a_look_again(env):  # noqa: F811
+    env.gmail.deliver("m1", PHISH)
+    row = env.store.save_error(MAILBOX, "m1", "ValueError: bad")
+    press(env, row, "move-out")
+    press(env, row, "restore", tab="out")
+    assert "up to date" in env.client.get("/").text
+    asyncio.run(env.scanner.scan_message("m1"))  # now the check works, and it's dangerous
+    assert "1 email needs" in env.client.get("/").text
+
+
+def test_upgrade_knows_what_they_already_put_back(tmp_path):
+    path = tmp_path / "old.db"
+    store = Store(path)
+    for number in ("m1", "m2"):
+        store.save_result(MAILBOX, _mail(number), _verdict(Level.CRITICAL, 95))
+    store.mark_restored(1)
+    store.engine.dispose()
+    with closing(sqlite3.connect(path)) as conn, conn:  # the way the version before left it
+        conn.execute("ALTER TABLE scanned_emails DROP COLUMN handled")
+    store = Store(path)
+    assert [row.provider_id for row in store.search(place="look")[0]] == ["m2"]
+    store.engine.dispose()
 
 
 def test_blocking_an_email_the_app_already_moved(env):  # noqa: F811

@@ -161,15 +161,18 @@
       {% else %}
         {{ act("mark", "This is a scam", {"mark": "phishing", "move": "1"}) }}
       {% endif %}
-      {# An email the checker moved out as dangerous has this button further down #}
-      {% if can_restore and (row.moved_out or row.marked or item.x.kind != "danger") %}{{ act("restore", "Put it back in my inbox") }}{% endif %}
+      {# A dangerous email has this button further down #}
+      {% if can_restore and (row.marked or item.x.kind != "danger") %}{{ act("restore", "Put it back in my inbox") }}{% endif %}
     </div>
     {# For a dangerous email this is tucked away, so nobody presses it by accident #}
     {% if item.x.kind == "danger" and not row.marked %}
     <details class="wrong">
-      <summary>Did we get this one wrong?</summary>
+      <summary>{{ "Want it back in your inbox?" if can_restore else "Did we get this one wrong?" }}</summary>
       <p>Only call it safe if you're sure. A wrong answer here can hide a real scam.</p>
-      {{ act("mark", "It's safe, put it back" if can_restore else "It's safe", {"mark": "safe"}) }}
+      <div class="actions">
+        {% if can_restore %}{{ act("restore", "Put it back in my inbox") }}{% endif %}
+        {{ act("mark", "It's safe, put it back" if can_restore else "It's safe", {"mark": "safe"}) }}
+      </div>
     </details>
     {% endif %}
 

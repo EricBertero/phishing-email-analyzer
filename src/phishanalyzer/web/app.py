@@ -609,10 +609,13 @@ def create_app(services: Services) -> FastAPI:
         async with scanner.moving:
             store.set_sender_rule(row.provider, row.from_addr or "", rule)
             row = find_email(row_id)  # it may have moved while we waited
-            if can_move(row) and await take_out(scanner, row):
-                return after(row_id, tab, "blocked-not-moved")
-            if not services.settings.dry_run:
-                store.mark_moved_out(row_id)  # also when the checker moved it out before
+            out = is_out(row)  # the checker may have moved it out before
+            if can_move(row):
+                if await take_out(scanner, row):
+                    return after(row_id, tab, "blocked-not-moved")
+                out = True
+            if out:
+                store.mark_moved_out(row_id)
         return after(row_id, tab, saved_rule("blocked"))
 
     @app.post("/senders")
