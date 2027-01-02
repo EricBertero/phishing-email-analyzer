@@ -78,6 +78,8 @@ MAX_BEHIND = 200
 _BEHIND = re.compile(rf'[ \t]*+((?:"[^"]{{0,{MAX_BEHIND}}}"|[^;]){{0,{MAX_BEHIND}}}+)')
 # the start of a value, up to the first character that isn't allowed without quotes
 _SHORT = re.compile(r"[^\s;,()<>@:\\\"/\[\]?=]+")
+# a name that ends like a file, such as ".exe"
+_ENDING = re.compile(r"\.\w+$")
 # Python knows these, but no mail program uses them and the first two take forever on a long text
 _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "undefined"}
 
@@ -416,9 +418,13 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
                 cut |= rest is None or len(rest[1]) >= MAX_BEHIND
                 if rest and rest[1]:
                     more = rest[1].replace('"', "")
-                    # and some stop there at the first odd character
+                    behind[key].append(value + more)
+                    # Some stop there at the first odd character. That can be a part of an honest
+                    # name with quotes in it, so it only counts as unclear.
                     short = _SHORT.match(more)
-                    behind[key] += [value + more, value + short[0] if short else value]
+                    cut |= bool(short and short[0] != more and _ENDING.search(value + short[0]))
+                    # a quote that's closed too far away to read it
+                    cut |= rest[1].count('"') % 2 == 1 and text.find('"', rest.end()) >= 0
             elif not readings[key]:
                 # the quote is never closed, so the name can also end at the next ";"
                 readings[key].append(value.split(";")[0].strip())
@@ -427,6 +433,7 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         else:
             value = plain.strip("'")
             # without quotes it can also go on until the next ";", like "my bill.exe"
+            cut |= key in _KEEP_ALL and len(readings[key]) >= MAX_READINGS
             if key in _KEEP_ALL and len(readings[key]) < MAX_READINGS:
                 start = setting.start(3)
                 longer = text[start : start + MAX_NORMAL].split(";")[0]
@@ -449,6 +456,7 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         finish = str if name == "boundary" else _clean
         value = finish(_put_together(ways[0]))
         if name in _KEEP_ALL:
+            cut |= len(whole) > MAX_READINGS
             ways += [[piece] for piece in whole[1:MAX_READINGS]]
             readings[name] += [finish(_put_together(way)) for way in ways if way]
             readings[name] += [finish(way) for way in behind[name]]

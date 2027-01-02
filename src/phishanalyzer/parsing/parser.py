@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import binascii
 import contextlib
 import hashlib
 import re
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 from email import message_from_bytes
@@ -29,6 +31,9 @@ _FROM_SERVERS = re.compile(
 )
 # control characters and unusual spaces, but not the ones that fold a long header
 _ODD = re.compile(r"[^\S \t\r\n]|[\x00-\x08\x0e-\x1f\x7f]")
+
+
+_PACKING = "Content-Transfer-Encoding"
 
 
 def _as_written(value: str) -> str:
@@ -57,9 +62,20 @@ def _header_items(msg: Message) -> list[tuple[str, str]]:
     return items
 
 
+def _content(part: EmailMessage) -> bytes:
+    """What's in a part, unpacked."""
+    body = part._payload  # type: ignore[attr-defined]
+    if isinstance(body, str) and str(part.get(_PACKING, "")).lower() == "base64":
+        letters = re.sub(r"[^A-Za-z0-9+/]+", "", body)
+        # One letter too many and the library gives up. Mail programs just leave it out.
+        if len(letters) % 4 == 1:
+            return binascii.a2b_base64(letters[:-1])
+    return part.get_payload(decode=True) or b""
+
+
 def _decode_text(part: EmailMessage) -> str:
     # The library can do this too, but it takes minutes with a few strange charsets
-    payload = part.get_payload(decode=True) or b""
+    payload = _content(part)
     try:
         text = payload.decode(safe_charset(part.get_content_charset()), errors="replace")
     except (LookupError, ValueError):  # some charsets fail even with errors="replace"
@@ -85,8 +101,28 @@ def _split_by_body(body: str) -> EmailMessage | None:
     return split if split.is_multipart() else None  # type: ignore[return-value]
 
 
-# mail programs don't agree on spaces and hidden characters in the line between two parts
-_LOOSE = re.compile(r"[\s\x00-\x1f\x7f]+")
+# mail programs don't agree on these characters in the line between two parts
+_LOOSE = re.compile(r"[\s\x00-\x1f\x7f'\"\\]+")
+# a header with a space in front of the ":", which the library takes for the text of the part
+_LATE_COLON = re.compile(r"\s*content-[a-z-]+[ \t]+:", re.I)
+
+
+def _is_odd(part: EmailMessage) -> bool:
+    """True when mail programs don't agree on what kind of part this is."""
+    for name in ("Content-Type", "Content-Disposition", _PACKING):
+        # with two that differ, some use the first one and some the last one
+        if len({str(header).lower() for header in part.get_all(name, [])}) > 1:
+            return True
+    body = part._payload  # type: ignore[attr-defined]
+    packing = str(part.get(_PACKING, "")).lower()
+    if isinstance(body, str):
+        # "=" is the end of packed text, but some programs go on behind it
+        end = body.find("=") if packing == "base64" else -1
+        if end >= 0 and re.search(r"[A-Za-z0-9+/]", body[end:]):
+            return True
+        return bool(part.defects and _LATE_COLON.match(body))
+    # An email inside an email shouldn't be packed. The library doesn't unpack it, some others do.
+    return part.get_content_maintype() == "message" and packing in ("base64", "quoted-printable")
 
 
 def _find_skipped_parts(msg: EmailMessage, raw: bytes, email: Email) -> None:
@@ -103,7 +139,7 @@ def _find_skipped_parts(msg: EmailMessage, raw: bytes, email: Email) -> None:
         settings = part.get_all("Content-Type", [])
         names = [n for s in settings for n in getattr(s, "readings", {}).get("boundary", [])]
         ways |= {_LOOSE.sub("", name) for name in names}
-        email.parts_unclear |= len(names) > 10
+        email.parts_unclear |= len(names) > 10 or _is_odd(part)
         for header in (*settings, *part.get_all("Content-Disposition", [])):
             email.parts_unclear |= getattr(header, "cut", False)
         if part.get_content_maintype() == "multipart":
@@ -112,8 +148,17 @@ def _find_skipped_parts(msg: EmailMessage, raw: bytes, email: Email) -> None:
             read[line] += len(parts)
             # a line made of hidden characters only, so there's nothing to count
             email.parts_unclear |= bool(parts) and not line
+            # the header gives a second line, and it's in the email too
+            others = {_LOOSE.sub("", name) for name in names} - {line, ""}
+            email.parts_unclear |= any(lines[name] for name in others)
     # "--" alone is how many people start their signature
-    email.parts_unclear |= any(lines[name] > read[name] for name in ways | set(read) if name)
+    known = (ways | set(read)) - {""}
+    email.parts_unclear |= any(lines[name] > read[name] for name in known)
+    # for some programs a line only has to start like the one between the parts
+    rest = sorted(set(lines) - known - {f"{name}--" for name in known})
+    for name in known:
+        place = bisect_left(rest, name)
+        email.parts_unclear |= place < len(rest) and rest[place].startswith(name)
 
 
 def _has_text(body: str, boundary: str) -> bool:
@@ -234,7 +279,7 @@ def parse_message(raw: bytes, provider_id: str | None = None) -> Email:
     pictures: list[bytes] = []  # images and PDFs that could hold a QR code
     _find_skipped_parts(msg, raw, email)
     for part in _leaves(msg, email):
-        payload = part.get_payload(decode=True) or b""
+        payload = _content(part)
         # Images shown inside the message often have no file name, so check every part.
         if can_hold_qr(part.get_content_type(), payload):
             pictures.append(payload)
