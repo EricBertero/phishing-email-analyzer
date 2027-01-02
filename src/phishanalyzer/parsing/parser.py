@@ -10,6 +10,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
 from email import message_from_bytes
+from email.errors import MissingHeaderBodySeparatorDefect
 from email.message import EmailMessage, Message
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -34,6 +35,8 @@ _ODD = re.compile(r"[^\S \t\r\n]|[\x00-\x08\x0e-\x1f\x7f]")
 
 
 _PACKING = "Content-Transfer-Encoding"
+# what never belongs in a part packed with base64
+_NOT_PACKED = re.compile(r"[^A-Za-z0-9+/=\s]")
 
 
 def _as_written(value: str) -> str:
@@ -66,9 +69,10 @@ def _content(part: EmailMessage) -> bytes:
     """What's in a part, unpacked."""
     body = part._payload  # type: ignore[attr-defined]
     if isinstance(body, str) and str(part.get(_PACKING, "")).lower() == "base64":
-        letters = re.sub(r"[^A-Za-z0-9+/]+", "", body)
-        # One letter too many and the library gives up. Mail programs just leave it out.
-        if len(letters) % 4 == 1:
+        letters = re.sub(r"[\s=]+", "", body)
+        # One letter too many and the library gives up. Mail programs just leave it out. With
+        # other characters in there it's most likely readable text, so that stays as it is.
+        if len(letters) % 4 == 1 and not _NOT_PACKED.search(letters):
             return binascii.a2b_base64(letters[:-1])
     return part.get_payload(decode=True) or b""
 
@@ -103,24 +107,30 @@ def _split_by_body(body: str) -> EmailMessage | None:
 
 # mail programs don't agree on these characters in the line between two parts
 _LOOSE = re.compile(r"[\s\x00-\x1f\x7f'\"\\]+")
-# a header with a space in front of the ":", which the library takes for the text of the part
-_LATE_COLON = re.compile(r"\s*content-[a-z-]+[ \t]+:", re.I)
+# a header that says what kind of part it is, with or without a space in front of the ":"
+_KIND_HEADER = re.compile(r"^content-[a-z-]+[ \t]*:", re.I | re.M)
 
 
 def _is_odd(part: EmailMessage) -> bool:
     """True when mail programs don't agree on what kind of part this is."""
     for name in ("Content-Type", "Content-Disposition", _PACKING):
         # with two that differ, some use the first one and some the last one
-        if len({str(header).lower() for header in part.get_all(name, [])}) > 1:
+        found = part.get_all(name, [])
+        if len({(str(h).lower(), str(getattr(h, "readings", ""))) for h in found}) > 1:
             return True
     body = part._payload  # type: ignore[attr-defined]
     packing = str(part.get(_PACKING, "")).lower()
+    if any(isinstance(defect, MissingHeaderBodySeparatorDefect) for defect in part.defects):
+        # The library stops at the first header it can't read, and the rest becomes text. Others
+        # only skip that one, so look if there's more until the first empty line.
+        late = re.sub(r"\r\n?", "\n", body if isinstance(body, str) else part.preamble or "")
+        if _KIND_HEADER.search(late.split("\n\n", 1)[0]):
+            return True
     if isinstance(body, str):
         # "=" is the end of packed text, but some programs go on behind it
-        end = body.find("=") if packing == "base64" else -1
-        if end >= 0 and re.search(r"[A-Za-z0-9+/]", body[end:]):
-            return True
-        return bool(part.defects and _LATE_COLON.match(body))
+        end = body.find("=")
+        behind = end >= 0 and re.search(r"[A-Za-z0-9+/]", body[end:])
+        return packing == "base64" and bool(behind or _NOT_PACKED.search(body))
     # An email inside an email shouldn't be packed. The library doesn't unpack it, some others do.
     return part.get_content_maintype() == "message" and packing in ("base64", "quoted-printable")
 
@@ -132,6 +142,8 @@ def _find_skipped_parts(msg: EmailMessage, raw: bytes, email: Email) -> None:
     library left something out, for example behind the line that says it was the last part.
     """
     found = re.findall(rb"^--([^\r\n]+)", raw.replace(b"\r", b"\n"), re.M)
+    exact = {line.decode("utf-8", errors="replace").rstrip() for line in found}
+    exact |= {line.removesuffix("--") for line in exact}
     lines = Counter(_LOOSE.sub("", line.decode("utf-8", errors="replace")) for line in found)
     read: Counter[str] = Counter()
     ways: set[str] = set()
@@ -151,12 +163,15 @@ def _find_skipped_parts(msg: EmailMessage, raw: bytes, email: Email) -> None:
             # the header gives a second line, and it's in the email too
             others = {_LOOSE.sub("", name) for name in names} - {line, ""}
             email.parts_unclear |= any(lines[name] for name in others)
+            # also when only a space or a quote is different
+            others = {name.rstrip() for name in names} - {part.get_boundary()}
+            email.parts_unclear |= not others.isdisjoint(exact)
     # "--" alone is how many people start their signature
     known = (ways | set(read)) - {""}
     email.parts_unclear |= any(lines[name] > read[name] for name in known)
     # for some programs a line only has to start like the one between the parts
     rest = sorted(set(lines) - known - {f"{name}--" for name in known})
-    for name in known:
+    for name in set(read) - {""}:
         place = bisect_left(rest, name)
         email.parts_unclear |= place < len(rest) and rest[place].startswith(name)
 

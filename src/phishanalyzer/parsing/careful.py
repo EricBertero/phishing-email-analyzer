@@ -422,7 +422,11 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
                     # Some stop there at the first odd character. That can be a part of an honest
                     # name with quotes in it, so it only counts as unclear.
                     short = _SHORT.match(more)
-                    cut |= bool(short and short[0] != more and _ENDING.search(value + short[0]))
+                    other = value + short[0] if short else value
+                    if key == "boundary":  # this one is compared with the lines in the email
+                        behind[key].append(other)
+                    else:
+                        cut |= other not in (value, value + more) and bool(_ENDING.search(other))
                     # a quote that's closed too far away to read it
                     cut |= rest[1].count('"') % 2 == 1 and text.find('"', rest.end()) >= 0
             elif not readings[key]:

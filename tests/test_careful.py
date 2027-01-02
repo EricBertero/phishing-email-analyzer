@@ -536,14 +536,21 @@ LINK = base64.b64encode(b'<a href="https://bad.example/login">x</a> ').decode()
         ['boundary="bbbb"', 'boundary="cccc"'],
     ],
 )
-def test_second_line_used_by_a_real_inner_set_is_unclear(headers):
+def test_second_line_used_by_a_real_inner_set_is_unclear(headers, other="cccc"):
     inner = "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n"
     body = (
-        '--bbbb\r\nContent-Type: multipart/mixed; boundary="cccc"\r\n\r\n'
-        f"--cccc\r\n{inner}{HELLO}\r\n--bbbb\r\n\r\n{LINK}\r\n--cccc--\r\n"
+        '--bbbb\r\nContent-Type: multipart/mixed; boundary="' + other + '"\r\n\r\n'
+        f"--{other}\r\n{inner}{HELLO}\r\n--bbbb\r\n\r\n{LINK}\r\n--{other}--\r\n"
     )
     lines = [f"Content-Type: multipart/mixed; {header}" for header in headers]
     assert parse_message(email_with("From: a@b.example", *lines, body=body)).parts_unclear
+
+
+@pytest.mark.parametrize("other", [" bbbb", "'bbbb", "bb bb"])
+def test_second_line_that_differs_by_one_character_is_unclear(other):
+    test_second_line_used_by_a_real_inner_set_is_unclear(
+        [f'boundary="bbbb"; boundary="{other}"'], other
+    )
 
 
 @pytest.mark.parametrize(
@@ -575,6 +582,8 @@ def test_one_letter_too_many_does_not_hide_a_link():
         (["Content-Type: text/html", "Content-Transfer-Encoding: 7bit", PACKED], LINK),
         (["Content-Type: text/html", "Content-Transfer-Encoding : base64"], LINK),
         (["Content-Type: image/png", "Content-Type: text/html", PACKED], LINK),
+        (["X-Foo : a", "Content-Type : text/html", "Content-Transfer-Encoding : base64"], LINK),
+        (["junk", "Content-Type: text/html", PACKED], LINK),
         (["Content-Type: message/rfc822", PACKED], BAD_PAGE),
         (
             [
@@ -583,10 +592,34 @@ def test_one_letter_too_many_does_not_hide_a_link():
             ],
             "hi",
         ),
+        (
+            [
+                "Content-Disposition: attachment; filename=a.txt",
+                "Content-Disposition: attachment; filename=a.txt; filename=bill.exe",
+            ],
+            "hi",
+        ),
     ],
 )
 def test_part_that_programs_read_differently_is_unclear(headers, body):
     assert parse_message(email_with("From: a@b.example", *headers, body=body)).parts_unclear
+
+
+@pytest.mark.parametrize("more", ["", "x", "xx", "xxx"])
+def test_readable_text_that_says_it_is_packed(more):
+    # one of these four has the length where the library hands over the text as it is
+    body = f"Your account is locked. Go to https://bad.example/login now{more}"
+    email = parse_message(email_with("Content-Type: text/plain", PACKED, body=body))
+    assert email.parts_unclear
+    letters = sum(c.isascii() and (c.isalnum() or c in "+/") for c in body)
+    assert letters % 4 != 1 or email.urls[0].url == "https://bad.example/login"
+
+
+def test_row_of_dashes_is_normal_text():
+    header = "Content-Type: multipart/mixed; boundary=----=_Part_1_2.3"
+    text = "Content-Type: text/plain\r\n\r\n---------- Forwarded message ---------\r\nhello\r\n"
+    body = f"------=_Part_1_2.3\r\n{text}------=_Part_1_2.3--\r\n"
+    assert not parse_message(email_with(header, body=body)).parts_unclear
 
 
 def test_ordinary_packed_part_is_clear():
