@@ -375,6 +375,277 @@ def test_file_name_without_the_word_attachment():
     assert email.attachments[0].filename == "bill.exe"
 
 
+BAD_PAGE = base64.b64encode(b'<a href="https://bad.example/login">x</a>').decode()
+BAD_PART = f"Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n{BAD_PAGE}\r\n"
+GOOD_PART = "Content-Type: text/plain\r\n\r\nhello\r\n"
+
+
+def multipart(boundary, body):
+    header = f'Content-Type: multipart/mixed; boundary="{boundary}"'
+    return parse_message(email_with("From: a@b.example", header, body=body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"-- b1\r\n{GOOD_PART}-- b1--\r\n--b1\r\n{BAD_PART}--b1--\r\n",
+        f"--b1\r\n{BAD_PART}--b1--\r\n-- b1\r\n{GOOD_PART}-- b1--\r\n",
+    ],
+    ids=["after", "before"],
+)
+@pytest.mark.parametrize("boundary", [" b1", "b1", "  b1"])
+def test_same_line_with_and_without_a_space_is_unclear(boundary, body):
+    assert multipart(boundary, body).parts_unclear
+
+
+GOOD_SET = f"--b1\r\n{GOOD_PART}--b1--\r\n"
+BAD_SET = f"--b1\r\n{BAD_PART}--b1--\r\n"
+
+
+@pytest.mark.parametrize("end", ["\r\n", "\n", "\r", "\r\r\n"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        GOOD_SET + BAD_SET,
+        GOOD_SET * 50 + BAD_SET,
+        GOOD_SET + "--next-part--\r\n" + BAD_SET,
+        "--b1--\r\n" + BAD_SET,
+        GOOD_SET.replace("--b1--\r\n", f"--b1\x0c\r\n{BAD_PART}--b1--\r\n"),
+        GOOD_SET.replace("--b1--\r\n", f"--b1\0\r\n{BAD_PART}--b1--\r\n"),
+        GOOD_SET + "--b 1\r\n" + BAD_PART,
+    ],
+)
+def test_skipped_parts_are_unclear(body, end):
+    header = 'Content-Type: multipart/mixed; boundary="b1"'
+    raw = email_with("From: a@b.example", header, body=body.replace("\r\n", end))
+    assert parse_message(raw).parts_unclear
+
+
+def test_line_of_hidden_characters_is_unclear():
+    body = (GOOD_SET + BAD_SET).replace("b1", "\x01")
+    assert multipart("\x01", body).parts_unclear
+
+
+def test_skipped_parts_of_an_inner_set_are_unclear():
+    inner = f'Content-Type: multipart/mixed; boundary="b2"\r\n\r\n--b2\r\n{GOOD_PART}--b2--\r\n'
+    assert not multipart("b1", f"--b1\r\n{inner}--b1--\r\n").parts_unclear
+    assert multipart("b1", f"--b1\r\n{inner}--b1--\r\n--b2\r\n{BAD_PART}").parts_unclear
+
+
+def test_second_header_with_another_line_is_unclear():
+    headers = [f'Content-Type: multipart/mixed; boundary="{name}"' for name in ("b1", "b2")]
+    body = GOOD_SET + BAD_SET.replace("b1", "b2")
+    assert parse_message(email_with("From: a@b.example", *headers, body=body)).parts_unclear
+
+
+def test_skipped_parts_do_not_push_out_the_real_ones():
+    links = "".join(f"https://ok{n}.example/ " for n in range(300))
+    body = BAD_SET + f"--b1\r\nContent-Type: text/plain\r\n\r\n{links}\r\n--b1--\r\n"
+    assert multipart("b1", body).urls[0].url == "https://bad.example/login"
+
+
+@pytest.mark.parametrize("setting", ["", '; boundary=""', '; boundary="   "'])
+@pytest.mark.parametrize(
+    "line", ["--" + " " * 300_000 + "x", "-- \t" * 100_000, "--\r\n" * 100_000]
+)
+def test_lines_full_of_spaces_are_read_quickly(setting, line):
+    start = time.monotonic()
+    parse_message(email_with(f"Content-Type: multipart/mixed{setting}", body=line))
+    assert time.monotonic() - start < 5
+
+
+def test_text_after_the_last_line_is_normal():
+    # mailing lists add a few lines there
+    email = multipart("b1", f"--b1\r\n{GOOD_PART}--b1--\r\n-- \r\nYour list\r\n")
+    assert not email.parts_unclear
+
+
+def test_text_in_a_line_with_dashes_is_not_missed():
+    assert multipart("b1", f"--{BAD_PAGE}\r\n").parts_unclear
+    assert not multipart("b1", "--b1--\r\n").parts_unclear
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        '"a.txt" b.exe',
+        '"a.txt"b.exe',
+        '"a.txt" ".exe"',
+        '"a.txt" (note) .exe',
+        '"a.txt" .exe; x=1',
+        '"a.txt" .exe\0',
+        '"a.txt" =?utf-8?q?.exe?=',
+        '"a.txt"' + " " * 1100 + ".exe",
+        '"a.txt" ";.exe"',
+        '"a.txt" ".exe',
+    ],
+)
+def test_text_behind_a_quoted_name_counts_too(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={setting}")
+    email = parse_message(raw)
+    assert email.attachments[0].filename == "a.txt"
+    verdict = asyncio.run(analyze_email(email, Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    ['filename="a" b; ' * 60 + "filename=my bill.exe", 'filename="a" b; filename="bill.exe;zz'],
+)
+def test_other_names_do_not_hide_a_program(settings):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; {settings}")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        '"a.txt" ' + "x " * 200 + ".exe",
+        "a.txt" + " " * 1100 + ".exe",
+        '"a" b; filename=' * 60,
+        '"a"; filename=' * 60 + '"bill.exe"',
+        "a; filename=" * 60 + "my bill.exe",
+        '"a.txt" ";' + "x" * 201 + '.exe"',
+        '"a.txt".exe:x',
+        '"a.txt" .exe, x',
+    ],
+)
+def test_names_that_are_too_long_are_unclear(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={setting}")
+    assert parse_message(raw).parts_unclear
+
+
+def test_honest_name_with_quotes_in_it_is_no_program():
+    name = '"The "Best.com" deal.pdf"'
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={name}")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "attachments.dangerous_type" not in {finding.signal for finding in verdict.findings}
+
+
+# ------------------------------------------------------------------ parts programs disagree on
+HELLO = base64.b64encode(b"<p>hello</p>").decode()
+LINK = base64.b64encode(b'<a href="https://bad.example/login">x</a> ').decode()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        ['boundary="bbbb"; boundary="cccc"'],
+        ['boundary="bbbb"; boundary*0="cc"; boundary*1="cc"'],
+        ['boundary="bbbb"', 'boundary="cccc"'],
+    ],
+)
+def test_second_line_used_by_a_real_inner_set_is_unclear(headers, other="cccc"):
+    inner = "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+    body = (
+        '--bbbb\r\nContent-Type: multipart/mixed; boundary="' + other + '"\r\n\r\n'
+        f"--{other}\r\n{inner}{HELLO}\r\n--bbbb\r\n\r\n{LINK}\r\n--{other}--\r\n"
+    )
+    lines = [f"Content-Type: multipart/mixed; {header}" for header in headers]
+    assert parse_message(email_with("From: a@b.example", *lines, body=body)).parts_unclear
+
+
+@pytest.mark.parametrize("other", [" bbbb", "'bbbb", "bb bb"])
+def test_second_line_that_differs_by_one_character_is_unclear(other):
+    test_second_line_used_by_a_real_inner_set_is_unclear(
+        [f'boundary="bbbb"; boundary="{other}"'], other
+    )
+
+
+@pytest.mark.parametrize(
+    ("boundary", "line"), [("b1", "b1x"), ("b1", "b1 x"), ("b\\\\1", "b1"), ("'b1'", "b1")]
+)
+def test_line_that_only_looks_like_the_right_one_is_unclear(boundary, line):
+    shown = boundary.replace("\\\\", "\\")
+    body = f"--{shown}\r\n{GOOD_PART}--{line}\r\n{BAD_PART}--{shown}--\r\n"
+    assert multipart(boundary, body).parts_unclear
+
+
+def test_inner_line_that_starts_like_the_outer_one_is_normal():
+    inner = f'Content-Type: multipart/mixed; boundary="b12"\r\n\r\n--b12\r\n{GOOD_PART}--b12--\r\n'
+    assert not multipart("b1", f"--b1\r\n{inner}--b1--\r\n").parts_unclear
+
+
+PACKED = "Content-Transfer-Encoding: base64"
+
+
+def test_one_letter_too_many_does_not_hide_a_link():
+    raw = email_with("From: a@b.example", "Content-Type: text/html", PACKED, body=f"{LINK}\r\nA")
+    assert parse_message(raw).urls[0].url == "https://bad.example/login"
+
+
+@pytest.mark.parametrize(
+    ("headers", "body"),
+    [
+        (["Content-Type: text/html", PACKED], f"PHA+aGVsbG88L3A+IA==\r\n{LINK}"),
+        (["Content-Type: text/html", "Content-Transfer-Encoding: 7bit", PACKED], LINK),
+        (["Content-Type: text/html", "Content-Transfer-Encoding : base64"], LINK),
+        (["Content-Type: image/png", "Content-Type: text/html", PACKED], LINK),
+        (["X-Foo : a", "Content-Type : text/html", "Content-Transfer-Encoding : base64"], LINK),
+        (["junk", "Content-Type: text/html", PACKED], LINK),
+        (["Content-Type: message/rfc822", PACKED], BAD_PAGE),
+        (
+            [
+                "Content-Disposition: attachment; filename=a.txt",
+                "Content-Disposition: attachment; filename=bill.exe",
+            ],
+            "hi",
+        ),
+        (
+            [
+                "Content-Disposition: attachment; filename=a.txt",
+                "Content-Disposition: attachment; filename=a.txt; filename=bill.exe",
+            ],
+            "hi",
+        ),
+    ],
+)
+def test_part_that_programs_read_differently_is_unclear(headers, body):
+    assert parse_message(email_with("From: a@b.example", *headers, body=body)).parts_unclear
+
+
+@pytest.mark.parametrize(("file", "more"), [(b"MZ bad!", "xxx"), (b"MZ bad!!", "xx")])
+def test_letters_behind_the_end_do_not_change_a_file(file, more):
+    # Python 3.13 gives up here and 3.12 doesn't
+    body = base64.b64encode(file).decode() + more
+    raw = email_with("Content-Disposition: attachment; filename=a.bin", PACKED, body=body)
+    email = parse_message(raw)
+    assert email.attachments[0].data == file
+    assert email.parts_unclear
+
+
+def test_readable_words_that_say_they_are_packed():
+    body = "Your account is locked verify your password now or it will be suspended"
+    for more in ("", "x", "xx", "xxx"):
+        raw = email_with("Content-Type: text/plain", PACKED, body=body + more)
+        assert parse_message(raw).parts_unclear
+
+
+@pytest.mark.parametrize("more", ["", "x", "xx", "xxx"])
+def test_readable_text_that_says_it_is_packed(more):
+    # one of these four has the length where the library hands over the text as it is
+    body = f"Your account is locked. Go to https://bad.example/login now{more}"
+    email = parse_message(email_with("Content-Type: text/plain", PACKED, body=body))
+    assert email.parts_unclear
+    letters = sum(c.isascii() and (c.isalnum() or c in "+/") for c in body)
+    assert letters % 4 != 1 or email.urls[0].url == "https://bad.example/login"
+
+
+def test_row_of_dashes_is_normal_text():
+    header = "Content-Type: multipart/mixed; boundary=----=_Part_1_2.3"
+    text = "Content-Type: text/plain\r\n\r\n---------- Forwarded message ---------\r\nhello\r\n"
+    body = f"------=_Part_1_2.3\r\n{text}------=_Part_1_2.3--\r\n"
+    assert not parse_message(email_with(header, body=body)).parts_unclear
+
+
+def test_ordinary_packed_part_is_clear():
+    body = base64.encodebytes(b"<p>hello you</p>" * 20).decode()
+    assert "=" in body
+    raw = email_with("From: a@b.example", "Content-Type: text/html", PACKED, body=body)
+    assert not parse_message(raw).parts_unclear
+
+
 # ------------------------------------------------------------------ who sent it
 @pytest.mark.parametrize("padding", ["", " " * MAX_NORMAL + "(x)"], ids=["short", "long"])
 @pytest.mark.parametrize(

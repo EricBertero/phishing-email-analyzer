@@ -73,8 +73,13 @@ _Piece = tuple[int | None, bool, str]
 # These can be read in more than one way. Mail programs don't agree on it, so keep every way
 _KEEP_ALL = {"filename", "name", "boundary"}
 MAX_READINGS = 50
+# What's written behind a value in quotes, without the spaces in front
+MAX_BEHIND = 200
+_BEHIND = re.compile(rf'[ \t]*+((?:"[^"]{{0,{MAX_BEHIND}}}"|[^;]){{0,{MAX_BEHIND}}}+)')
 # the start of a value, up to the first character that isn't allowed without quotes
 _SHORT = re.compile(r"[^\s;,()<>@:\\\"/\[\]?=]+")
+# a name that ends like a file, such as ".exe"
+_ENDING = re.compile(r"\.\w+$")
 # Python knows these, but no mail program uses them and the first two take forever on a long text
 _NOT_FOR_MAIL = {"punycode", "idna", "unicode_escape", "raw_unicode_escape", "undefined"}
 
@@ -161,6 +166,8 @@ class Settings(str):
     """A header like "text/html; charset=utf-8", and all the ways to read some of its values."""
 
     readings: dict[str, list[str]]
+    # True when there were too many ways, or one was too long, to keep everything
+    cut: bool = False
 
 
 def read_long(name: str, value: str) -> str:
@@ -391,6 +398,8 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
     kind = "/".join(word.groups()) if word else ""
     pieces: dict[str, list[_Piece]] = {}
     readings: dict[str, list[str]] = {name: [] for name in _KEEP_ALL}
+    behind: dict[str, list[str]] = {name: [] for name in _KEEP_ALL}
+    cut = False
     for setting in _SETTING.finditer(text, word.end() if word else 0):
         name, quoted, plain = setting.groups()
         piece = _PIECE.fullmatch(name)
@@ -400,11 +409,27 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         is_packed = bool(piece[3])
         if quoted is not None:
             value = re.sub(r"\\(.)", r"\1", quoted, flags=re.S)
-            if (
-                key in _KEEP_ALL
-                and text[setting.end(2) : setting.end(2) + 1] != '"'
-                and not readings[key]
-            ):
+            end = setting.end(2)
+            if key not in _KEEP_ALL:
+                pass
+            elif text[end : end + 1] == '"':
+                # some programs go on behind the quotes, so "a.txt" .exe can be a program
+                rest = _BEHIND.match(text, end + 1) if len(behind[key]) < MAX_READINGS else None
+                cut |= rest is None or len(rest[1]) >= MAX_BEHIND
+                if rest and rest[1]:
+                    more = rest[1].replace('"', "")
+                    behind[key].append(value + more)
+                    # Some stop there at the first odd character. That can be a part of an honest
+                    # name with quotes in it, so it only counts as unclear.
+                    short = _SHORT.match(more)
+                    other = value + short[0] if short else value
+                    if key == "boundary":  # this one is compared with the lines in the email
+                        behind[key].append(other)
+                    else:
+                        cut |= other not in (value, value + more) and bool(_ENDING.search(other))
+                    # a quote that's closed too far away to read it
+                    cut |= rest[1].count('"') % 2 == 1 and text.find('"', rest.end()) >= 0
+            elif not readings[key]:
                 # the quote is never closed, so the name can also end at the next ";"
                 readings[key].append(value.split(";")[0].strip())
         elif is_packed or key == "boundary":  # there a "'" has a meaning of its own
@@ -412,9 +437,12 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         else:
             value = plain.strip("'")
             # without quotes it can also go on until the next ";", like "my bill.exe"
+            cut |= key in _KEEP_ALL and len(readings[key]) >= MAX_READINGS
             if key in _KEEP_ALL and len(readings[key]) < MAX_READINGS:
                 start = setting.start(3)
-                readings[key].append(text[start : start + MAX_NORMAL].split(";")[0].strip(" \t'"))
+                longer = text[start : start + MAX_NORMAL].split(";")[0]
+                cut |= len(longer) == MAX_NORMAL
+                readings[key].append(longer.strip(" \t'"))
         short = _SHORT.match(plain or "") if key in _KEEP_ALL else None
         if short:  # without a limit, or a scammer could use it up before the real one
             # some programs stop at the first odd character, so "bill.exe:x" is "bill.exe" there
@@ -432,13 +460,16 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         finish = str if name == "boundary" else _clean
         value = finish(_put_together(ways[0]))
         if name in _KEEP_ALL:
+            cut |= len(whole) > MAX_READINGS
             ways += [[piece] for piece in whole[1:MAX_READINGS]]
             readings[name] += [finish(_put_together(way)) for way in ways if way]
+            readings[name] += [finish(way) for way in behind[name]]
         # a "\" at the very end would confuse the library, and no file name ends with one
         value = value.rstrip("\\").replace("\\", "\\\\").replace('"', '\\"')
         out.append(f'{name}="{value}"')
     result = Settings("; ".join(out))
     # each one once, in the same order
+    result.cut = cut
     result.readings = {name: list(dict.fromkeys(found)) for name, found in readings.items()}
     return result
 
