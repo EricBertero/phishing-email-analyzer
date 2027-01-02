@@ -73,6 +73,9 @@ _Piece = tuple[int | None, bool, str]
 # These can be read in more than one way. Mail programs don't agree on it, so keep every way
 _KEEP_ALL = {"filename", "name", "boundary"}
 MAX_READINGS = 50
+# What's written behind a value in quotes, without the spaces in front
+MAX_BEHIND = 200
+_BEHIND = re.compile(rf'[ \t]*+((?:"[^"]{{0,{MAX_BEHIND}}}"|[^;]){{0,{MAX_BEHIND}}}+)')
 # the start of a value, up to the first character that isn't allowed without quotes
 _SHORT = re.compile(r"[^\s;,()<>@:\\\"/\[\]?=]+")
 # Python knows these, but no mail program uses them and the first two take forever on a long text
@@ -161,6 +164,8 @@ class Settings(str):
     """A header like "text/html; charset=utf-8", and all the ways to read some of its values."""
 
     readings: dict[str, list[str]]
+    # True when there were too many ways, or one was too long, to keep everything
+    cut: bool = False
 
 
 def read_long(name: str, value: str) -> str:
@@ -391,6 +396,8 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
     kind = "/".join(word.groups()) if word else ""
     pieces: dict[str, list[_Piece]] = {}
     readings: dict[str, list[str]] = {name: [] for name in _KEEP_ALL}
+    behind: dict[str, list[str]] = {name: [] for name in _KEEP_ALL}
+    cut = False
     for setting in _SETTING.finditer(text, word.end() if word else 0):
         name, quoted, plain = setting.groups()
         piece = _PIECE.fullmatch(name)
@@ -405,9 +412,13 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
                 pass
             elif text[end : end + 1] == '"':
                 # some programs go on behind the quotes, so "a.txt" .exe can be a program
-                behind = text[end + 1 : end + MAX_NORMAL].split(";")[0].replace('"', "").rstrip()
-                if behind and len(readings[key]) < MAX_READINGS:
-                    readings[key].append(value + behind)
+                rest = _BEHIND.match(text, end + 1) if len(behind[key]) < MAX_READINGS else None
+                cut |= rest is None or len(rest[1]) >= MAX_BEHIND
+                if rest and rest[1]:
+                    more = rest[1].replace('"', "")
+                    # and some stop there at the first odd character
+                    short = _SHORT.match(more)
+                    behind[key] += [value + more, value + short[0] if short else value]
             elif not readings[key]:
                 # the quote is never closed, so the name can also end at the next ";"
                 readings[key].append(value.split(";")[0].strip())
@@ -418,7 +429,9 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
             # without quotes it can also go on until the next ";", like "my bill.exe"
             if key in _KEEP_ALL and len(readings[key]) < MAX_READINGS:
                 start = setting.start(3)
-                readings[key].append(text[start : start + MAX_NORMAL].split(";")[0].strip(" \t'"))
+                longer = text[start : start + MAX_NORMAL].split(";")[0]
+                cut |= len(longer) == MAX_NORMAL
+                readings[key].append(longer.strip(" \t'"))
         short = _SHORT.match(plain or "") if key in _KEEP_ALL else None
         if short:  # without a limit, or a scammer could use it up before the real one
             # some programs stop at the first odd character, so "bill.exe:x" is "bill.exe" there
@@ -438,11 +451,13 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         if name in _KEEP_ALL:
             ways += [[piece] for piece in whole[1:MAX_READINGS]]
             readings[name] += [finish(_put_together(way)) for way in ways if way]
+            readings[name] += [finish(way) for way in behind[name]]
         # a "\" at the very end would confuse the library, and no file name ends with one
         value = value.rstrip("\\").replace("\\", "\\\\").replace('"', '\\"')
         out.append(f'{name}="{value}"')
     result = Settings("; ".join(out))
     # each one once, in the same order
+    result.cut = cut
     result.readings = {name: list(dict.fromkeys(found)) for name, found in readings.items()}
     return result
 

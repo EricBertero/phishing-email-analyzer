@@ -398,17 +398,60 @@ def test_same_line_with_and_without_a_space_is_unclear(boundary, body):
     assert multipart(boundary, body).parts_unclear
 
 
-def test_parts_after_the_last_line_are_checked_too():
-    body = f"--b1\r\n{GOOD_PART}--b1--\r\n" + f"--b1\r\n{BAD_PART}--b1--\r\n" * 2
-    email = multipart("b1", body)
-    assert [url.url for url in email.urls] == ["https://bad.example/login"]
-    assert not email.parts_unclear
+GOOD_SET = f"--b1\r\n{GOOD_PART}--b1--\r\n"
+BAD_SET = f"--b1\r\n{BAD_PART}--b1--\r\n"
 
 
-def test_too_many_sets_of_parts_are_unclear():
-    body = f"--b1\r\n{GOOD_PART}--b1--\r\n" * 50 + f"--b1\r\n{BAD_PART}--b1--\r\n"
-    email = multipart("b1", body)
-    assert email.urls or email.parts_unclear
+@pytest.mark.parametrize("end", ["\r\n", "\n", "\r", "\r\r\n"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        GOOD_SET + BAD_SET,
+        GOOD_SET * 50 + BAD_SET,
+        GOOD_SET + "--next-part--\r\n" + BAD_SET,
+        "--b1--\r\n" + BAD_SET,
+        GOOD_SET.replace("--b1--\r\n", f"--b1\x0c\r\n{BAD_PART}--b1--\r\n"),
+        GOOD_SET.replace("--b1--\r\n", f"--b1\0\r\n{BAD_PART}--b1--\r\n"),
+        GOOD_SET + "--b 1\r\n" + BAD_PART,
+    ],
+)
+def test_skipped_parts_are_unclear(body, end):
+    header = 'Content-Type: multipart/mixed; boundary="b1"'
+    raw = email_with("From: a@b.example", header, body=body.replace("\r\n", end))
+    assert parse_message(raw).parts_unclear
+
+
+def test_line_of_hidden_characters_is_unclear():
+    body = (GOOD_SET + BAD_SET).replace("b1", "\x01")
+    assert multipart("\x01", body).parts_unclear
+
+
+def test_skipped_parts_of_an_inner_set_are_unclear():
+    inner = f'Content-Type: multipart/mixed; boundary="b2"\r\n\r\n--b2\r\n{GOOD_PART}--b2--\r\n'
+    assert not multipart("b1", f"--b1\r\n{inner}--b1--\r\n").parts_unclear
+    assert multipart("b1", f"--b1\r\n{inner}--b1--\r\n--b2\r\n{BAD_PART}").parts_unclear
+
+
+def test_second_header_with_another_line_is_unclear():
+    headers = [f'Content-Type: multipart/mixed; boundary="{name}"' for name in ("b1", "b2")]
+    body = GOOD_SET + BAD_SET.replace("b1", "b2")
+    assert parse_message(email_with("From: a@b.example", *headers, body=body)).parts_unclear
+
+
+def test_skipped_parts_do_not_push_out_the_real_ones():
+    links = "".join(f"https://ok{n}.example/ " for n in range(300))
+    body = BAD_SET + f"--b1\r\nContent-Type: text/plain\r\n\r\n{links}\r\n--b1--\r\n"
+    assert multipart("b1", body).urls[0].url == "https://bad.example/login"
+
+
+@pytest.mark.parametrize("setting", ["", '; boundary=""', '; boundary="   "'])
+@pytest.mark.parametrize(
+    "line", ["--" + " " * 300_000 + "x", "-- \t" * 100_000, "--\r\n" * 100_000]
+)
+def test_lines_full_of_spaces_are_read_quickly(setting, line):
+    start = time.monotonic()
+    parse_message(email_with(f"Content-Type: multipart/mixed{setting}", body=line))
+    assert time.monotonic() - start < 5
 
 
 def test_text_after_the_last_line_is_normal():
@@ -424,7 +467,20 @@ def test_text_in_a_line_with_dashes_is_not_missed():
 
 @pytest.mark.parametrize(
     "setting",
-    ['"a.txt" b.exe', '"a.txt"b.exe', '"a.txt" ".exe"', '"a.txt" (note) .exe', '"a.txt" .exe; x=1'],
+    [
+        '"a.txt" b.exe',
+        '"a.txt"b.exe',
+        '"a.txt" ".exe"',
+        '"a.txt" (note) .exe',
+        '"a.txt" .exe; x=1',
+        '"a.txt" .exe\0',
+        '"a.txt" =?utf-8?q?.exe?=',
+        '"a.txt".exe:x',
+        '"a.txt" .exe, x',
+        '"a.txt"' + " " * 1100 + ".exe",
+        '"a.txt" ";.exe"',
+        '"a.txt" ".exe',
+    ],
 )
 def test_text_behind_a_quoted_name_counts_too(setting):
     raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={setting}")
@@ -432,6 +488,25 @@ def test_text_behind_a_quoted_name_counts_too(setting):
     assert email.attachments[0].filename == "a.txt"
     verdict = asyncio.run(analyze_email(email, Settings()))
     assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+@pytest.mark.parametrize(
+    "settings",
+    ['filename="a" b; ' * 60 + "filename=my bill.exe", 'filename="a" b; filename="bill.exe;zz'],
+)
+def test_other_names_do_not_hide_a_program(settings):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; {settings}")
+    verdict = asyncio.run(analyze_email(parse_message(raw), Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
+@pytest.mark.parametrize(
+    "setting",
+    ['"a.txt" ' + "x " * 200 + ".exe", "a.txt" + " " * 1100 + ".exe", '"a" b; filename=' * 60],
+)
+def test_names_that_are_too_long_are_unclear(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={setting}")
+    assert parse_message(raw).parts_unclear
 
 
 # ------------------------------------------------------------------ who sent it
