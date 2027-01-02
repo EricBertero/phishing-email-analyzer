@@ -189,10 +189,7 @@ class Scanner:
             # checked and move on. recheck_partial tries it again later.
             error = describe_error(exc)
             log.error("Failed to analyse message %s: %s", message_id, error)
-            try:
-                row = self.store.save_error(self.mailbox, message_id, error, rechecks, email)
-            except Exception:  # the subject or sender can't be saved, so leave them out
-                row = self.store.save_error(self.mailbox, message_id, error, rechecks)
+            row = self.store.save_error(self.mailbox, message_id, error, rechecks, email)
             await self._label(row)
             return row
 

@@ -19,3 +19,7 @@ and leave the fixing to the author. Keep any test files you make in a temporary 
 Report pass or fail first, then each problem with the exact steps to see it.
 
 Bash could change the repo, so this is on you: don't edit, commit, push or post anything.
+
+If you found a problem, end your report with this line so the author doesn't skip it: "After you
+fix these, send me the diff of the fixes before you open or update the pull request." When it
+comes, check the fixes and any code added since, not the whole branch again.

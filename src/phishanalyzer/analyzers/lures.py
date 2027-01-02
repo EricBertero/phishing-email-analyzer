@@ -24,13 +24,16 @@ from phishanalyzer.analyzers.foreign_links import ForeignLink, foreign_links, li
 from phishanalyzer.analyzers.fraud import (
     _LOGIN,
     NEAR,
+    amounts,
     any_of,
     find_request,
     find_requests,
     make_finding,
     split_quotes,
+    with_amount,
 )
 from phishanalyzer.analyzers.headers import brand_named, load_brands
+from phishanalyzer.analyzers.nameless import PLAIN_WORDS, nameless_words
 from phishanalyzer.analyzers.pretexts import PAGE_ENDINGS, soft_stories
 from phishanalyzer.domains import (
     domain_of_address,
@@ -324,7 +327,10 @@ _CARD_SECRET = re.compile(
     r"(?:su |la |tu )?tarjeta|(?:dati|numero) (?:della|di) (?:sua |tua )?carta|codice (?:pin|otp)"
     r"|kartennummer|kreditkarte\w*|kartendaten|tan)\b"
     r"|\bwith your (?:online )?bank(?:ing)? (?:login|credentials|password|account)\b"
-    r"|\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
+    # but not "pay using the bank details on the invoice"
+    r"|(?!(?:(?<=using the )|(?<=using our ))"
+    r"bank details on (?:the|your|our|this) (?:invoice|bill|statement)[.,])"
+    r"\b(?:card|bank(?:ing)?) details (?:here|below|on|at|using|through|via)\b",
     re.I,
 )
 _TAX_NUMBER = re.compile(r"\b(?:social (?:security|insurance)|sin|ssn)\b", re.I)
@@ -572,55 +578,6 @@ _COMMON = {
     )
 }  # fmt: skip
 
-# Scammers can't use the real name, so they build a domain out of words like these
-_PLAIN_WORDS = {
-    "access", "account", "accounts", "admin", "alert", "alerts", "amende", "app", "appeal",
-    "appeals", "assure", "auth", "authority", "bank", "benefits", "billing", "biz", "bonus",
-    "booking", "business", "cancel", "card", "case", "center", "centre", "claim", "claims",
-    "client", "clients", "clientes", "cloud", "colis", "compta", "confirm", "copyright", "credit",
-    "customer", "customs", "delivery", "department", "deposit", "desk", "device", "digital",
-    "docs", "document", "documents", "domain", "domreg", "email", "enrolment", "enrollment",
-    "erstattung", "espace", "evidence", "express", "fax", "file", "files", "fine", "fines",
-    "finance", "form", "forms", "gov", "help", "helpdesk", "hr", "id", "identity", "info",
-    "invoice", "invoices", "it", "konto", "legal", "library", "licence", "license", "livraison",
-    "login", "mail", "mailbox", "mailserver", "manage", "member", "message", "messages", "mfa",
-    "municipal", "notice", "notices", "notification", "notifications", "office", "official",
-    "online", "order", "orders", "page", "parcel", "parking", "partner", "pay", "payment",
-    "payments", "payroll", "paystubs", "permit", "permits", "policy", "portal", "post", "postal",
-    "proof", "protection", "publication", "quota", "rebate", "redelivery", "refund", "refunds",
-    "register", "registry", "relay", "release", "renew", "renewal", "review", "rewards", "safe",
-    "secure", "security", "sign", "signin", "server", "service", "services", "share", "shared",
-    "shipping", "signature", "staff", "statement", "storage", "suivi", "support", "system", "tax",
-    "team", "toll", "tolls", "track", "tracking", "trademark", "transfer", "update", "updates",
-    "user", "validation", "vault", "verification", "verify", "viewer", "voice", "voicemail",
-    "wartung", "web", "webmail", "workplace",
-    # words from the last scams we missed, and the same ones in other languages
-    "amt", "archivo", "attestation", "aviso", "avisos", "avis", "casella", "certificata",
-    "clearance", "conto", "correo", "cuenta", "declaration", "dokument", "dossier",
-    "download", "employee", "entrega", "envelope", "envio", "facture", "factura", "fattura",
-    "fiscal", "freight", "global", "income", "inbox", "join", "kunden", "listing", "meeting",
-    "messagerie", "meet", "network", "now", "ops", "paiement", "pagamento", "pago", "paket",
-    "posta", "postfach", "pro", "rechnung", "regler", "rinnovo", "rinnova", "sede", "sendung",
-    "sicher", "spedizione", "tech", "tributaria", "verificacion", "verifica", "video", "virement",
-    "apply", "approval", "check", "doc", "drop", "erneuern", "esign", "folder", "invite",
-    "listings", "loan", "loans", "paystub", "payslip", "preview", "quote", "redeliver", "rfq",
-    "salary", "scan", "send", "signing", "tan", "upload", "vendor", "view", "voicemails",
-    "ack", "action", "archive", "asset", "assist", "banking", "bill", "board", "buchung", "call",
-    "carta", "collect", "complete", "connect", "consegna", "consent", "consulta", "contract",
-    "daten", "descarga", "details", "direct", "dokumente", "duty", "enligne", "entry", "exec",
-    "facturas", "fatture", "freigabe", "held", "import", "kunde", "launcher", "letter", "ligne",
-    "link", "marken", "media", "neu", "notifica", "notifiche", "open", "ordre", "payout",
-    "payouts", "portail", "pushtan", "quarantine", "read", "receipt", "reglement",
-    "reservas", "restore", "return", "scarica", "securite", "seguro", "settle", "sicherheit",
-    "sicurezza", "signer", "site", "start", "status", "store", "sync", "telecharger", "tenant",
-    "tramite", "unlock", "unterlagen", "valider", "verificar", "window", "zugang",
-    "alojamiento", "annual", "annuaire", "archivio", "company", "corporate", "entreprise",
-    "finanz", "finanzportal", "gsuite", "hiring", "hostpanel", "host", "hosting", "officiel",
-    "panel", "procure", "remote", "statements", "tenants", "utility", "workspace",
-    "zahlung", "zentral", "zentrale", "zustellen", "zustellung",
-}  # fmt: skip
-
-
 # More words that go with a company's name when a scammer uses it
 _NAME_WORDS = {
     "e", "of", "the", "for", "no", "reply", "noreply", "com", "inc", "ltd", "canada", "usa", "uk",
@@ -639,18 +596,16 @@ def _fakes_company(email: Email) -> bool:
         # "Meta Design Studio" is somebody else, so every other word has to be an everyday one
         words = re.findall(r"[a-z0-9]+", normalise(display).lower())
         extra = set(words) - set(re.findall(r"[a-z0-9]+", brand))
-        if extra <= _PLAIN_WORDS | _NAME_WORDS:
+        if extra <= PLAIN_WORDS | _NAME_WORDS:
             return True
     return False
 
 
 def _is_plain(word: str) -> bool:
     """True for an everyday word, or two of them stuck together like "staffportal"."""
-    if word in _PLAIN_WORDS:
+    if word in PLAIN_WORDS:
         return True
-    return any(
-        word[:i] in _PLAIN_WORDS and word[i:] in _PLAIN_WORDS for i in range(3, len(word) - 2)
-    )
+    return any(word[:i] in PLAIN_WORDS and word[i:] in PLAIN_WORDS for i in range(3, len(word) - 2))
 
 
 def _invented_name(email: Email, with_links: bool = True) -> list[str] | None:
@@ -711,6 +666,18 @@ class LureAnalyzer:
                 finding.points //= 2
                 finding.message += " This is in the quoted part of the message."
                 findings.append(finding)
+        nameless = None if _known_domain(email) else nameless_words(email)
+        if nameless:
+            findings.append(
+                Finding(
+                    signal="headers.nameless_sender",
+                    points=15,
+                    severity=Severity.LOW,
+                    message="Neither the sender's name nor their address says which company this "
+                    f"is. The address is only everyday words: '{'-'.join(nameless)}'.",
+                    evidence={"words": nameless},
+                )
+            )
         return findings
 
     def _stories(self, email: Email, text: str, links: list[ForeignLink]) -> list[Finding]:
@@ -723,15 +690,15 @@ class LureAnalyzer:
         page = any(name.endswith(PAGE_ENDINGS) for name in files)
         clicks = page or any(u.source in ("html", "text", "qr") for u in email.urls)
 
-        def add(signal: str, points: int, message: str, phrase: re.Match[str]) -> None:
+        def add(signal: str, points: int, message: str, phrase: re.Match[str], **more) -> None:
             severity = Severity.HIGH if points >= 30 else Severity.MEDIUM
-            words = phrase.group(0).split()
+            words = (phrase.group(0) if signal in _SECRETS else with_amount(phrase, 15)).split()
             # what sits between "enter" and "password" could be a real password
             if signal in _SECRETS and len(words) > 2:
                 words = [words[0], "...", words[-1]]
             # here the password is the last word, so nothing from the message is kept
             saved = {} if signal == "file_password" else {"phrase": " ".join(words)}
-            findings.append(make_finding(signal, points, severity, message, **saved))
+            findings.append(make_finding(signal, points, severity, message, **saved, **more))
 
         # fraud.py already counts a code that leads to a sign-in
         if any(u.source == "qr" for u in email.urls) and not official and not _LOGIN.search(text):
@@ -795,8 +762,9 @@ class LureAnalyzer:
         if _known_domain(email) or not (clicks or calls) or not wants:
             return findings
         # the odd link was counted above, so now only the sender's own domain matters
+        # A sender without a name gets points for that already
         invented = _invented_name(email, with_links=not odd)
-        if invented:
+        if invented and not nameless_words(email):
             findings.append(
                 make_finding(
                     "invented_domain",
@@ -826,6 +794,8 @@ class LureAnalyzer:
         """Stories that end with a link, a QR code or a web page to open."""
         fee = _together(text, _PARCEL, _FEE, _STUCK, _PAY)
         if fee:
+            around = slice(max(0, fee.start() - NEAR), fee.end() + NEAR)
+            amount = next(amounts(text[around]), None)
             tiny = _TINY_AMOUNT.search(text) and _PARCEL_ONLY.search(fee.group(0))
             add(
                 "small_fee",
@@ -834,6 +804,7 @@ class LureAnalyzer:
                 "Scammers use a small fee to get your card number. Check on the company's own "
                 "site.",
                 fee,
+                **({"amount": amount.group(0)} if amount else {}),
             )
 
         refund = _together(text, _REFUND, _CLAIM)

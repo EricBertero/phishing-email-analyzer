@@ -96,6 +96,17 @@ PLAIN: dict[str, tuple[str, str]] = {
     "attachments.double_extension": (FILE, "The name is made to look like a harmless document."),
     "attachments.type_mismatch": (FILE, "What's inside doesn't match the type in its name."),
     "attachments.macro": (FILE, "It contains macros, small programs that can install malware."),
+    "attachments.macro_attack": (FILE, "Its macros start by themselves and run something."),
+    "attachments.loads_from_outside": (FILE, "It loads hidden parts from somewhere else."),
+    "attachments.pdf_starts_program": (FILE, "This PDF tries to start a program."),
+    "attachments.pdf_script": (FILE, "This PDF has a script in it, which is unusual."),
+    "attachments.hidden_program": (FILE, "There's a program hidden inside it."),
+    "attachments.locked": (FILE, "It needs a password, so we couldn't look inside."),
+    "attachments.unread": (FILE, "We couldn't check all of this file."),
+    "attachments.unclear_parts": (
+        "The email",
+        "It's put together in an odd way, so we may have missed a part of it.",
+    ),
     "attachments.html": (FILE, "It's a web page, often used to show a fake sign-in screen."),
     "attachments.archive_dangerous": (FILE, "There's a program hidden inside it."),
     "attachments.encrypted_archive": (FILE, "It's locked with a password, so it can't be checked."),
@@ -179,6 +190,7 @@ PLAIN: dict[str, tuple[str, str]] = {
         SENDER,
         "The web address is made of everyday words, not a company name.",
     ),
+    "headers.nameless_sender": (SENDER, "Nothing says which company this really is."),
     "fraud.cancel_by_phone": (MESSAGE, "It's a charge you can only cancel by phoning them."),
     "fraud.qr_request": (QR, "It wants you to scan a code to pay or confirm something."),
     "fraud.account_ultimatum": (MESSAGE, "It threatens to close or delete something."),
@@ -261,6 +273,14 @@ PLAIN: dict[str, tuple[str, str]] = {
     "spam.advert": (MESSAGE, "It's advertising you didn't ask for."),
     "spam.bulk": (OTHER, "It was sent to a whole list of people."),
     "spam.filter_flagged": (OTHER, "Another spam filter flagged it."),
+    "reputation.microsoft_phishing": (OTHER, "Microsoft's filter called it an attack."),
+    "reputation.spam_mark": (OTHER, "It's marked as spam, maybe by the sender."),
+    "reputation.exchange_spam": (
+        OTHER,
+        "It's marked as spam or mass mail, but the sender may have changed that.",
+    ),
+    "auth.microsoft_spoof": (SENDER, "Microsoft's filter says the address is faked."),
+    "spam.bulk_complaints": (OTHER, "Many people complain about mass mail from this sender."),
     "spam.exchange_scl": (OTHER, "Microsoft's spam filter flagged it."),
     "spam.rspamd": (OTHER, "The spam filter flagged it."),
 }
@@ -269,6 +289,9 @@ PLAIN: dict[str, tuple[str, str]] = {
 PROGRAMS = {
     "attachments.dangerous_type",
     "attachments.archive_dangerous",
+    "attachments.hidden_program",
+    "attachments.pdf_starts_program",
+    "attachments.macro_attack",
     "attachments.malware_list",
     "fraud.enable_content",
 }
@@ -316,6 +339,7 @@ KNOWN_SCAMS = {
 # Used when another part of the app adds a signal this file doesn't know yet
 PREFIX_PLACE = {
     "fraud": MESSAGE,
+    "wording": MESSAGE,
     "attachments": FILE,
     "urls": LINK,
     "headers": SENDER,
@@ -470,10 +494,9 @@ def _value(place: str, evidence: dict[str, Any], row: ScannedEmail) -> tuple[str
         return name, ""
     if place == MESSAGE:
         # Most checks keep a list of phrases, the scam checks keep just one
-        # For a secret payment, quote the "don't tell anyone" part, because the payment part
-        # can get cut off in the middle of the amount
-        one = evidence.get("pressure") or evidence.get("phrase")
-        phrases = [*_items(evidence.get("phrases")), one]
+        # A secret payment also has the "don't tell anyone" part, and a small fee its amount
+        one = [evidence.get(name) for name in ("phrase", "amount", "pressure")]
+        phrases = [*_items(evidence.get("phrases")), *one]
         found = [clean(p) for p in phrases if isinstance(p, str)]
         return ", ".join(f"“{p}”" for p in found[:3]), ""
     return "", ""

@@ -63,7 +63,8 @@ def build_eml(
             msg.add_alternative(html, subtype="html")
     for filename, data in attachments or []:
         msg.add_attachment(data, maintype="application", subtype="octet-stream", filename=filename)
-    return msg.as_bytes()
+    # servers never encode long words in their headers, but Python does when it folds them
+    return msg.as_bytes(policy=msg.policy.clone(max_line_length=0))
 
 
 def make_email(**kwargs) -> Email:

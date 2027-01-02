@@ -246,6 +246,16 @@ def test_newer_checks_are_explained_in_plain_words(signal, evidence, title, show
     assert "DMARC" not in " ".join(x.evidence[0].reasons)
 
 
+def test_a_secret_payment_shows_the_amount_and_the_secrecy():
+    saved = {"phrase": "a wire ... of 48,500 EUR", "pressure": "keep this confidential"}
+    x = explain(row(Level.HIGH, finding("fraud.secret_payment", 40, evidence=saved)))
+    assert "48,500 EUR" in x.evidence[0].value
+    assert "keep this confidential" in x.evidence[0].value
+    saved = {"phrase": "parcel", "amount": "$2.95"}
+    x = explain(row(Level.HIGH, finding("fraud.small_fee", 30, evidence=saved)))
+    assert "$2.95" in x.evidence[0].value
+
+
 @pytest.mark.parametrize(
     "signal",
     [

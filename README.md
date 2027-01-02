@@ -164,7 +164,7 @@ Forwarded emails work too: the original sender in the forwarded block is analyse
 | Spam filters | SpamAssassin/rspamd `X-Spam-*` and Exchange SCL verdicts (spam-positive only) |
 | Content | credential requests, urgency, prize lures, payment lures (English and Italian); HTML forms |
 | Links | shown vs. real destination, raw IPs, shorteners, free hosting used for phishing pages, punycode, `user@host` tricks. Links are never opened |
-| Attachments | executables and scripts, double extensions, content that doesn't match its extension, Office macros, HTML/SVG pages, archives containing executables, password-protected archives |
+| Attachments | executables and scripts, double extensions, content that doesn't match its extension, Office macros and what they do, links, scripts and hidden files in PDFs, programs in disk images, HTML/SVG pages, archives containing executables, password-protected archives |
 | Threat intel | see below: link, domain, IP and attachment reputation; a real spam score |
 
 ## Threat intel
@@ -276,7 +276,7 @@ With `ANTHROPIC_API_KEY` set in `.env` (or an `ant auth login` profile), each re
 opens with a short plain-language summary and advice written by Claude (default model
 `claude-opus-5-5`, see `ai_summary` in `config.yaml`).
 
-- **The verdict never comes from the model.** Claude explains the findings from the
+- **The verdict never comes from Claude.** It explains the findings from the
   deterministic checks; it cannot change the level or score, and the report says so.
 - **What is sent**: the verdict and findings, the sender's display name and domains, the
   subject, defanged link hosts, attachment names and sizes, and the first
@@ -342,6 +342,8 @@ people:
   maker. Turn the check off with `intel.antivirus: false`.
 - The sandbox receives an attachment only if you allow it (`sandbox_upload`, default
   `never`). It never gets message text. See [Sandbox](#sandbox).
+- Links found inside attached PDFs and Office files are treated like links in the message. If you
+  turned on an online link check such as VirusTotal, they go there too. The files don't.
 - The AI summary gets the findings, sender, subject and a short redacted body excerpt,
   never attachments or full links. See [AI summary](#ai-summary).
 
