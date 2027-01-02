@@ -23,6 +23,7 @@ from collections.abc import Iterator
 
 from phishanalyzer.analyzers.content import CREDENTIAL_REQUEST
 from phishanalyzer.analyzers.headers import load_brands
+from phishanalyzer.analyzers.more_languages import MORE
 from phishanalyzer.analyzers.urls import MAX_URL, SIGN_IN_PAGE, link_path, on_abused_hosting
 from phishanalyzer.domains import (
     domain_of_address,
@@ -34,7 +35,7 @@ from phishanalyzer.domains import (
 )
 from phishanalyzer.models import Email, Finding, Severity, Url
 from phishanalyzer.parsing.qr import can_hold_qr
-from phishanalyzer.parsing.text import message_text, normalise
+from phishanalyzer.parsing.text import hide_codes, message_text, normalise
 
 
 def any_of(*patterns: str) -> re.Pattern[str]:
@@ -83,6 +84,7 @@ _REPORTED = any_of(
     r"\bsi vous recevez\b", r"\bsi recibes?\b",
     r"\bse ricev[ei]\b", r"\b(?:betruger|kriminelle)\b", r"\bfalls sie\b[^.?!\n]{0,30}\berhalten\b",
     r"\bthey (?:\w+ )?(?:push|pressure|trick|urge) you to\b",
+    *MORE["reported"],
 )  # fmt: skip
 # "gift card scams" is a topic, not a request
 _ABOUT = re.compile(r"\s{0,2}(?:scams?|frauds?|phishing)\b")
@@ -97,11 +99,11 @@ _SPEECH = any_of(
     r"\b(?:des messages comme|mensajes como|messaggi come|nachrichten wie)\W*$",
 )
 # The same, but only when it touches the phrase: "your new IBAN", "have not changed"
-_NOT_MINE = re.compile(
+_NOT_MINE = any_of(
     r"(?<!could )(?<!can )(?<!would )(?<!will )"
     r"\b(?:your|you|you've|their|his|her|its|votre|vos|vous avez|tuo|tua|suo nuovo|tu|tus"
     r"|not|never|open(?:ing)?|create|creating) (?:(?:a|an|the|own) )?$",
-    re.I,
+    *MORE["not_mine"],
 )
 
 _CHANGED = r"(?:changed|updated|replaced|moved|switched)"
@@ -195,6 +197,7 @@ _BANK_CHANGE = any_of(
     r"\b(?:datos bancarios|cuenta(?: bancaria)?|iban) (?:han|ha) cambiado\b",
     r"\b(?:nueva cuenta|cuenta nueva|nuevos datos bancarios|nuevo iban)\b",
     r"\bcambio de (?:cuenta|banco|iban)\b",
+    *MORE["bank_change"],
 )
 # A bank change only matters when money is meant to follow it.
 _MONEY = any_of(
@@ -204,6 +207,7 @@ _MONEY = any_of(
     r"\b(?:pagament\w+|fattur\w+|stipendio|bonific\w+|coordinate bancarie)\b",
     r"\b(?:zahlung\w*|rechnung\w*|uberweis\w*|gehalt\w*|bankverbindung|kontodaten)\b",
     r"\b(?:pagos?|facturas?|nomina|transferencias?|datos bancarios|banco|bancaria)\b",
+    *MORE["money"],
 )
 
 # gift cards, also when only the brand is named
@@ -216,12 +220,14 @@ _CARD = any_of(
     r"\b(?:store|shop|retail|digital) (?:gift )?(?:cards|vouchers)\b",
     r"\bcartes?[- ]cadeaux?\b", r"\btarjetas? (?:de )?regalo\b", r"\b(?:carte|buoni) regalo\b",
     r"\b(?:geschenk|gutschein)-?(?:karten?|codes?)\b", r"\bgutscheine?\b",
+    *MORE["card"],
 )  # fmt: skip
 # asking somebody to get them
 _BUY = any_of(
     r"\b(?:buy|purchase|get|pick|grab|order|need)\b[^.?!\n]{0,80}\b(?:cards?|vouchers?)\b",
     r"\b(?:acquist\w{1,6}|compr\w{1,6})\b[^.?!\n]{0,60}\b(?:carte|buoni|cards?|tarjetas?)\b",
     r"\b(?:achet\w{1,6}|procur\w{1,6})\b[^.?!\n]{0,60}\bcartes?\b",
+    *MORE["buy"],
 )
 # the scammer only needs the codes, not the cards
 _CODES = any_of(
@@ -232,12 +238,14 @@ _CODES = any_of(
     r"\bschick\w{0,2} (?:\w+ ){0,4}codes?\b", r"\bfreirubbel\w*\b",
     r"\benvoye\w{0,3}(?:[- ]moi)? (?:\w+ ){0,3}codes?\b", r"\bgrattez\b",
     r"\b(?:envi|mand)\w{1,6} (?:\w+ ){0,3}codigos?\b", r"\brasca\w{0,3}\b",
+    *MORE["codes"],
 )  # fmt: skip
 _PAY_BACK = any_of(
     r"\breimburse you\b", r"\bphotos? of (?:the )?(?:front and )?back\b",
     r"\bpay you back\b",
     r"\b(?:you're|you are|get you) (?:paid back|reimbursed)\b",
     r"\bvous? rembourse\w*\b", r"\bti rimbors\w+\b", r"\bte (?:devuelvo|devolvere|reembols\w+)\b",
+    *MORE["pay_back"],
 )  # fmt: skip
 # words that make it a direct request from one person to another
 _DIRECT_ASK = any_of(
@@ -246,14 +254,15 @@ _DIRECT_ASK = any_of(
     r"\bj'(?:ai|aurais) besoin\b", r"\b(?:pouvez|peux|pourriez)[- ](?:vous|tu)\b",
     r"\bnecesito\b", r"\bpuedes?\b", r"\bich brauche\b", r"\b(?:konnen|konnten) sie\b",
     r"\b(?:kannst|konntest) du\b", r"\bbitte\b",
+    *MORE["direct_ask"],
 )  # fmt: skip
 
-_CURRENCY = r"(?:usd|eur|gbp|cad|dollars?|euros?|pounds?|[$\u20ac\u00a3])"
+_CURRENCY = r"(?:usd|eur|gbp|cad|pln|zl|reais|\u5143|dollars?|euros?|pounds?|[$\u20ac\u00a3])"
 _AMOUNT = rf"(?:{_CURRENCY} ?\d|\d[\d.,]{{2,12}} ?{_CURRENCY})"
 # The same, but all of it, and with more kinds of money. Only saved and never used for the score.
 _UNIT = (
     r"(?<![a-z])(?:(?:us|ca|c|au|a|nz|hk|s)?\$|[\u20ac\u00a3\u00a5]|usd|eur|gbp|cad|aud|nzd|chf|sek"
-    r"|nok|dkk|pln|dollars?|euros?|pounds?|francs?)(?![a-z])"
+    r"|nok|dkk|pln|zl|reais|r\$|\u5143|dollars?|euros?|pounds?|francs?)(?![a-z])"
 )
 _CENTS = r"(?:[.,]\d{1,2})?(?![-.,'/ ]?\d)"
 _TIMES = (
@@ -269,7 +278,10 @@ _WHOLE_AMOUNT = re.compile(
 # A number after these is a bank account, a phone number or a code, also with a $ next to it
 _NOT_MONEY = re.compile(
     r"\b(?:account|acct|a/c|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card"
-    r"|number|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
+    r"|number|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password"
+    r"|rekening\w*|conta|hasl\w+|kod\w*|senha|wachtwoord)\b[^\w$\u20ac\u00a3]{0,5}$"
+    # the Chinese words for password, code, account and card number
+    "|(?:密码|密碼|验证码|驗證碼|账号|账户|帐号|帐户|帳號|帳戶|卡号|卡號)[^\\w]{0,5}$",
     re.I,
 )
 _PAYMENT_ASK = any_of(
@@ -286,6 +298,7 @@ _PAYMENT_ASK = any_of(
     r"\b(?:effettu|fa|esegu|dispon)\w{0,6}\b[^.?!\n]{0,40}\bbonifico\b",
     r"\b(?:fa(?:ire|ssiez|ites)|effectu\w{1,4})\b[^.?!\n]{0,40}\bvirement\b",
     r"\b(?:hag|hac|realic|realiz)\w{0,5}\b[^.?!\n]{0,40}\btransferencia\b",
+    *MORE["payment_ask"],
 )
 _SECRECY = any_of(
     r"\bkeep (?:this|it) (?:\w+ )?(?:confidential|quiet|secret|private|between us)\b",
@@ -304,6 +317,7 @@ _SECRECY = any_of(
     r"\b(?:rest\w+|rimanga) tra (?:di )?noi\b", r"\bmassima (?:riservatezza|discrezione)\b",
     r"\bstrictement confidentiel(?:le)?\b", r"\bentre nous\b", r"\bn'en parlez a personne\b",
     r"\bestrictamente confidencial\b", r"\bentre nosotros\b", r"\bno (?:lo|se lo) coment\w+\b",
+    *MORE["secrecy"],
 )  # fmt: skip
 # "in a meeting" alone is normal, refusing every call is what scammers do
 _NO_CALLS = any_of(
@@ -315,6 +329,7 @@ _NO_CALLS = any_of(
     r"\bnon posso (?:parlare|rispondere|telefonare)\b",
     r"\bpeux pas (?:parler|telephoner|repondre|prendre d'appels?)\b",
     r"\bno puedo (?:hablar|llamar|atender|contestar)\b",
+    *MORE["no_calls"],
 )
 # skipping the normal steps before money leaves the company
 _SKIP_STEPS = any_of(
@@ -330,11 +345,13 @@ _ASKS_NUMBER = any_of(
     r"\b(?:send|give|text|reply|share|drop|need)\b[^.?!\n]{0,30}\byour\b[^.?!\n]{0,20}"
     r"\b(?:cell|mobile|phone|whatsapp)\b",
     r"\b(?:tuo|suo) numero\b", r"\bvotre numero\b", r"\b(?:su|tu) numero\b",
+    *MORE["asks_number"],
 )  # fmt: skip
 _FAVOUR = any_of(
     r"\b(?:quick |small |urgent )?(?:task|errand|favou?r|assignment) (?:for you|for me|from you)\b",
     r"\b(?:run an errand|a (?:quick|small|urgent) (?:task|favou?r|errand))\b",
     r"\bun (?:favore|service|servicio|favor)\b",
+    *MORE["favour"],
 )
 
 
@@ -354,6 +371,7 @@ _LOGIN = any_of(
     r"\b(?:verify|confirm) your\b", r"\byour (?:\w+ )?account\b", r"\bmot de passe\b",
     r"\bvotre compte\b", r"\bcontrasena\b", r"\b(?:su|tu) cuenta\b", r"\bil (?:tuo|suo) account\b",
     r"\bacced[ai]\b", r"\b(?:sua|tua) casella\b", r"\bvotre messagerie\b", r"\bsu buzon\b",
+    *MORE["login"],
 )  # fmt: skip
 _SCAN_CODE = any_of(
     r"\bscan\w*\b[^.?!\n]{0,40}\b(?:code|square|image|picture)\b",
@@ -380,6 +398,7 @@ _OR_ELSE = any_of(
     r"\b(?:sinon|sans action|a defaut|eviter)\b[^.?!\n]{0,80}\b(?:suspen|ferme|supprime|desactive)",
     r"\b(?:altrimenti|in caso contrario)\b[^.?!\n]{0,80}\b(?:chius|sospes|bloccat|disattivat)",
     r"\b(?:si no|de lo contrario)\b[^.?!\n]{0,80}\b(?:cancel|suspen|bloque|cerra|elimin)",
+    *MORE["or_else"],
 )
 # Normal when signing up or paying, even if the link goes through another company.
 _EVERYDAY = any_of(
@@ -471,6 +490,9 @@ def split_quotes(text: str) -> tuple[str, str]:
 
 
 def _join(text: str) -> str:
+    # Chinese sentences end without a space, so add one. The checks look for the end that way.
+    text = re.sub("\u3002 ?", ". ", text)
+    text = re.sub("([!?])(?=[\u4e00-\u9fff])", r"\1 ", text)
     # a single line break can sit in the middle of a sentence, a blank line can't
     return re.sub(r"(?<!\n)\n(?!\n)", " ", text)
 
@@ -771,7 +793,7 @@ def short_phrase(text: str) -> str:
 
 def _shorten(text: str) -> str:
     # a phone, card or account number
-    text = re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text)
+    text = hide_codes(re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text))
     words = text.split()
     if len(text) > 40:
         text = " ".join(words[:2])[:30] + " ... " + " ".join(words[-2:])[-25:]
