@@ -21,6 +21,7 @@ label_prefix: Phish
 # Outlook it goes to a "Phish Quarantine" folder.
 quarantine_critical: false
 
+# Also on the Settings page, and what's saved there wins over this list and over keep_days.
 # People in your company whose names scammers may use. An email with one of these names from any
 # other address gets flagged. List every address the person really uses, the private ones too.
 # people:

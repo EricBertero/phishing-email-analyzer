@@ -158,6 +158,11 @@ NON_COMMERCIAL_SIGNALS = re.compile(
 )
 
 
+def choices_file(settings: Settings) -> Path:
+    """Where the app's own screens save what the person picked."""
+    return settings.paths.db.parent / "choices.json"
+
+
 def is_installed_app() -> bool:
     """True in the packed Windows program. PyInstaller sets this, a config file can't."""
     return bool(getattr(sys, "frozen", False))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,7 +28,9 @@ from msal_extensions.persistence import PersistenceDecryptionError, PersistenceN
 
 from phishanalyzer.config import Settings
 from phishanalyzer.models import Level
+from phishanalyzer.providers.app_ids import microsoft_client_id
 from phishanalyzer.providers.base import (
+    ApprovalNeeded,
     AuthRequired,
     CursorExpired,
     MessageGone,
@@ -150,7 +153,9 @@ class OutlookSession:
             raise AuthRequired(f"Could not sign in to Microsoft: {exc}") from exc
         if "access_token" not in result:
             detail = result.get("error_description") or result.get("error") or "unknown error"
-            raise AuthRequired(
+            # these two codes mean the company wants an admin to approve the app first
+            blocked = re.search(r"AADSTS9009[45]", detail)
+            raise (ApprovalNeeded if blocked else AuthRequired)(
                 f"Microsoft did not allow the sign-in: {detail}\nIf it says approval is needed, "
                 "a Microsoft 365 admin of the company has to approve the app once."
             )
@@ -187,11 +192,10 @@ class OutlookProvider:
 
     @classmethod
     def from_settings(cls, settings: Settings, interactive: bool = False) -> OutlookProvider:
-        if not settings.outlook.client_id:
+        client_id = microsoft_client_id(settings)
+        if not client_id:
             raise AuthRequired(NO_CLIENT_ID)
-        session = OutlookSession(
-            build_app(settings.outlook.client_id, settings.paths.outlook_token)
-        )
+        session = OutlookSession(build_app(client_id, settings.paths.outlook_token))
         if interactive:
             session.sign_in()
         session.account()  # stops here with a clear message if nobody signed in

@@ -270,6 +270,7 @@ def test_build_analyzers_only_enables_configured_services():
         "urls",
         "link_brands",
         "attachments",
+        "people",  # always there, so names added on the Settings page count right away
     }
     keyed = Settings(
         intel={"blocklists": False},

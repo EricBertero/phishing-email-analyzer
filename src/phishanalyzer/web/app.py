@@ -19,7 +19,8 @@ from fastapi.templating import Jinja2Templates
 
 from phishanalyzer import __version__
 from phishanalyzer.analyzers import Analyzer, offline_analyzers
-from phishanalyzer.config import MailboxKind, Settings, is_installed_app
+from phishanalyzer.analyzers.people import usable_name
+from phishanalyzer.config import MailboxKind, Person, Settings, is_installed_app
 from phishanalyzer.errors import describe_error
 from phishanalyzer.intel.credits import CREDITS
 from phishanalyzer.models import Email, Level, Verdict
@@ -31,6 +32,7 @@ from phishanalyzer.scanner import Scanner
 from phishanalyzer.storage import JobStatus, ScannedEmail, Store
 from phishanalyzer.storage.db import fingerprint
 from phishanalyzer.updates import DOWNLOAD_PAGE, UpdateCheck
+from phishanalyzer.web.approval import admin_message
 from phishanalyzer.web.explain import clean, explain
 from phishanalyzer.web.home import build_home, make_item
 from phishanalyzer.web.security import (
@@ -40,7 +42,7 @@ from phishanalyzer.web.security import (
     new_csrf_token,
 )
 from phishanalyzer.web.sender_checks import sender_checks
-from phishanalyzer.web.setup import MailboxSetup, save_choices
+from phishanalyzer.web.setup import MailboxSetup, save_choice, save_choices
 
 log = logging.getLogger(__name__)
 
@@ -53,10 +55,16 @@ PAGE_SIZE = 50
 SHOW_KINDS = ("danger", "careful", "unchecked", "fine")
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
+# How long results can be kept, in days. 0 means until the person deletes them
+KEEP_CHOICES = (30, 90, 365, 0)
+
 # Notices are chosen from this fixed set by key; free text from the URL is never shown.
 NOTICES = {
     "watching": ("ok", "Checking your latest emails now. Reload this page in a minute."),
     "saved": ("ok", "Saved."),
+    "bad-person": ("error", "Type a first and last name, and between 1 and 20 email addresses."),
+    "confirm-delete": ("error", "Tick the box to delete older results, or keep them longer."),
+    "too-many": ("error", "The list is full."),
     "not-saved": ("error", "That couldn't be saved. Try again."),
     "restored": ("ok", "It's back in your inbox. Be careful with it."),
     "marked": ("ok", "Thanks, we've saved your answer."),
@@ -246,7 +254,26 @@ def create_app(services: Services) -> FastAPI:
         # Nothing to set up if the app already started with a mailbox
         if services.setup is None:
             return RedirectResponse("/", status_code=303)
-        return page(request, "setup.html", nav="home", setup=services.setup)
+        # Only link to an approval message that exists
+        approvals = [kind for kind in MailboxKind if admin_message(services.settings, kind)]
+        return page(request, "setup.html", nav="home", setup=services.setup, approvals=approvals)
+
+    @app.get("/setup/approval", response_class=HTMLResponse)
+    def setup_approval(request: Request, mailbox: MailboxKind):
+        # The message has our app's ID in it, so there is none without an ID
+        message = admin_message(services.settings, mailbox)
+        if services.setup is None or message is None:
+            return RedirectResponse("/setup", status_code=303)
+        google = mailbox is MailboxKind.GMAIL
+        return page(
+            request,
+            "approval.html",
+            nav="home",
+            message=message,
+            company="Google Workspace" if google else "Microsoft 365",
+            # Google's own help says a change can take this long
+            delay="Google can take up to 24 hours to apply it." if google else "",
+        )
 
     @app.post("/setup/sign-in")
     def setup_sign_in(mailbox: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None):
@@ -289,6 +316,12 @@ def create_app(services: Services) -> FastAPI:
             nav="settings",
             quarantine=services.settings.quarantine_critical,
             watching=services.watching,
+            people=services.settings.people,
+            keep_days=services.settings.keep_days,
+            # a number from config.yaml stays on the list, so saving doesn't change it
+            keep_choices=sorted(
+                {*KEEP_CHOICES, services.settings.keep_days}, key=lambda d: d or 10**6
+            ),
         )
 
     @app.post("/settings")
@@ -310,6 +343,84 @@ def create_app(services: Services) -> FastAPI:
             # don't pretend it changed if it would be forgotten at the next start
             services.settings.quarantine_critical = before
             return back("/settings", "not-saved")
+        return back("/settings", "saved")
+
+    def save_people(people: list[Person]) -> RedirectResponse:
+        try:
+            save_choice(services.settings, "people", [p.model_dump() for p in people])
+        except OSError:
+            return back("/settings", "not-saved")
+        # changed in place, so the checker that's already running sees it
+        services.settings.people[:] = people
+        return back("/settings", "saved")
+
+    @app.post("/settings/people")
+    def add_person(
+        name: Annotated[str, Form(max_length=100)] = "",
+        emails: Annotated[str, Form(max_length=2000)] = "",
+        csrf: Annotated[str | None, Form()] = None,
+    ):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        name = " ".join(clean(name).split())
+        addresses = []
+        for word in emails.lower().translate(str.maketrans(",;<>", "    ")).split():
+            # copying from a mail program often brings <brackets>, "mailto:" or a full stop
+            address = word.strip("<>()[]\"'.").removeprefix("mailto:")
+            if "@" in address:
+                addresses.append(address)
+            elif "." in address:  # looks like an address with the @ missing, so say so
+                return back("/settings", "bad-person")
+            # anything else is the name in front of <the address>
+        people = list(services.settings.people)
+        same = next((p for p in people if p.name.casefold() == name.casefold()), None)
+        if same:  # one more address for somebody already on the list
+            name, addresses = same.name, [*(e.lower() for e in same.emails), *addresses]
+        if not addresses or not usable_name(name):
+            return back("/settings", "bad-person")
+        try:
+            person = Person(name=name, emails=list(dict.fromkeys(addresses)))
+        except ValueError:
+            return back("/settings", "bad-person")
+        if same:
+            people[people.index(same)] = person
+        elif len(people) >= 200:
+            return back("/settings", "too-many")
+        else:
+            people.append(person)
+        return save_people(people)
+
+    @app.post("/settings/people/remove")
+    def remove_person(name: Annotated[str, Form()], csrf: Annotated[str | None, Form()] = None):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        return save_people([p for p in services.settings.people if p.name != name])
+
+    @app.post("/settings/keep")
+    def keep_for(
+        days: Annotated[int, Form()],
+        csrf: Annotated[str | None, Form()] = None,
+        delete_older: Annotated[bool, Form()] = False,
+    ):
+        if not check_csrf(csrf):
+            return back("/settings", "bad-csrf")
+        if days not in (*KEEP_CHOICES, services.settings.keep_days):
+            raise HTTPException(400, "Unknown choice")
+        if setting_up():
+            return RedirectResponse("/setup", status_code=303)
+        now = services.settings.keep_days
+        # a shorter time deletes things for good, so they have to say so
+        if days and (now == 0 or days < now) and not delete_older:
+            return back("/settings", "confirm-delete")
+        try:
+            save_choice(services.settings, "keep_days", days)
+        except OSError:
+            return back("/settings", "not-saved")
+        services.settings.keep_days = days
         return back("/settings", "saved")
 
     @app.get("/emails", response_class=HTMLResponse)

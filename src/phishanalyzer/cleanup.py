@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import DatabaseError, OperationalError
 
-from phishanalyzer.config import Settings
+from phishanalyzer.config import Settings, choices_file
 from phishanalyzer.storage import NewerDatabase, Store
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,14 @@ def saved_places(settings: Settings) -> list[Path]:
     """The files and folders with the user's data that exist right now."""
     paths = settings.paths
     places = [paths.gmail_token, paths.outlook_token, paths.reports, paths.db]
+    places += _choices(settings)  # they can hold names and addresses
     return [place.resolve() for place in places if place.exists()]
+
+
+def _choices(settings: Settings) -> list[Path]:
+    """The saved choices, and the copy a crash can leave behind while saving."""
+    path = choices_file(settings)
+    return [path, path.with_name(path.name + ".new")]
 
 
 def delete_everything(settings: Settings) -> tuple[int, list[str]]:
@@ -77,6 +84,8 @@ def delete_everything(settings: Settings) -> tuple[int, list[str]]:
     # Sign-ins first, because they open the whole mailbox
     for token in (settings.paths.gmail_token, settings.paths.outlook_token):
         problems += _delete_file(token)
+    for path in _choices(settings):  # the names typed in on the Settings page
+        problems += _delete_file(path)
     reports, stuck = delete_reports(settings.paths.reports)
     problems += stuck
     db = settings.paths.db
