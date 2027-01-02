@@ -35,7 +35,7 @@ from phishanalyzer.domains import (
 )
 from phishanalyzer.models import Email, Finding, Severity, Url
 from phishanalyzer.parsing.qr import can_hold_qr
-from phishanalyzer.parsing.text import message_text, normalise
+from phishanalyzer.parsing.text import hide_codes, message_text, normalise
 
 
 def any_of(*patterns: str) -> re.Pattern[str]:
@@ -278,7 +278,10 @@ _WHOLE_AMOUNT = re.compile(
 # A number after these is a bank account, a phone number or a code, also with a $ next to it
 _NOT_MONEY = re.compile(
     r"\b(?:account|acct|a/c|iban|konto\w*|compte|cuenta|conto|rib|routing|sort code|swift|card"
-    r"|number|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password)\b[^\w$\u20ac\u00a3]{0,5}$",
+    r"|number|no|nr|num|ref\w*|call|phone|tel|mobile|ssn|sin|pin|code|password"
+    r"|rekening\w*|conta|hasl\w+|senha|wachtwoord)\b[^\w$\u20ac\u00a3]{0,5}$"
+    # the Chinese words for password, code, account and card number
+    "|(?:密码|密碼|验证码|驗證碼|账号|账户|帐号|帐户|帳號|帳戶|卡号|卡號)[^\\w]{0,5}$",
     re.I,
 )
 _PAYMENT_ASK = any_of(
@@ -790,7 +793,7 @@ def short_phrase(text: str) -> str:
 
 def _shorten(text: str) -> str:
     # a phone, card or account number
-    text = re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text)
+    text = hide_codes(re.sub(r"\d(?:[ .()-]{0,2}\d){6,}", "(number)", text))
     words = text.split()
     if len(text) > 40:
         text = " ".join(words[:2])[:30] + " ... " + " ".join(words[-2:])[-25:]

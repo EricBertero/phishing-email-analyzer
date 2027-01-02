@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 
 from phishanalyzer.models import Email, Finding, Severity
-from phishanalyzer.parsing.text import message_text
+from phishanalyzer.parsing.text import hide_codes, message_text
 
 
 @dataclass(frozen=True)
@@ -80,7 +80,7 @@ CATEGORIES = (
             r"(?:zweryfikuj|potwierdz|zaktualizuj) (?:swoje |swoj |swoja |twoje )?"
             r"(?:konto|tozsamosc|dane|haslo)\b",
             # Chinese, in the simple and the traditional letters
-            "(?:账户|账号|帐户|帳戶|帳號|邮箱|郵箱)[^。.\n]{0,8}(?:暂停|暫停|冻结|凍結|停用|锁定|鎖定|限制|关闭|關閉)",
+            "(?:账户|账号|帐户|帳戶|帳號|邮箱|郵箱)(?:(?!设置|設置|設定)[^。.\n]){0,8}(?:暂停|暫停|冻结|凍結|停用|锁定|鎖定|限制|关闭|關閉)",
             "(?:验证|驗證|确认|確認|更新)(?:您|你)的(?:账户|账号|帐户|帳戶|帳號|密码|密碼|身份|信息|資料|资料)",
         ),
     ),
@@ -172,7 +172,7 @@ class ContentAnalyzer:
         text = message_text(email)
         findings: list[Finding] = []
         for category, regex in _COMPILED:
-            matches = sorted({m.group(0).lower() for m in regex.finditer(text)})
+            matches = sorted({hide_codes(m.group(0).lower()) for m in regex.finditer(text)})
             if matches:
                 findings.append(
                     Finding(

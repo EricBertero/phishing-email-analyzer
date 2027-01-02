@@ -427,6 +427,77 @@ def test_normal_email_stays_clean(text):
     assert not found(text + " https://www.example.com/x")
 
 
+# The second round of scams, written by a tester who had not seen the word lists
+@pytest.mark.parametrize(
+    ("signal", "text"),
+    [
+        ("small_fee", "Je pakket kon niet worden afgeleverd. Betaal € 1,45 verzendkosten."),
+        ("small_fee", "Paczka nie mogła zostać doręczona. Dopłać 1,99 zł."),
+        ("small_fee", "Twoja przesyłka nie została doręczona. Opłać 1,99 zł, aby ponowić dostawę."),
+        ("small_fee", "您的包裹因地址信息不全无法派送,请补充地址并支付1.5元重派费。"),
+        ("card_failed", "O último pagamento falhou. Atualize os dados do cartão para continuar."),
+        ("card_failed", "De betaling is mislukt. Werk je betaalgegevens bij."),
+        ("card_failed", "Płatność została odrzucona. Zaktualizuj dane karty."),
+        ("card_failed", "您的会员扣款失败,请更新付款方式。"),
+        ("security_alert", "Novo dispositivo ligado à sua conta. Não foi você? Proteja a conta."),
+        ("security_alert", "Verdachte inlogpoging op je account. Was jij dit niet?"),
+        ("security_alert", "Podejrzane logowanie na Twoje konto. To nie Ty? Zabezpiecz konto."),
+        ("security_alert", "检测到异常登录。如非本人操作,请点击这里。"),
+        ("loss_threat", "O seu fornecimento de eletricidade será cortado hoje. Pague aqui."),
+        ("loss_threat", "Uw stroom wordt vandaag afgesloten. Betaal hier."),
+        ("loss_threat", "Prąd zostanie dzisiaj odłączony. Zapłać tutaj."),
+        ("loss_threat", "您的电力将于今天被切断,请立即缴费。"),
+        ("asks_card_details", "Odbierz pieniądze klikając link i podając dane karty."),
+        # a harmless sentence next to the request must not switch the check off
+        ("asks_password", "Para não perder o acesso digite sua senha."),
+        ("asks_card_details", "Aby nie stracić dostępu podaj numer karty i CVV."),
+        ("asks_card_details", "Om nooit problemen te krijgen voer uw pincode in."),
+        ("asks_password", "为了不要影响您的使用请输入密码。"),
+        ("refund_lure", "您有一笔补贴待领取,请点击链接。此邮件由系统自动发送,无需回复。"),
+        ("asks_card_details", "为防止诈骗分子冒充请您输入银行卡号和密码。"),
+        ("asks_password", "如果您收到此邮件请立即输入密码。"),
+        ("asks_card_details", "Als u dit bericht ontvangt voer uw pincode in."),
+        ("bank_change", "现通知您新的收款账户如下,请尽快付款。"),
+    ],
+)
+def test_other_wordings_are_found(signal, text):
+    assert f"fraud.{signal}" in found(text + LINK)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Twoja domena wygasa za 30 dni. Odnów ją w panelu klienta, aby strona i poczta działały.",
+        "Wij vragen je om in te loggen en je wachtwoord te controleren, want het verloopt over "
+        "14 dagen.",
+        "Graag het bedrag van 250 euro overmaken naar de nieuwe rekening van de vereniging.",
+        "Para receber o reembolso da viagem, preencha o formulário e entregue os recibos.",
+        "Il ne faut jamais en ligne saisir votre mot de passe.",
+        "您的年度会员将于1月14日自动续费98元。如不需要续费,请提前在账户设置中关闭。",
+    ],
+)
+def test_normal_email_from_the_second_round_stays_clean(text):
+    assert not found(text + LINK)
+
+
+# Other checks save a phrase too, and it must never hold a password or code
+@pytest.mark.parametrize(
+    "text",
+    [
+        "您的账户密码a8Kq已冻结。",
+        "请用密码a8Kq22转账,严格保密。",
+        "请转账密码482913元,请严格保密。",
+        "Proszę wykonać z hasłem a8Kq22 przelew. To ściśle poufne.",
+    ],
+)
+def test_no_check_saves_a_password(text):
+    result = findings(text + LINK) + run(ContentAnalyzer(), make_email(from_=COMPANY, text=text))
+    assert result
+    assert not any(
+        secret in str([f.evidence for f in result]).lower() for secret in ("a8kq", "482913")
+    )
+
+
 # A scammer can start with a reason that sounds like advice
 @pytest.mark.parametrize(
     ("signal", "text"),

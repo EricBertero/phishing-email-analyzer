@@ -454,11 +454,10 @@ _CODES = any_of(
 _ADVICE = any_of(
     r"\b(?:never|don't|do not|won't|will not|cannot|can't|no need to|should not|shouldn't|must not"
     r"|nobody (?:will|should)|instead of|rather than|jamais|nunca|niemals|non (?:\w+ ){0,3}mai"
-    r"|ne (?:\w+ ){0,3}(?:pas|jamais)"
-    rf"|{MORE['advice'][0]}) (?:(?!(?:and|then|but|just|so|delay|wait|hesitate|worry|panic|e|et|y"
-    r"|und"
-    rf"|{MORE['not_advice'][0]})\b)[\w']+ ){{0,4}}$",
-    *MORE["advice_zh"],
+    r"|ne (?:\w+ ){0,3}(?:pas|jamais)) (?:(?!(?:and|then|but|just|so|delay|wait|hesitate|worry"
+    r"|panic"
+    r"|e|et|y|und)\b)[\w']+ ){0,4}$",
+    *MORE["advice"],
 )
 # "only enter your card number on our official site" is advice too
 _ONLY = re.compile(r"\bonly $", re.I)

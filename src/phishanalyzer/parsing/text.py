@@ -35,6 +35,17 @@ def normalise(text: str) -> str:
     return re.sub(r"[^\S\n]+", " ", text)
 
 
+def hide_codes(phrase: str) -> str:
+    """The phrase without anything that looks like a password, so it can be saved."""
+    # Chinese has no spaces, so any Latin word or number in it could be one
+    if re.search("[\u4e00-\u9fff]", phrase):
+        return re.sub(r"[A-Za-z0-9]{4,}", "(hidden)", phrase)
+    # letters and digits mixed in one word, but not the 365 in Office365
+    return re.sub(
+        r"\b(?=[a-z]*\d)(?=\d*[a-z])(?![a-z]+365\b)[a-z0-9]{5,}\b", "(hidden)", phrase, flags=re.I
+    )
+
+
 def message_text(email: Email) -> str:
     """Subject plus everything the reader could see, cleaned up."""
     # check both versions of the body, since a harmless text part can hide a bad HTML part
