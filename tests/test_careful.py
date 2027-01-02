@@ -375,6 +375,65 @@ def test_file_name_without_the_word_attachment():
     assert email.attachments[0].filename == "bill.exe"
 
 
+BAD_PAGE = base64.b64encode(b'<a href="https://bad.example/login">x</a>').decode()
+BAD_PART = f"Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n{BAD_PAGE}\r\n"
+GOOD_PART = "Content-Type: text/plain\r\n\r\nhello\r\n"
+
+
+def multipart(boundary, body):
+    header = f'Content-Type: multipart/mixed; boundary="{boundary}"'
+    return parse_message(email_with("From: a@b.example", header, body=body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"-- b1\r\n{GOOD_PART}-- b1--\r\n--b1\r\n{BAD_PART}--b1--\r\n",
+        f"--b1\r\n{BAD_PART}--b1--\r\n-- b1\r\n{GOOD_PART}-- b1--\r\n",
+    ],
+    ids=["after", "before"],
+)
+@pytest.mark.parametrize("boundary", [" b1", "b1", "  b1"])
+def test_same_line_with_and_without_a_space_is_unclear(boundary, body):
+    assert multipart(boundary, body).parts_unclear
+
+
+def test_parts_after_the_last_line_are_checked_too():
+    body = f"--b1\r\n{GOOD_PART}--b1--\r\n" + f"--b1\r\n{BAD_PART}--b1--\r\n" * 2
+    email = multipart("b1", body)
+    assert [url.url for url in email.urls] == ["https://bad.example/login"]
+    assert not email.parts_unclear
+
+
+def test_too_many_sets_of_parts_are_unclear():
+    body = f"--b1\r\n{GOOD_PART}--b1--\r\n" * 50 + f"--b1\r\n{BAD_PART}--b1--\r\n"
+    email = multipart("b1", body)
+    assert email.urls or email.parts_unclear
+
+
+def test_text_after_the_last_line_is_normal():
+    # mailing lists add a few lines there
+    email = multipart("b1", f"--b1\r\n{GOOD_PART}--b1--\r\n-- \r\nYour list\r\n")
+    assert not email.parts_unclear
+
+
+def test_text_in_a_line_with_dashes_is_not_missed():
+    assert multipart("b1", f"--{BAD_PAGE}\r\n").parts_unclear
+    assert not multipart("b1", "--b1--\r\n").parts_unclear
+
+
+@pytest.mark.parametrize(
+    "setting",
+    ['"a.txt" b.exe', '"a.txt"b.exe', '"a.txt" ".exe"', '"a.txt" (note) .exe', '"a.txt" .exe; x=1'],
+)
+def test_text_behind_a_quoted_name_counts_too(setting):
+    raw = email_with("From: a@b.example", f"Content-Disposition: attachment; filename={setting}")
+    email = parse_message(raw)
+    assert email.attachments[0].filename == "a.txt"
+    verdict = asyncio.run(analyze_email(email, Settings()))
+    assert "attachments.dangerous_type" in {finding.signal for finding in verdict.findings}
+
+
 # ------------------------------------------------------------------ who sent it
 @pytest.mark.parametrize("padding", ["", " " * MAX_NORMAL + "(x)"], ids=["short", "long"])
 @pytest.mark.parametrize(

@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterator
 from email import message_from_bytes
 from email.message import EmailMessage, Message
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from phishanalyzer.models import Attachment, Email, Url
 from phishanalyzer.parsing.careful import CarefulPolicy, all_addresses, first_address, safe_charset
@@ -70,29 +72,51 @@ def _decode_text(part: EmailMessage) -> str:
 MAX_SPLITS = 5
 
 
-def _split_by_body(body: str) -> EmailMessage | None:
-    """Split a message whose header gives the wrong line between its parts."""
-    # the first line that starts with "--" is most likely the one
-    lines = (line[0].rstrip()[2:] for line in re.finditer(r"^--[^\r\n]+", body, re.M))
-    line = next((line for line in lines if 0 < len(line) <= 200), None)
-    if line is None:
-        return None
-    body = re.sub(rf"^--{re.escape(line)}(--)?[ \t]*(?=\r?$)", r"--next-part\1", body, flags=re.M)
+def _split_at(body: str, line: str, last: str) -> EmailMessage | None:
+    """Split a text at every "--" + line. The ones with "--" behind them become "--" + last."""
+    odd = re.compile(rf"^--{re.escape(line)}(--)?[ \t]*(?=\r?$)", re.M)
+    body = odd.sub(lambda found: f"--{last}" if found[1] else "--next-part", body)
     head = b"Content-Type: multipart/mixed; boundary=next-part\r\n\r\n"
     raw = head + body.encode("ascii", errors="surrogateescape")
     split = message_from_bytes(raw, policy=CarefulPolicy())
     return split if split.is_multipart() else None  # type: ignore[return-value]
 
 
-def _lines_between_parts(raw: bytes) -> set[str]:
+def _split_by_body(body: str) -> EmailMessage | None:
+    """Split a message whose header gives the wrong line between its parts."""
+    # the first line that starts with "--" is most likely the one
+    lines = (line[0].rstrip()[2:] for line in re.finditer(r"^--[^\r\n]+", body, re.M))
+    line = next((line for line in lines if 0 < len(line) <= 200), None)
+    return _split_at(body, line, "next-part--") if line is not None else None
+
+
+def _parts_after_the_end(part: EmailMessage) -> EmailMessage | None:
+    """More parts behind the line that says it was the last one. The library skips those."""
+    line, rest = (part.get_boundary() or "").rstrip(), part.epilogue or ""
+    if not line or not re.search(rf"^--{re.escape(line)}[ \t]*\r?$", rest, re.M):
+        return None
+    # There can be many sets of parts, so none of them may end the reading again
+    return _split_at(rest, line, "next-part")
+
+
+class _Lines(NamedTuple):
     """Every line in an email that could be the line between two parts, without the "--"."""
+
+    all: set[str]
+    # the ones that are also in there with other spaces around them
+    unclear: set[str]
+
+
+def _lines_between_parts(raw: bytes) -> _Lines:
     found = re.findall(rb"^--([^\r\n]+)", raw.replace(b"\r", b"\n"), re.M)
     lines = {line.decode("utf-8", errors="replace").rstrip() for line in found}
-    return lines | {line.removesuffix("--") for line in lines}
+    lines |= {line.removesuffix("--").rstrip() for line in lines}
+    times = Counter(line.strip() for line in lines)
+    return _Lines(lines, {line for line, count in times.items() if count > 1})
 
 
 def _leaves(
-    msg: EmailMessage, email: Email, lines: set[str], tries: int = MAX_SPLITS
+    msg: EmailMessage, email: Email, lines: _Lines, tries: int = MAX_SPLITS
 ) -> Iterator[EmailMessage]:
     """Every part of an email that isn't made of other parts."""
     for part in msg.walk():
@@ -101,13 +125,21 @@ def _leaves(
             # mail program can show other parts than we see
             ways = getattr(part.get("Content-Type"), "readings", {}).get("boundary", [])
             others = {way.rstrip() for way in ways} - {part.get_boundary()}
-            email.parts_unclear |= len(ways) > 10 or not others.isdisjoint(lines)
+            email.parts_unclear |= len(ways) > 10 or not others.isdisjoint(lines.all)
+            # Some programs also see "-- line" and "--line" as the same, and some don't
+            email.parts_unclear |= (part.get_boundary() or "").strip() in lines.unclear
+            if more := _parts_after_the_end(part):
+                if tries:
+                    yield from _leaves(more, email, lines, tries - 1)
+                else:
+                    email.parts_unclear = True
             continue
         # the text as it came in, because the library would decode it with any strange charset
         body = part._payload  # type: ignore[attr-defined]
         if part.get_content_maintype() == "multipart" and isinstance(body, str):
             # an empty one has nothing we could miss
-            if re.sub(r"^--[^\r\n]*", "", body, flags=re.M).strip():
+            line = re.escape((part.get_boundary() or "").strip())
+            if re.sub(rf"^--[ \t]*{line}(?:--)?[ \t]*\r?$", "", body, flags=re.M).strip():
                 email.parts_unclear = True
             if tries and (split := _split_by_body(body)):
                 yield from _leaves(split, email, lines, tries - 1)

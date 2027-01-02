@@ -400,11 +400,15 @@ def _settings(text: str, first: re.Pattern[str]) -> Settings:
         is_packed = bool(piece[3])
         if quoted is not None:
             value = re.sub(r"\\(.)", r"\1", quoted, flags=re.S)
-            if (
-                key in _KEEP_ALL
-                and text[setting.end(2) : setting.end(2) + 1] != '"'
-                and not readings[key]
-            ):
+            end = setting.end(2)
+            if key not in _KEEP_ALL:
+                pass
+            elif text[end : end + 1] == '"':
+                # some programs go on behind the quotes, so "a.txt" .exe can be a program
+                behind = text[end + 1 : end + MAX_NORMAL].split(";")[0].replace('"', "").rstrip()
+                if behind and len(readings[key]) < MAX_READINGS:
+                    readings[key].append(value + behind)
+            elif not readings[key]:
                 # the quote is never closed, so the name can also end at the next ";"
                 readings[key].append(value.split(";")[0].strip())
         elif is_packed or key == "boundary":  # there a "'" has a meaning of its own
